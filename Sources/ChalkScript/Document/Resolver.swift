@@ -576,8 +576,10 @@ final class Resolver: EvaluationScope {
             var lines = [ResolvedLine(time: 0, entry: line, caption: true, spoken: line.spoken != nil, count: false, action: nil)]
             var waits: [Double] = []
             if counted && playback.counts == .spoken { waits.append(0) }
+            var markWaiters: [ResolvedAction] = []
             func collect(_ a: ResolvedAction, offset: Double) {
                 if a.waitsForVoice && a.verb != "each" { waits.append(offset + a.start) }
+                if a.waitsForMark != nil && a.verb != "each" { markWaiters.append(a) }
                 if a.verb == "say", let text = a.text {
                     let isCount = countFlag(a.path)
                     let hidden = isCount && playback.counts == .shown
@@ -593,12 +595,36 @@ final class Resolver: EvaluationScope {
                 }
             }
             for a in actions { collect(a, offset: 0) }
+            // A wait for a mark holds until the voice reaches it in a line begun by then. Where no line
+            // of the step has the mark, as in a wording or translation that lacks it, the action waits
+            // for the lines begun, as a wait for the voice does (section 14.4).
+            var markWaits: [MarkWait] = []
+            var lacking = Set<String>()
+            for a in markWaiters {
+                guard let mark = a.waitsForMark else { continue }
+                let carrying = lines.filter { $0.spoken && $0.entry.marks.contains { $0.name == mark } }
+                if carrying.isEmpty {
+                    waits.append(a.start)
+                    lacking.insert(a.path)
+                } else if carrying.contains(where: { $0.time <= a.start + 1e-9 }) {
+                    markWaits.append(MarkWait(time: a.start, mark: mark))
+                } else {
+                    let at = Canonical.number(carrying.map(\.time).min() ?? 0)
+                    throw EvalFailure(
+                        path: a.path + "/wait",
+                        message: "step \(name): \(a.name) waits for @\(mark) at \(Canonical.number(a.start)) s, and the line with it begins at \(at) s, after it")
+                }
+            }
             try checkChanges(actions)
             applyEffects(actions)
 
             // Paced, then moved later by the camera's lead; the step's line stays at 0.
             func shift(_ t: Double) -> Double { lead + pace * t }
-            let retimed = actions.map { Self.retime($0, pace: pace, lead: lead) }
+            let retimed = actions.map { a -> ResolvedAction in
+                var x = Self.retime(a, pace: pace, lead: lead)
+                if lacking.contains(a.path) { x.waitsForVoice = true }
+                return x
+            }
             // In time order; lines at the same moment keep the document's order.
             for k in lines.indices where k > 0 { lines[k].time = shift(lines[k].time) }
             let order = lines.indices.sorted { (a: Int, b: Int) -> Bool in
@@ -606,11 +632,12 @@ final class Resolver: EvaluationScope {
             }
             lines = order.map { lines[$0] }
             waits = waits.map(shift)
+            markWaits = markWaits.map { MarkWait(time: shift($0.time), mark: $0.mark) }
             let t = pace * timeline
             let h = pace * hold
             steps.append(ResolvedStep(
                 name: name, shot: shot, lead: lead, timeline: t, hold: h, duration: lead + t + h, counts: counted, line: line,
-                actions: retimed, lines: lines, waits: waits, cuts: cuts))
+                actions: retimed, lines: lines, waits: waits, cuts: cuts, markWaits: markWaits))
         }
         let intro = try root["intro"]?["watch"]?.string.map { name throws(EvalFailure) in try fill(name, at: "/intro/watch") }
         // Do it with me's line may be absent from a wording that plays only the watched part.
@@ -618,6 +645,12 @@ final class Resolver: EvaluationScope {
         return ResolvedExplainer(
             problem: problem, layout: layout, size: size, camera: cameraOn, wording: wordingName, locale: filler.locale,
             playback: playback, intro: intro, guidedIntro: guided ?? intro, steps: steps, fallbacks: fallbacks.sorted())
+    }
+
+    /// The mark a `wait` names, without its `@`: nil for a wait for the voice or none.
+    static func mark(waitedFor wait: JSONValue?) -> String? {
+        guard case let .string(s)? = wait, s.hasPrefix("@") else { return nil }
+        return String(s.dropFirst())
     }
 
     func countFlag(_ path: String) -> Bool { doc.json.value(at: path + "/count") == .bool(true) }
@@ -834,8 +867,8 @@ final class Resolver: EvaluationScope {
         let ease: String? = frames ? (o["ease"]?.string ?? cameraEasing) : kind == nil && !setsValue ? nil : (o["ease"]?.string ?? kindEasings[kind ?? "travel"])
         var resolved = ResolvedAction(
             name: name, path: path, verb: verb, targets: targets, start: start, duration: dur, stagger: each, reverse: reverse, fade: fade,
-            end: end, ease: ease, mark: o["mark"] == .bool(true), waitsForVoice: o["wait"] == .string("voice"), starts: starts, text: text,
-            iterations: iterations)
+            end: end, ease: ease, mark: o["mark"] == .bool(true), waitsForVoice: o["wait"] == .string("voice"), waitsForMark: iterationStart == nil ? Self.mark(waitedFor: o["wait"]) : nil, starts: starts,
+            text: text, iterations: iterations)
         if setsValue {
             resolved.value = o["value"]?.string
             resolved.valueTo = valueTo
@@ -948,7 +981,7 @@ final class Resolver: EvaluationScope {
                 }
                 if a.verb == "say" {
                     // Speech is not motion, but a wait for the voice inside the move would stop the camera part way.
-                    if a.waitsForVoice, a.start > f.start + 1e-9, a.start < f.end - 1e-9 {
+                    if a.waitsForVoice || a.waitsForMark != nil, a.start > f.start + 1e-9, a.start < f.end - 1e-9 {
                         throw EvalFailure(
                             path: a.path + "/wait",
                             message: "\(what), and this say waits for the voice at \(seconds(a.start)) s, which would stop the camera part way; wait before the frame or after it")

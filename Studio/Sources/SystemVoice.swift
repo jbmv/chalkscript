@@ -23,14 +23,21 @@ final class SystemVoice: ExplainerVoice {
     }
 
     func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) {
+        say(line, onMark: { _ in }, onFinish: onFinish)
+    }
+
+    func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) {
         // Without a letter or a digit there is nothing to hear, and the synthesizer may report
         // no end for it.
-        guard let spoken = line.spoken, spoken.contains(where: { $0.isLetter || $0.isNumber }) else { return onFinish() }
+        guard let spoken = line.spoken, spoken.contains(where: { $0.isLetter || $0.isNumber }) else {
+            for mark in line.marks { onMark(mark.name) }
+            return onFinish()
+        }
         let utterance = AVSpeechUtterance(string: spoken)
         utterance.voice = voice
         utterance.volume = volume
         said = utterance
-        Speaker.shared.speak(utterance, onEnd: onFinish)
+        Speaker.shared.speak(utterance, marks: MarkReach(line), onMark: onMark, onEnd: onFinish)
     }
 
     func stop() {
@@ -58,6 +65,8 @@ private final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
 
     private let synthesizer = AVSpeechSynthesizer()
     private var current: (utterance: AVSpeechUtterance, onEnd: @MainActor () -> Void)?
+    private var reach = MarkReach(Line(key: "", display: "", spoken: nil))
+    private var onMark: @MainActor (String) -> Void = { _ in }
 
     override private init() {
         super.init()
@@ -67,11 +76,14 @@ private final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
         }
     }
 
-    /// Speaks `utterance` in place of whatever is being said, and calls `onEnd` once it has been
-    /// heard to its end, unless it is stopped first.
-    func speak(_ utterance: AVSpeechUtterance, onEnd: @escaping @MainActor () -> Void) {
+    /// Speaks `utterance` in place of whatever is being said, calls `onMark` as the synthesizer
+    /// reaches each mark of `marks`, and calls `onEnd` once it has been heard to its end, unless it is
+    /// stopped first.
+    func speak(_ utterance: AVSpeechUtterance, marks: MarkReach, onMark: @escaping @MainActor (String) -> Void, onEnd: @escaping @MainActor () -> Void) {
         cut()
         current = (utterance, onEnd)
+        reach = marks
+        self.onMark = onMark
         synthesizer.speak(utterance)
     }
 
@@ -84,6 +96,21 @@ private final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     private func cut() {
         current = nil
         if synthesizer.isSpeaking { synthesizer.stopSpeaking(at: .immediate) }
+    }
+
+    /// The synthesizer is about to speak the word at `characterRange`, so the marks before it have
+    /// been reached.
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance
+    ) {
+        let id = ObjectIdentifier(utterance)
+        let location = characterRange.location
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                guard let current = self.current, ObjectIdentifier(current.utterance) == id else { return }
+                for name in self.reach.reached(wordAt: location) { self.onMark(name) }
+            }
+        }
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {

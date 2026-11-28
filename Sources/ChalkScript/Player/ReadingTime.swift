@@ -29,4 +29,12 @@ public enum ReadingTime {
     public static func seconds(_ line: Line) -> Double {
         line.spoken.map { seconds($0) } ?? 0
     }
+
+    /// The estimate for the voice to reach `mark` in `line`: the lead and the words before it. A line
+    /// with no spoken form, or with no words, reaches its marks at once.
+    public static func seconds(to mark: LineMark, in line: Line) -> Double {
+        guard let spoken = line.spoken, seconds(spoken) > 0 else { return 0 }
+        let before = String(String.UnicodeScalarView(spoken.unicodeScalars.prefix(mark.offset)))
+        return lead + Double(words(in: before)) * perWord
+    }
 }

@@ -483,6 +483,8 @@ extension DocumentFilm {
             switch piece {
             case let .literal(s, _):
                 out.append(TextRun(name: nil, text: s))
+            case .mark:
+                continue
             case let .placeholder(ph):
                 let run = ph.run
                 let ink = runs[run]?["ink"]?.string

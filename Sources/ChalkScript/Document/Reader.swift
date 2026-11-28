@@ -1284,7 +1284,7 @@ final class DocumentChecker {
         bool(o, "reverse", p)
         bool(o, "mark", p)
         ease(o, "ease", p)
-        if !inner, let w = o["wait"], w != .string("voice") { error(.schema, p + "/wait", "wait is \"voice\" or absent") }
+        if !inner { wait(o, p, verb: verb) }
         switch verb {
         case "appear":
             slot(o["rise"], p + "/rise", .number, perInstance)
@@ -1395,7 +1395,18 @@ final class DocumentChecker {
         slot(o["when"], p + "/when", .truth, plain)
         slot(o["dur"], p + "/dur", .number, plain)
         ease(o, "ease", p)
-        if let w = o["wait"], w != .string("voice") { error(.schema, p + "/wait", "wait is \"voice\" or absent") }
+        wait(o, p, verb: "frame")
+    }
+
+    /// An action's `wait` (section 12.6): `"voice"`, or a mark written `"@name"`, which an `each` does not wait for.
+    func wait(_ o: JSONObject, _ p: String, verb: String) {
+        guard let w = o["wait"] else { return }
+        if w == .string("voice") { return }
+        if case let .string(s) = w, s.hasPrefix("@"), DocumentNames.isName(String(s.dropFirst())) {
+            if verb == "each" { error(.schema, p + "/wait", "an each waits for the voice at each iteration, not for a mark") }
+            return
+        }
+        error(.schema, p + "/wait", "wait is \"voice\", a mark such as \"@earth\", or absent")
     }
 
     /// What a `tint` can be told of its target before any problem: a bare element that does not

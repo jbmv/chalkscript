@@ -21,6 +21,7 @@ public enum ExplainerFingerprint {
                     switch ev.action {
                     case let .say(line, caption): text += "\(ev.time) say \(caption) \(describe(line))\n"
                     case .waitForVoice: text += "\(ev.time) wait\n"
+                    case let .waitForMark(name): text += "\(ev.time) wait @\(name)\n"
                     }
                 }
             }
@@ -29,7 +30,7 @@ public enum ExplainerFingerprint {
     }
 
     static func describe(_ l: Line) -> String {
-        "\(l.key)|\(l.display)|\(l.spoken ?? "-")|\(l.emphasis ?? "-")"
+        "\(l.key)|\(l.display)|\(l.spoken ?? "-")|\(l.emphasis ?? "-")" + l.marks.map { "|@\($0.name)\($0.offset)" }.joined()
     }
 
     static func fnv1a(_ s: String) -> UInt64 {

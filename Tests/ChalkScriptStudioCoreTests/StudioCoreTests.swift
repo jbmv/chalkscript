@@ -1526,3 +1526,77 @@ struct CameraShowTests {
         #expect(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"at":1}"#)["camera"] == nil)
     }
 }
+
+/// The timeline of a step that says a line with marks and holds the clock for them: a row for each mark at its
+/// estimated time, and each hold and wait naming its mark.
+@MainActor
+struct MarkTimelineTests {
+    /// Step `meet` has `earthIn` wait at 0.5 s for the mark before "Here is our Earth", and `moonIn` wait at
+    /// 1.5 s for the one before "here is the Moon"; step `quiet` says the same line with no wait.
+    private static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "marks", "title": "Marks", "sourceLocale": "en-US",
+          "params": { "a": { "type": "int", "min": 1, "max": 1 } }, "samples": [{ "a": 1 }],
+          "elements": {
+            "sun": { "kind": "shape", "ellipse": [40, 160, 40, 40], "fill": "text", "start": { "opacity": 0 } },
+            "earth": { "kind": "shape", "ellipse": [200, 160, 40, 40], "fill": "text", "start": { "opacity": 0 } },
+            "moon": { "kind": "shape", "ellipse": [300, 160, 20, 20], "fill": "text", "start": { "opacity": 0 } }
+          },
+          "sequence": ["meet", "quiet"],
+          "steps": {
+            "meet": { "say": "meet", "actions": {
+              "sunIn": { "do": "appear", "target": "sun", "dur": 0.5 },
+              "earthIn": { "do": "appear", "target": "earth", "at": 0.5, "dur": 0.5, "wait": "@earth" },
+              "moonIn": { "do": "appear", "target": "moon", "at": 1.5, "dur": 0.5, "wait": "@moon" }
+            } },
+            "quiet": { "say": "meet", "actions": { "sunOut": { "do": "fade", "target": "sun", "to": 0.5 } } }
+          },
+          "wording": { "en-US": { "shared": {}, "plain": {
+            "meet": "Here is the Sun. {@earth}Here is our Earth. And {@moon}here is the Moon."
+          } } }
+        }
+        """#
+
+    private func explainer() throws -> DocumentExplainer {
+        let r = ExplainerDocument.read(Data(Self.source.utf8))
+        let doc = try #require(r.document)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+        return try DocumentExplainer(document: doc, problem: ["a": .number(1)])
+    }
+
+    @Test func eachMarkHasARowAtItsEstimatedTimeAndEachWaitNamesItsMark() throws {
+        let e = try explainer()
+        let rows = StepTimeline.make(e, step: 0).text.split(separator: "\n").map(String.init)
+        // Four words before the first mark and nine before the second: 0.3 + 4/3 and 0.3 + 9/3 seconds.
+        #expect(rows.contains("1.6 mark @earth (estimated)"), "\(rows)")
+        #expect(rows.contains("3.3 mark @moon (estimated)"), "\(rows)")
+        #expect(rows.contains("0.5-1.6 held for @earth, at earthIn's wait"), "\(rows)")
+        #expect(rows.contains("2.6-3.3 held for @moon, at moonIn's wait"), "\(rows)")
+        #expect(rows.contains("1.6-2.1 earthIn appear earth, waits for @earth"), "\(rows)")
+        #expect(rows.contains("3.3-3.8 moonIn appear moon, waits for @moon; written for 1.5 s, after the hold at earthIn"), "\(rows)")
+        // An action before the first wait is not moved by it, and the line is said from the start.
+        #expect(rows.contains("0-0.5 sunIn appear sun"), "\(rows)")
+        #expect(rows.contains { $0.hasPrefix("0-4.6 line says ") && !$0.contains("@") }, "\(rows)")
+    }
+
+    @Test func aStepWithMarksAndNoWaitHasMarkRowsAndNoHold() throws {
+        let rows = StepTimeline.make(try explainer(), step: 1).text.split(separator: "\n").map(String.init)
+        #expect(rows.contains("1.6 mark @earth (estimated)") && rows.contains("3.3 mark @moon (estimated)"), "\(rows)")
+        #expect(!rows.contains { $0.contains("held") || $0.contains("waits for") }, "\(rows)")
+    }
+
+    @Test func theTimelinesLengthIsTheTimeThePlayerTakesWithTheStandInVoice() throws {
+        let e = try explainer()
+        for k in 0..<e.stepCount {
+            let player = ExplainerPlayer(explainer: e, voice: EstimatedVoice(), drivesItself: false)
+            player.show(step: k)
+            var clock = 0.0
+            while case .playing = player.phase, clock < 60 {
+                player.advance(by: 0.001)
+                clock += 0.001
+            }
+            let length = StepTimeline.make(e, step: k).length
+            #expect(abs(length - clock) <= 1.0 / 60, "\(e.resolved.steps[k].name): \(length) s against \(clock) s")
+        }
+    }
+}

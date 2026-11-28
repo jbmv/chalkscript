@@ -971,3 +971,104 @@ struct InstanceLetReaderTests {
         #expect(read(Self.doc.setting("/elements/halo/z", .string("rim[0].rimX"))).conforms)
     }
 }
+
+// Marks `{@name}` in a line and the waits that name them (EXP-10, section 14.2 and 12.6 of the
+// reference): the reader refuses a wait for a mark no line of the step has, and warns of a
+// translation that lacks one.
+struct MarkReadingTests {
+    /// `tiny`, whose step `show` says "Look {@here}at this." and whose `draw` waits for `@here`.
+    static let doc: JSONValue = DocumentFixture.tiny
+        .setting("/wording/en-US/plain/show", .string("Look {@here}at this."))
+        .setting("/steps/show/actions/draw/wait", .string("@here"))
+
+    @Test func aMarkAndAWaitForItReadWithNoFinding() {
+        let r = read(Self.doc)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+    }
+
+    @Test func aWaitIsTheVoiceOrAMarkWithItsAt() {
+        for bad in [#""earth""#, #""@""#, #""@Bad name""#, #""@1x""#, "3", "true"] {
+            has(read(Self.doc.setting("/steps/show/actions/draw/wait", try! JSONValue.parse(bad))), .error, .schema, "/steps/show/actions/draw/wait", "a mark")
+        }
+        #expect(read(Self.doc.setting("/steps/show/actions/draw/wait", .string("voice"))).conforms)
+    }
+
+    @Test func aMarkIsAtNameInBraces() {
+        for bad in ["{@}", "{@Bad}", "{@a b}", "{@a:b}"] {
+            has(read(Self.doc.setting("/wording/en-US/plain/show", .string("Look \(bad)at this."))), .error, .wording, "/wording/en-US/plain/show", "is not a mark")
+        }
+    }
+
+    @Test func aWaitForAMarkNoLineOfTheStepHasIsARefError() {
+        has(read(Self.doc.setting("/steps/show/actions/draw/wait", .string("@there"))), .error, .ref, "/steps/show/actions/draw/wait", "@there")
+        // A second wording of the source locale that lacks it is named.
+        let formal = Self.doc.setting("/wording/en-US/formal", try! JSONValue.parse(#"{"show": "Look at this."}"#))
+        has(read(formal), .error, .ref, "/steps/show/actions/draw/wait", "formal")
+    }
+
+    @Test func aMarkMayBeInTheLineOfASayOfTheSameStep() {
+        let said = Self.doc
+            .setting("/wording/en-US/plain/show", .string("Look at this."))
+            .setting("/wording/en-US/plain/more", .string("And {@here}then this."))
+            .setting("/steps/show/actions/more", try! JSONValue.parse(#"{"do": "say", "line": "more", "at": 0.5}"#))
+        let r = read(said)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+        // Two lines of a step with one mark do not say which point is waited for.
+        has(read(said.setting("/wording/en-US/plain/show", .string("Look {@here}at this."))), .error, .ref, "/steps/show/actions/draw/wait", "more than one line")
+    }
+
+    @Test func aMarkIsNotInAVisualEntryNorTwiceInAText() {
+        let visual = Self.doc.setting("/wording/en-US/shared/label", try! JSONValue.parse(#"{"text": "x{@m}y", "visual": true}"#))
+        has(read(visual), .error, .wording, "/wording/en-US/shared/label/text", "visual")
+        has(read(Self.doc.setting("/wording/en-US/plain/show", .string("Look {@here}at {@here}this."))), .error, .wording, "/wording/en-US/plain/show", "twice")
+    }
+
+    @Test func theShownTextHasTheMarksOfTheSpokenOrNone() {
+        let spoken = Self.doc.setting("/wording/en-US/plain/show", try! JSONValue.parse(#"{"text": "Look at this.", "spoken": "Look {@here}at this."}"#))
+        #expect(read(spoken).findings.isEmpty, "\(read(spoken).findings)")
+        let same = Self.doc.setting("/wording/en-US/plain/show", try! JSONValue.parse(#"{"text": "Look {@here}at this.", "spoken": "Look {@here}at this."}"#))
+        #expect(read(same).findings.isEmpty)
+        let differ = Self.doc.setting("/wording/en-US/plain/show", try! JSONValue.parse(#"{"text": "Look {@there}at this.", "spoken": "Look {@here}at this."}"#))
+        has(read(differ), .error, .wording, "/wording/en-US/plain/show/text", "differ")
+    }
+
+    @Test func aPhraseCarriesNoMark() {
+        let phrase = Self.doc
+            .setting("/wording/en-US/plain/show", .string("Look at {more:a}."))
+            .setting("/wording/en-US/shared/more", try! JSONValue.parse(#"{"forms": {"one": "{@m}one more", "other": "{n} more"}}"#))
+        has(read(phrase), .error, .wording, "/wording/en-US/shared/more", "must not carry a mark")
+    }
+
+    @Test func aTranslationThatLacksTheMarkIsAWordingWarningAtItsEntry() {
+        let es = Self.doc.setting("/wording/es", try! JSONValue.parse(#"""
+            {"shared": {"label": {"text": "{a}", "visual": true}}, "plain": {"show": "Mira esto."}}
+            """#))
+        let r = read(es)
+        #expect(r.conforms, "\(r.findings)")
+        has(r, .warning, .wording, "/wording/es/plain/show", "{@here}")
+        // One that has it is not.
+        let with = Self.doc.setting("/wording/es/plain/show", .string("Mira {@here}esto."))
+            .setting("/wording/es/shared/label", try! JSONValue.parse(#"{"text": "{a}", "visual": true}"#))
+        #expect(!read(with).findings.contains { $0.path == "/wording/es/plain/show" && $0.message.contains("{@here}") }, "\(read(with).findings)")
+    }
+
+    @Test func aFormOrCaseThatLacksTheMarkIsAWordingWarning() {
+        let forms = Self.doc.setting("/wording/en-US/plain/show", try! JSONValue.parse(#"{"forms": {"one": "Look {@here}at one.", "other": "Look at {n}."}}"#))
+        let r = read(forms)
+        has(r, .warning, .wording, "/wording/en-US/plain/show", "some forms or cases")
+        #expect(!r.findings.contains { $0.code == .ref })
+    }
+
+    @Test func anEachWaitsForTheVoiceAtEachIterationAndNotForAMark() {
+        let each = Self.doc.setting("/steps/show/actions/each", try! JSONValue.parse(
+            #"{"do": "each", "target": "label", "gap": 1, "wait": "@here", "then": {"x": {"do": "pulse"}}}"#))
+        has(read(each), .error, .schema, "/steps/show/actions/each/wait", "not for a mark")
+        #expect(read(each.setting("/steps/show/actions/each/wait", .string("voice"))).conforms)
+    }
+
+    @Test func anActionInAnEachHasNoWait() {
+        let each = Self.doc.setting("/steps/show/actions/each", try! JSONValue.parse(
+            #"{"do": "each", "target": "label", "gap": 1, "then": {"x": {"do": "pulse", "wait": "@here"}}}"#))
+        has(read(each), .warning, .unknown, "/steps/show/actions/each/then/x/wait", "ignored")
+    }
+}

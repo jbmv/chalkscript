@@ -40,6 +40,7 @@ extension DocumentChecker {
             if locale != source { checkTranslation(locale, secs, lp, source: source) }
         }
         checkUses(source: source)
+        checkMarkWaits(source: source)
     }
 
     /// One entry's own structure and text, wherever it is used.
@@ -97,10 +98,24 @@ extension DocumentChecker {
             error(.schema, p, "an entry is \(e.typeName), not a string or an object")
             return
         }
+        if case let .object(o) = e, let shown = o["text"]?.string, let said = o["spoken"]?.string {
+            let a = Set(PlaceholderText(shown).marks.map(\.name))
+            if !a.isEmpty && a != Set(PlaceholderText(said).marks.map(\.name)) {
+                error(.wording, p + "/text", "the marks of text and spoken differ; spoken has the marks, and text has the same or none")
+            }
+        }
         for (key, text) in texts(of: e) {
             let tp = key.isEmpty ? p : p + "/" + key
             let parsed = PlaceholderText(text)
             for (message, at) in parsed.problems { error(.wording, tp, at: at, message) }
+            var seen = Set<String>()
+            for m in parsed.marks {
+                if visual {
+                    error(.wording, tp, at: m.start, "{@\(m.name)} is in a visual entry, which is not said, so it has no marks")
+                } else if !seen.insert(m.name).inserted {
+                    error(.wording, tp, at: m.start, "the mark @\(m.name) is in this text twice")
+                }
+            }
             for piece in parsed.pieces {
                 guard case let .literal(s, at) = piece else { continue }
                 if let k = Array(s.unicodeScalars).firstIndex(where: { ("0"..."9").contains($0) }) {
@@ -187,6 +202,80 @@ extension DocumentChecker {
         }
     }
 
+    /// The marks each spoken text of an entry has: one set for each text, form or case that is said.
+    func spokenMarks(of entry: JSONValue) -> [Set<String>] {
+        func marks(_ text: String?) -> Set<String> { Set(text.map { PlaceholderText($0).marks.map(\.name) } ?? []) }
+        guard case let .object(o) = entry else { return entry.string.map { [marks($0)] } ?? [] }
+        if o["visual"] == .bool(true) { return [] }
+        if let t = o["text"]?.string { return [marks(o["spoken"]?.string ?? t)] }
+        if let f = o["forms"]?.object { return f.entries.map { marks($0.value.string) } }
+        if let c = o["cases"]?.object { return c.entries.map { marks($0.value.string) } }
+        return []
+    }
+
+    /// The entries a step says: its own line, and the line of each `say` among its actions.
+    func lineEntries(of step: JSONObject) -> [String] {
+        var out: [String] = []
+        if let s = step["say"]?.string { out.append(s) }
+        func collect(_ actions: JSONValue?) {
+            for (_, a) in actions?.object?.entries ?? [] {
+                if a["do"] == .string("say"), let l = a["line"]?.string { out.append(l) }
+                if a["do"] == .string("each") { collect(a["then"]) }
+            }
+        }
+        collect(step["actions"])
+        return out
+    }
+
+    /// The marks that actions wait for must be in the lines of their step, in every wording of the
+    /// source locale (a `ref` error), and a translation that lacks one is a warning, since its action
+    /// then waits for the line's end (section 14.4).
+    func checkMarkWaits(source: String) {
+        guard let all = root["wording"]?.object, let loc = all[source]?.object else { return }
+        let wordings = loc.keys.filter { $0 != "shared" }
+        for stepName in steps.keys.sorted() {
+            let step = effectiveStep(stepName)
+            let own = steps[stepName]?["actions"] != nil ? DocumentPath.join("/steps", stepName) : DocumentPath.join("/steps", steps[stepName]?["like"]?.string ?? stepName)
+            var waiters: [(action: String, mark: String)] = []
+            for (name, a) in step["actions"]?.object?.entries ?? [] {
+                if case let .string(w)? = a["wait"], w.hasPrefix("@"), DocumentNames.isName(String(w.dropFirst())) { waiters.append((name, String(w.dropFirst()))) }
+            }
+            guard !waiters.isEmpty else { continue }
+            let lines = Array(Set(lineEntries(of: step))).sorted()
+            for wording in wordings {
+                let lp = DocumentPath.join("/wording", source)
+                // The marks of each line entry in this wording, by entry name.
+                var found: [String: [Set<String>]] = [:]
+                for name in lines { if let (e, _) = lookup(name, loc, wording, lp) { found[name] = spokenMarks(of: e) } }
+                for (action, mark) in waiters {
+                    let wp = DocumentPath.join(own, "actions", action, "wait")
+                    let carriers = lines.filter { found[$0]?.contains { $0.contains(mark) } == true }
+                    if carriers.isEmpty {
+                        error(.ref, wp, "step \(stepName): \(action) waits for @\(mark), and no line of the step has {@\(mark)} in the \(wording) wording of \(source)")
+                        continue
+                    }
+                    if carriers.count > 1 {
+                        error(.ref, wp, "step \(stepName): @\(mark) is in more than one line (\(carriers.joined(separator: " and "))), so what \(action) waits for is not one point")
+                    }
+                    for name in carriers where found[name]?.contains(where: { !$0.contains(mark) }) == true {
+                        if let (_, ep) = lookup(name, loc, wording, lp) {
+                            warning(.wording, ep, "some forms or cases of \(name) lack {@\(mark)}, where \(action) waits for the line's end")
+                        }
+                    }
+                    for (locale, value) in all.entries where locale != source {
+                        guard let other = value.object else { continue }
+                        for name in carriers {
+                            guard let (e, ep) = lookup(name, other, wording, DocumentPath.join("/wording", locale)) else { continue }
+                            if !spokenMarks(of: e).contains(where: { $0.contains(mark) }) {
+                                warning(.wording, ep, "\(locale) has no {@\(mark)} in \(name), where \(action) of step \(stepName) waits for it; the action waits for the line's end")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     func lookup(_ name: String, _ loc: JSONObject, _ wording: String, _ lp: String) -> (JSONValue, String)? {
         if let e = loc[wording]?[name] { return (e, DocumentPath.join(lp, wording, name)) }
         if let e = loc["shared"]?[name] { return (e, DocumentPath.join(lp, "shared", name)) }
@@ -211,6 +300,9 @@ extension DocumentChecker {
                     if pe["select"] != nil { error(.wording, tp, at: ph.start, "a phrase is a text or forms entry, and \(phrase) is a select") }
                     if texts(of: pe).contains(where: { PlaceholderText($0.text).placeholders.contains { $0.entry != nil } }) {
                         error(.wording, pp, "\(phrase) is used as a phrase, so it must not itself hold a phrase")
+                    }
+                    if texts(of: pe).contains(where: { !PlaceholderText($0.text).marks.isEmpty }) {
+                        error(.wording, pp, "\(phrase) is used as a phrase, so it must not carry a mark")
                     }
                     if let why = refusal(ph.name, scope) { error(.wording, tp, at: ph.start, "{\(phrase):\(ph.name)} cannot be filled: \(why)") }
                     continue
@@ -240,9 +332,11 @@ public struct FilledEntry: Equatable, Sendable {
     /// The locale the entry came from: the one asked for, or the source locale when the
     /// translation lacks it.
     public var locale: String
+    /// The marks of the spoken form, with where each is in it; empty for a `visual` entry.
+    public var marks: [LineMark] = []
 
     /// The line as the players take one (EXP-10).
-    public var line: Line { Line(key: entry, display: shown, spoken: spoken, emphasis: emphasis) }
+    public var line: Line { Line(key: entry, display: shown, spoken: spoken, emphasis: emphasis, marks: marks) }
 }
 
 /// Fills entries of one locale and wording.
@@ -330,8 +424,9 @@ struct EntryFiller {
             throw Failure(path: path, message: "entry \(name) has no text")
         }
         let spokenText = o["spoken"]?.string ?? text
-        let shown = try render(text, textPath, spoken: false, visual: visual, valueOf: valueOf, evaluate: evaluate, runs: runs)
-        let spoken = visual ? nil : try render(spokenText, o["spoken"] != nil ? path + "/spoken" : textPath, spoken: true, visual: false, valueOf: valueOf, evaluate: evaluate, runs: runs)
+        let shown = try render(text, textPath, spoken: false, visual: visual, valueOf: valueOf, evaluate: evaluate, runs: runs).text
+        let said = visual ? nil : try render(spokenText, o["spoken"] != nil ? path + "/spoken" : textPath, spoken: true, visual: false, valueOf: valueOf, evaluate: evaluate, runs: runs)
+        let spoken = said?.text
         var emphasis: String?
         if let e = o["emphasis"]?.string {
             let v: DocumentValue?
@@ -340,7 +435,7 @@ struct EntryFiller {
         }
         var pron: [String: String] = [:]
         for (k, v) in o["pronunciation"]?.object?.entries ?? [] { pron[k] = v.string }
-        return FilledEntry(entry: name, shown: shown, spoken: spoken, emphasis: emphasis, pronunciation: pron, locale: loc)
+        return FilledEntry(entry: name, shown: shown, spoken: spoken, emphasis: emphasis, pronunciation: pron, locale: loc, marks: said?.marks ?? [])
     }
 
     static func shown(_ v: DocumentValue) -> String? {
@@ -351,8 +446,9 @@ struct EntryFiller {
     func render(
         _ text: String, _ path: String, spoken: Bool, visual: Bool, valueOf: (String) throws(ExpressionError) -> DocumentValue?,
         evaluate: (DocumentExpression) throws(ExpressionError) -> DocumentValue, runs: [String: String]
-    ) throws(Failure) -> String {
+    ) throws(Failure) -> (text: String, marks: [LineMark]) {
         var out = ""
+        var marks: [LineMark] = []
         let parsed = PlaceholderText(text)
         if let (message, at) = parsed.problems.first { throw Failure(path: path, at: at, message: message) }
         let chars = Array(text.unicodeScalars)
@@ -360,6 +456,8 @@ struct EntryFiller {
             switch piece {
             case let .literal(s, _):
                 out += s
+            case let .mark(m):
+                marks.append(LineMark(name: m.name, offset: out.unicodeScalars.count))
             case let .placeholder(ph):
                 if let phrase = ph.entry {
                     let nv: DocumentValue?
@@ -399,7 +497,7 @@ struct EntryFiller {
                 }
             }
         }
-        return out
+        return (out, marks)
     }
 }
 

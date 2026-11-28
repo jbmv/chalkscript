@@ -24,7 +24,9 @@ enum StepTimeline {
             var caption: Bool
         }
 
-        var holds: [(at: Double, length: Double)] = []
+        /// Each hold of the clock: where it is on the step's clock, how long, and the mark it waits for, if
+        /// it is not for a line's end.
+        var holds: [(at: Double, length: Double, mark: String?)] = []
         var said: [Said] = []
         var length = 0.0
 
@@ -40,8 +42,18 @@ enum StepTimeline {
                     said.append(Said(start: start, end: free, line: line, caption: caption))
                 case .waitForVoice:
                     if free > now + 1e-9 {
-                        holds.append((event.time, free - now))
+                        holds.append((event.time, free - now, nil))
                         offset += free - now
+                    }
+                case let .waitForMark(name):
+                    // The latest line begun with the mark: the voice reaches it once the lines before are done.
+                    guard let s = said.last(where: { $0.line.marks.contains { $0.name == name } }),
+                        let mark = s.line.marks.first(where: { $0.name == name })
+                    else { continue }
+                    let reached = s.start + ReadingTime.seconds(to: mark, in: s.line)
+                    if reached > now + 1e-9 {
+                        holds.append((event.time, reached - now, name))
+                        offset += reached - now
                     }
                 }
             }
@@ -109,23 +121,34 @@ enum StepTimeline {
                 add(s.start, lineText(s, who: name(of: path)))
             }
         }
+        for (_, s) in said {
+            for m in s.line.marks {
+                let at = s.start + ReadingTime.seconds(to: m, in: s.line)
+                add(at, "\(f(at)) mark @\(m.name) (estimated)")
+            }
+        }
 
         // The actions whose wait for the voice is at each moment the clock holds: what the hold's row and the
         // rows after it name as its cause.
-        var waiters: [(at: Double, action: String)] = []
-        for a in step.actions where a.waitsForVoice {
-            if a.verb == "each" { waiters += a.iterations.map { ($0.start, a.name) } } else { waiters.append((a.start, a.name)) }
+        var waiters: [(at: Double, action: String, mark: String?)] = []
+        for a in step.actions where a.waitsForVoice || a.waitsForMark != nil {
+            if a.verb == "each" {
+                waiters += a.iterations.map { ($0.start, a.name, nil) }
+            } else {
+                waiters.append((a.start, a.name, a.waitsForVoice ? nil : a.waitsForMark))
+            }
         }
-        func causes(_ hold: (at: Double, length: Double)) -> [String] {
+        func causes(_ hold: (at: Double, length: Double, mark: String?)) -> [String] {
             var names: [String] = []
-            for w in waiters where abs(w.at - hold.at) < 1e-6 && !names.contains(w.action) { names.append(w.action) }
+            for w in waiters where abs(w.at - hold.at) < 1e-6 && w.mark == hold.mark && !names.contains(w.action) { names.append(w.action) }
             return names
         }
         /// A row's note when holds for the voice have moved the start of action `a`: the time it was written
         /// for, and the actions whose waits moved it. An action that waits is moved by its own wait, which its
         /// row says; only the holds before that are the cause.
         func moved(_ a: ResolvedAction) -> String {
-            let own = a.waitsForVoice && a.verb != "each"
+            let waits = a.waitsForVoice || a.waitsForMark != nil
+            let own = waits && a.verb != "each"
             let holds = played.holds.filter { $0.at <= a.start + 1e-9 && !(own && abs($0.at - a.start) < 1e-6) }
             guard !holds.isEmpty, a.verb != "each" || !a.waitsForVoice else { return "" }
             var names: [String] = []
@@ -135,11 +158,12 @@ enum StepTimeline {
         }
 
         let iterationStarts = Set(step.actions.filter { $0.verb == "each" }.flatMap { $0.iterations.map { millis($0.start) } })
-        for h in played.holds where h.at == 0 || !iterationStarts.contains(millis(h.at)) {
-            let at = played.played(h.at, starting: false)
+        for (k, h) in played.holds.enumerated() where h.at == 0 || !iterationStarts.contains(millis(h.at)) {
+            // Holds are in the order they happen, so each begins after those before it.
+            let at = h.at + played.holds[..<k].reduce(0) { $0 + $1.length }
             let names = causes(h)
             let by = names.isEmpty ? "" : names.count == 1 ? ", at \(names[0])'s wait" : ", at the waits of " + names.joined(separator: " and ")
-            add(at, "\(f(at))-\(f(at + h.length)) held for the voice" + by)
+            add(at, "\(f(at))-\(f(at + h.length)) held for " + (h.mark.map { "@\($0)" } ?? "the voice") + by)
         }
 
         // The camera's lead, which moves the camera to the step's shot before the step's own timeline
@@ -230,6 +254,9 @@ enum StepTimeline {
         if !a.targets.isEmpty { row += " " + targets(a.targets) }
         if a.stagger > 0 { row += ", one every \(f(a.stagger))" }
         if let text = a.text, ["tag", "set", "appear"].contains(a.verb) { row += " " + quoted(text.shown) }
+        if let mark = a.waitsForMark {
+            row += a.waitsForVoice ? ", waits for the voice, as no line has @\(mark)" : ", waits for @\(mark)"
+        }
         return row
     }
 

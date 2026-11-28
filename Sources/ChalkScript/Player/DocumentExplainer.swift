@@ -60,9 +60,9 @@ public struct DocumentExplainer: Explainer {
 
     public var intro: Line { resolved.intro?.line ?? Line(key: "", display: "", spoken: nil) }
 
-    /// The step's line first, said as it begins; then, at each moment, the waits for the voice
-    /// before the lines said there, since a wait holds for the lines begun before it (section
-    /// 12.6).
+    /// The step's line first, said as it begins; then, at each moment, the waits for the voice and
+    /// for marks before the lines said there, since a wait holds for the lines begun before it
+    /// (section 12.6).
     public func script(for step: Int) -> StepScript {
         let s = resolved.steps[step]
         var events: [(Double, Int, Int, StepEvent)] = []
@@ -73,6 +73,8 @@ public struct DocumentExplainer: Explainer {
             events.append((line.time, first ? 0 : 2, k, StepEvent(line.time, .say(l, caption: line.caption))))
         }
         for (k, t) in s.waits.enumerated() { events.append((t, 1, k, StepEvent(t, .waitForVoice))) }
+        // A wait for a mark follows the lines said at its moment, since the line may be the one with the mark.
+        for (k, w) in s.markWaits.enumerated() { events.append((w.time, 3, k, StepEvent(w.time, .waitForMark(w.mark)))) }
         events.sort { ($0.0, $0.1, $0.2) < ($1.0, $1.1, $1.2) }
         return StepScript(duration: s.duration, events: events.map(\.3))
     }
@@ -80,7 +82,7 @@ public struct DocumentExplainer: Explainer {
     public func scene(step: Int, at t: Double) -> Scene {
         let s = resolved.steps[step]
         if t >= s.duration { return still(after: step) }
-        let wait = Motion.wait(heldAt: t, in: s.waits)
+        let wait = Motion.wait(heldAt: t, in: s.holds)
         var looks = film.carried[step]
         for track in film.tracks[step] { track.apply(at: t, holdingAt: wait, to: &looks) }
         return film.scene(looks, values: film.values(step, at: t, holdingAt: wait), camera: camera(step, at: t, holdingAt: wait))
@@ -97,7 +99,7 @@ public struct DocumentExplainer: Explainer {
         guard step >= 0 else { return film.carriedValues[0] }
         let s = resolved.steps[step]
         if t >= s.duration { return film.stillValues[step] }
-        return film.values(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
+        return film.values(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.holds))
     }
 
     /// The changes of `vars` values that step `step`'s `set` actions make, in the order they start.
@@ -136,7 +138,7 @@ public struct DocumentExplainer: Explainer {
         let fills = min(layout, areaRatio) / max(layout, areaRatio)
         guard film.cameraOn, step >= 0, step < resolved.steps.count else { return CameraReport(up: 0, fills: fills) }
         let s = resolved.steps[step]
-        let c = t >= s.duration ? film.endCamera(step: step, shot: s.shot) : camera(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
+        let c = t >= s.duration ? film.endCamera(step: step, shot: s.shot) : camera(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.holds))
         // Once a `frame` has begun, the shot is the one it moves to, which follows nothing.
         let frame = t >= s.duration ? film.frameMoves[step].last : film.frameMoves[step].last { $0.start <= t + 1e-9 }
         return CameraReport(

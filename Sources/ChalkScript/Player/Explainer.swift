@@ -16,6 +16,18 @@ public enum ExplainerVersion: String, CaseIterable, Sendable {
     public var nextFinishesStep: Bool { self == .parent }
 }
 
+/// A named point in a line's spoken form that an action can wait for (EXP-10).
+public struct LineMark: Equatable, Hashable, Sendable {
+    public var name: String
+    /// Where the mark is in the spoken form, in Unicode scalars from its start.
+    public var offset: Int
+
+    public init(name: String, offset: Int) {
+        self.name = name
+        self.offset = offset
+    }
+}
+
 /// One line, shown under the drawing and spoken (EXP-10): a wording entry filled with the
 /// step's values. `key` names the entry, the wording entry the line was filled from.
 public struct Line: Equatable, Sendable {
@@ -25,12 +37,15 @@ public struct Line: Equatable, Sendable {
     public var spoken: String?
     /// A part of `display` set in the result colour: the answer, in the last line.
     public var emphasis: String?
+    /// The points of `spoken` that an action may wait for, in the order they are spoken.
+    public var marks: [LineMark]
 
-    public init(key: String, display: String, spoken: String?, emphasis: String? = nil) {
+    public init(key: String, display: String, spoken: String?, emphasis: String? = nil, marks: [LineMark] = []) {
         self.key = key
         self.display = display
         self.spoken = spoken
         self.emphasis = emphasis
+        self.marks = marks
     }
 
     /// Where `emphasis` is in `display`: its last occurrence, since the answer ends the line.
@@ -50,6 +65,9 @@ public struct StepEvent: Equatable, Sendable {
         /// is spoken in time with the piece it counts (EXP-10). While it holds, the picture is
         /// the one just before this moment: what begins here is shown once the wait is over.
         case waitForVoice
+        /// Hold the step's clock here until the voice has reached the mark `name` in a line said so
+        /// far, or has finished that line. It does not hold for a line with no such mark.
+        case waitForMark(String)
     }
 
     public var time: Double

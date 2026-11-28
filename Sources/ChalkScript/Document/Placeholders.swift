@@ -14,11 +14,21 @@ struct Placeholder: Equatable {
     var run: String { entry ?? name }
 }
 
-/// An entry's text split into literal text and placeholders.
+/// A mark in an entry's text (section 14.2): `{@name}`, a point in the line that an action can wait
+/// for. It is neither shown nor said.
+struct TextMark: Equatable {
+    var name: String
+    /// Offsets in Unicode code points of `{` and of the character after `}`.
+    var start: Int
+    var end: Int
+}
+
+/// An entry's text split into literal text, placeholders and marks.
 struct PlaceholderText {
     enum Piece: Equatable {
         case literal(String, at: Int)
         case placeholder(Placeholder)
+        case mark(TextMark)
     }
 
     var pieces: [Piece] = []
@@ -27,6 +37,10 @@ struct PlaceholderText {
 
     var placeholders: [Placeholder] {
         pieces.compactMap { if case let .placeholder(p) = $0 { p } else { nil } }
+    }
+
+    var marks: [TextMark] {
+        pieces.compactMap { if case let .mark(m) = $0 { m } else { nil } }
     }
 
     init(_ text: String) {
@@ -56,6 +70,17 @@ struct PlaceholderText {
                 break
             }
             let inner = String(String.UnicodeScalarView(s[(i + 1)..<close]))
+            if inner.hasPrefix("@") {
+                let name = String(inner.dropFirst())
+                if DocumentNames.isName(name) {
+                    flush()
+                    pieces.append(.mark(TextMark(name: name, start: i, end: close + 1)))
+                } else {
+                    problems.append(("'{\(inner)}' is not a mark: it is {@name}", i))
+                }
+                i = close + 1
+                continue
+            }
             let parts = inner.split(separator: ":", omittingEmptySubsequences: false).map(String.init)
             let ok: Bool
             if parts.count == 1 {

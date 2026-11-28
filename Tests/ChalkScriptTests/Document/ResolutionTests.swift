@@ -1344,3 +1344,252 @@ struct InstanceLetResolutionTests {
         }
     }
 }
+
+// Marks in a line and waits for them (EXP-10, sections 12.6 and 14 of the reference): what the
+// resolver gives, what the stand-in voice estimates, and how the player holds the clock.
+
+/// Step `meet` says a line with a mark before "Here is our Earth", and its `earthIn` waits for it;
+/// step `go` changes the value `p` that `moon` follows, and its second change waits for a mark.
+enum MarkFixture {
+    static let json: JSONValue = try! JSONValue.parse(#"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "marks", "title": "Marks", "sourceLocale": "en-US",
+          "requires": ["drawing.follow"],
+          "params": { "a": { "type": "int", "min": 1, "max": 3 } }, "samples": [{ "a": 1 }],
+          "vars": { "p": 0 },
+          "elements": {
+            "sun": { "kind": "shape", "ellipse": [40, 160, 40, 40], "fill": "text", "start": { "opacity": 0 } },
+            "earth": { "kind": "shape", "ellipse": [200, 160, 40, 40], "fill": "text", "start": { "opacity": 0 } },
+            "moon": { "kind": "shape", "ellipse": ["300 + 100 * p", 160, 20, 20], "fill": "text" }
+          },
+          "sequence": ["meet", "go"],
+          "steps": {
+            "meet": { "say": "meet", "actions": {
+              "sunIn": { "do": "appear", "target": "sun", "dur": 0.5 },
+              "earthIn": { "do": "appear", "target": "earth", "at": 0.5, "dur": 0.5, "wait": "@earth" }
+            } },
+            "go": { "say": "go", "actions": {
+              "half": { "do": "set", "value": "p", "to": 0.5, "dur": 0.5 },
+              "rest": { "do": "set", "value": "p", "to": 1, "at": 0.5, "dur": 1, "wait": "@rest" }
+            } }
+          },
+          "wording": { "en-US": {
+            "shared": {},
+            "plain": {
+              "meet": "Here is the Sun. {@earth}Here is our Earth. And here is the Moon.",
+              "go": "The Moon moves a little. {@rest}Now it moves on."
+            }
+          } }
+        }
+        """#)
+
+    static let problem = DocumentFixture.values(("a", 1))
+
+    static func document(_ edits: [String: String?] = [:]) throws -> ExplainerDocument {
+        var doc = json
+        for (pointer, text) in edits { doc = doc.setting(pointer, try text.map { try JSONValue.parse($0) }) }
+        let d = try #require(ExplainerDocument.read(doc.data).document)
+        #expect(d.conforms, "\(d.findings)")
+        return d
+    }
+
+    static func explainer(_ edits: [String: String?] = [:], locale: String? = nil) throws -> DocumentExplainer {
+        try DocumentExplainer(document: document(edits), problem: problem, locale: locale)
+    }
+
+    /// The same step in Spanish with no mark in its line.
+    static let withoutMark: [String: String?] = [
+        "/wording/es": #"{"shared": {}, "plain": {"meet": "Aquí está el Sol. Aquí está nuestra Tierra. Y aquí está la Luna.", "go": "La Luna se mueve."}}"#,
+    ]
+}
+
+/// A voice that is told of no mark, as one written before marks would be.
+@MainActor
+final class MarklessVoice: ExplainerVoice {
+    private let inner = EstimatedVoice()
+    func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) { inner.say(line, onFinish: onFinish) }
+    func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) { inner.say(line, onFinish: onFinish) }
+    func stop() { inner.stop() }
+    func advance(by seconds: Double) { inner.advance(by: seconds) }
+}
+
+/// A voice that implements only what the protocol required before marks.
+@MainActor
+final class RequiredOnlyVoice: ExplainerVoice {
+    private let inner = EstimatedVoice()
+    func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) { inner.say(line, onFinish: onFinish) }
+    func stop() { inner.stop() }
+    func advance(by seconds: Double) { inner.advance(by: seconds) }
+}
+
+@MainActor
+struct MarkTests {
+    /// Plays step `k` a hundredth of a second at a time until `done` or `limit` seconds, and returns the seconds
+    /// the player's clock ran for, where `done` is told the player.
+    func play(_ e: DocumentExplainer, step k: Int, voice: any ExplainerVoice, limit: Double = 30, until done: (ExplainerPlayer) -> Bool) -> (player: ExplainerPlayer, seconds: Double) {
+        let player = ExplainerPlayer(explainer: e, voice: voice, drivesItself: false)
+        player.show(step: k)
+        var clock = 0.0
+        while !done(player), clock < limit {
+            player.advance(by: 0.01)
+            clock += 0.01
+        }
+        return (player, clock)
+    }
+
+    @Test func aMarkIsAbsentFromTheShownAndTheSpokenLineAndPositionedInTheSpokenOne() throws {
+        let r = try MarkFixture.document().resolve(problem: MarkFixture.problem)
+        let line = r.steps[0].line
+        #expect(line.shown == "Here is the Sun. Here is our Earth. And here is the Moon.")
+        #expect(line.spoken == line.shown)
+        #expect(line.marks == [LineMark(name: "earth", offset: 17)])
+        #expect(line.line.marks == line.marks && line.line.display == line.shown)
+        // A number spelled out for the voice moves the mark in the spoken form only.
+        let tiny = DocumentFixture.tiny
+            .setting("/wording/en-US/plain/show", .string("There are {a} apples. {@m}Eat them."))
+            .setting("/steps/show/actions/draw/wait", .string("@m"))
+        let d = try #require(ExplainerDocument.read(tiny.data).document)
+        #expect(d.conforms, "\(d.findings)")
+        let t = try d.resolve(problem: DocumentFixture.values(("a", 3)), wording: "plain").steps[0].line
+        #expect(t.shown == "There are 3 apples. Eat them." && t.spoken == "There are three apples. Eat them.")
+        #expect(t.marks == [LineMark(name: "m", offset: 24)] && String((t.spoken ?? "").unicodeScalars.dropFirst(24).prefix(3)) == "Eat")
+    }
+
+    @Test func theEstimatePutsAMarkAfterTheWordsBeforeIt() throws {
+        let line = try MarkFixture.document().resolve(problem: MarkFixture.problem).steps[0].line.line
+        let earth = try #require(line.marks.first)
+        // 0.3 s and a third of a second for each of the four words before it.
+        #expect(close(ReadingTime.seconds(to: earth, in: line), 0.3 + 4.0 / 3))
+        #expect(String(format: "%.2f", ReadingTime.seconds(to: earth, in: line)) == "1.63")
+        #expect(close(ReadingTime.seconds(line), 0.3 + 13.0 / 3))
+        // A line with no words reaches its marks at once.
+        #expect(ReadingTime.seconds(to: LineMark(name: "m", offset: 0), in: Line(key: "k", display: "", spoken: "")) == 0)
+    }
+
+    @Test func theStandInVoiceReportsAMarkWhenItsEstimateHasPassedAndBeforeTheLinesEnd() throws {
+        let line = try MarkFixture.document().resolve(problem: MarkFixture.problem).steps[0].line.line
+        let voice = EstimatedVoice()
+        var marks: [String] = []
+        var finished = false
+        voice.say(line, onMark: { marks.append($0) }, onFinish: { finished = true })
+        voice.advance(by: 1.6)
+        #expect(marks.isEmpty && !finished)
+        voice.advance(by: 0.04)
+        #expect(marks == ["earth"] && !finished)
+        voice.advance(by: 3)
+        #expect(marks == ["earth"] && finished)
+    }
+
+    @Test func theResolverGivesAWaitForAMarkItsOwnHoldAndNoWaitForTheVoice() throws {
+        let r = try MarkFixture.document().resolve(problem: MarkFixture.problem)
+        let meet = r.steps[0]
+        let earthIn = try #require(meet.actions.first { $0.name == "earthIn" })
+        #expect(earthIn.waitsForMark == "earth" && !earthIn.waitsForVoice)
+        #expect(meet.waits.isEmpty && meet.markWaits == [MarkWait(time: 0.5, mark: "earth")] && meet.holds == [0.5])
+        // The script holds the clock for the mark, after the lines said at its moment.
+        let e = try MarkFixture.explainer()
+        let events = e.script(for: 0).events
+        #expect(events.contains(StepEvent(0.5, .waitForMark("earth"))) && !events.contains { $0.action == .waitForVoice })
+    }
+
+    @Test func theClockHoldsAtTheWaitUntilTheVoiceReachesTheMark() throws {
+        let e = try MarkFixture.explainer()
+        let (player, seconds) = play(e, step: 0, voice: EstimatedVoice()) { $0.time > 0.5 }
+        // The mark is at 0.3 + 4/3 s; the clock was held at the action's start until then.
+        #expect(abs(seconds - (0.3 + 4.0 / 3)) < 0.02, "\(seconds)")
+        #expect(player.voiceBusy, "the line is still being said")
+        // The step then ends with the line, at 0.3 + 13/3 s.
+        let (_, whole) = play(e, step: 0, voice: EstimatedVoice()) { if case .paused = $0.phase { true } else { false } }
+        #expect(abs(whole - (0.3 + 13.0 / 3)) < 0.02, "\(whole)")
+    }
+
+    @Test func aVoiceThatReportsNoMarkReleasesTheWaitAtTheEndOfTheLine() throws {
+        let e = try MarkFixture.explainer()
+        let end = 0.3 + 13.0 / 3
+        for voice: any ExplainerVoice in [MarklessVoice(), RequiredOnlyVoice()] {
+            let (player, seconds) = play(e, step: 0, voice: voice) { $0.time > 0.5 }
+            #expect(abs(seconds - end) < 0.02, "\(type(of: voice)): \(seconds)")
+            #expect(!player.voiceBusy || player.time > 0.5)
+        }
+    }
+
+    @Test func aSilentVoiceNeverHolds() throws {
+        let e = try MarkFixture.explainer()
+        let (player, seconds) = play(e, step: 0, voice: SilentVoice()) { $0.time >= 0.7 }
+        #expect(abs(seconds - 0.7) < 0.02 && !player.voiceBusy, "\(seconds)")
+        let (_, whole) = play(e, step: 0, voice: SilentVoice()) { if case .paused = $0.phase { true } else { false } }
+        #expect(abs(whole - e.resolved.steps[0].duration) < 0.02, "\(whole)")
+    }
+
+    @Test func aTranslationWithoutTheMarkWaitsForTheWholeLine() throws {
+        let en = try MarkFixture.explainer()
+        let es = try MarkFixture.explainer(MarkFixture.withoutMark, locale: "es")
+        let step = es.resolved.steps[0]
+        #expect(step.line.locale == "es" && step.line.marks.isEmpty)
+        let earthIn = try #require(step.actions.first { $0.name == "earthIn" })
+        #expect(earthIn.waitsForVoice && earthIn.waitsForMark == "earth", "it waits for the voice, as the line has no mark")
+        #expect(step.markWaits.isEmpty && step.waits == [0.5])
+        #expect(es.script(for: 0).events.contains { $0.action == .waitForVoice } && !es.script(for: 0).events.contains { $0.action == .waitForMark("earth") })
+        // The reader warns, and the clock is held until the line's end.
+        has(read(MarkFixture.json.setting("/wording/es", try JSONValue.parse(MarkFixture.withoutMark["/wording/es"]!!))), .warning, .wording, "/wording/es/plain/meet", "{@earth}")
+        let (_, seconds) = play(es, step: 0, voice: EstimatedVoice()) { $0.time > 0.5 }
+        let words = Double(ReadingTime.words(in: step.line.spoken ?? ""))
+        #expect(abs(seconds - (0.3 + words / 3)) < 0.02 && seconds > 4, "\(seconds)")
+        #expect(en.resolved.steps[0].markWaits.count == 1)
+    }
+
+    @Test func aWaitHoldsAChangingValueAtItsMomentJustBeforeTheWait() throws {
+        let e = try MarkFixture.explainer()
+        let go = e.resolved.steps[1]
+        #expect(go.markWaits == [MarkWait(time: 0.5, mark: "rest")])
+        // The change that ends at the wait is whole while the clock holds there; played through, it is short.
+        #expect(close(e.values(step: 1, at: 0.5 - Motion.beforeWait)["p"] ?? -1, 0.5))
+        #expect((e.values(step: 1, at: 0.5 - Motion.beforeWait * 1.5)["p"] ?? 1) < 0.5)
+        // The one that begins there has not begun, and the held moment is the same as the wait's.
+        #expect(Motion.wait(heldAt: 0.5 - Motion.beforeWait, in: go.holds) == 0.5)
+        // In the player the value stays at 0.5 while the voice has not reached the mark, and then goes on to 1.
+        let (player, seconds) = play(e, step: 1, voice: EstimatedVoice()) { $0.time >= 0.5 && $0.voiceBusy }
+        for _ in 0..<50 { player.advance(by: 0.01) }
+        #expect(player.time == 0.5, "held at the second change's start")
+        #expect(close(e.values(step: 1, at: player.time - Motion.beforeWait)["p"] ?? -1, 0.5))
+        let mark = 0.3 + 5.0 / 3
+        let (_, released) = play(e, step: 1, voice: EstimatedVoice()) { $0.time > 0.5 }
+        #expect(abs(released - mark) < 0.02 && seconds < mark, "\(released)")
+        #expect(close(e.values(step: 1, at: e.resolved.steps[1].duration)["p"] ?? -1, 1))
+    }
+
+    @Test func aWaitForAMarkInALineBeginningAfterItIsRefusedAndOneInASayAtOrBeforeIsKept() throws {
+        let edits: [String: String?] = [
+            "/steps/meet/actions/more": #"{"do": "say", "line": "more", "at": 1}"#,
+            "/wording/en-US/plain/more": #""Then {@later}look.""#,
+            "/steps/meet/actions/earthIn/wait": #""@later""#,
+        ]
+        // `earthIn` is at 0.5 and the say that has the mark begins at 1.
+        #expect(throws: DocumentRefusal.self) { try MarkFixture.explainer(edits.merging(["/wording/en-US/plain/meet": #""Here is the Sun.""#]) { $1 }) }
+        let ok = try MarkFixture.explainer(edits.merging(["/wording/en-US/plain/meet": #""Here is the Sun.""#, "/steps/meet/actions/earthIn/at": "1.5"]) { $1 })
+        let step = ok.resolved.steps[0]
+        #expect(step.markWaits == [MarkWait(time: 1.5, mark: "later")])
+        // The say is begun at 1, so the wait at 1.5 holds until the voice reaches the mark in it.
+        let (_, seconds) = play(ok, step: 0, voice: EstimatedVoice()) { $0.time > 1.5 }
+        #expect(seconds > 1.5, "\(seconds)")
+    }
+
+    @Test func aFrameRefusesAMarkWaitInsideItsSpanAndAllowsOneAtItsStart() throws {
+        let line = (#""line": "Look.""#, #""line": "Look. {@m}Now.""#)
+        let inside = FrameDocument.refusal([line, (#""glow": {"#, #""more": { "do": "say", "line": "line", "at": 1.3, "wait": "@m" }, "glow": {"#)])
+        #expect(inside.contains("/steps/look/actions/more/wait") && inside.contains("part way"), "\(inside)")
+        #expect(FrameDocument.refusal([line, (#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "wait": "@m" }"#)]) == "")
+    }
+
+    @Test func aSynthesizersWordsReachEachMarkOnceInOrderInUTF16Offsets() throws {
+        let line = try MarkFixture.document().resolve(problem: MarkFixture.problem).steps[0].line.line
+        var reach = MarkReach(Line(key: "k", display: "", spoken: line.spoken, marks: line.marks + [LineMark(name: "moon", offset: 40)]))
+        #expect(reach.reached(wordAt: 12).isEmpty, "the word before the mark")
+        #expect(reach.reached(wordAt: 17) == ["earth"])
+        #expect(reach.reached(wordAt: 17).isEmpty && reach.reached(wordAt: 36).isEmpty)
+        #expect(reach.reached(wordAt: 40) == ["moon"])
+        // A character outside the basic plane is two UTF-16 units before the mark but one scalar.
+        var wide = MarkReach(Line(key: "k", display: "", spoken: "\u{1F600} Hi there", marks: [LineMark(name: "m", offset: 5)]))
+        #expect(wide.reached(wordAt: 5).isEmpty && wide.reached(wordAt: 6) == ["m"])
+    }
+}

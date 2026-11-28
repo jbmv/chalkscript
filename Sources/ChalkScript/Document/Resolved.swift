@@ -43,10 +43,16 @@ public struct ResolvedStep: Sendable {
     public var actions: [ResolvedAction]
     /// Every line said or shown during the step, in time order, the step's line first.
     public var lines: [ResolvedLine]
-    /// The times at which the clock waits until every line begun before has been heard.
+    /// The times at which the clock waits until every line begun before has been heard. A wait for a
+    /// mark that the line lacks is among them (section 14.4).
     public var waits: [Double]
     /// Whether the camera goes to the step's shot at once, where it would otherwise move (section 12.5).
     public var cuts = false
+    /// The times at which the clock waits until the voice has reached a mark of a line begun before.
+    public var markWaits: [MarkWait] = []
+
+    /// Every time at which the clock may hold for the voice, for the end of a line or for a mark.
+    public var holds: [Double] { waits + markWaits.map(\.time) }
 
     /// The step's `frame` actions, which move the camera to other shots within it (section 13.15), in
     /// the order they start.
@@ -55,6 +61,12 @@ public struct ResolvedStep: Sendable {
     /// The shot the step ends in: its last `frame`'s, or else its own. Its still is framed on it, the
     /// next step's lead begins from it, and a next step without a `shot` plays in it.
     public var endShot: String? { frames.last.map(\.shot) ?? shot }
+}
+
+/// A wait for a mark (section 12.6): the clock holds at `time` until the voice has reached the mark.
+public struct MarkWait: Equatable, Sendable {
+    public var time: Double
+    public var mark: String
 }
 
 /// One action of a step, or of an iteration of an `each`, resolved (sections 12 and 13).
@@ -78,6 +90,8 @@ public struct ResolvedAction: Sendable {
     public var ease: String?
     public var mark: Bool
     public var waitsForVoice: Bool
+    /// The mark it waits for, without its `@`, when it waits for one.
+    public var waitsForMark: String? = nil
     /// When each target starts, in the order of `targets`.
     public var starts: [Double]
     /// The text it shows or says, filled: `set`, `tag`, `appear` with text, and `say`.

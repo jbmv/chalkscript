@@ -12,6 +12,11 @@ public protocol ExplainerVoice: AnyObject {
     /// Speaks `line`, cutting off nothing: the player sends one line at a time. `onFinish` is
     /// called once it has been heard to its end, and never after `stop`.
     func say(_ line: Line, onFinish: @escaping @MainActor () -> Void)
+    /// Speaks `line` as `say(_:onFinish:)` does, and calls `onMark` with the name of each of the
+    /// line's marks as the voice reaches it, never after `stop`. The default reports every mark
+    /// when the line ends, so that a voice that cannot tell where it is in a line still conforms
+    /// and an action that waits for a mark waits for the line's end.
+    func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void)
     func stop()
     /// The lines the player expects to say from now on, in the order it will say them (the
     /// main path: what a learner who does each step right hears). Replaces any earlier list.
@@ -26,6 +31,12 @@ public protocol ExplainerVoice: AnyObject {
 }
 
 extension ExplainerVoice {
+    public func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) {
+        say(line) {
+            for mark in line.marks { onMark(mark.name) }
+            onFinish()
+        }
+    }
     public func advance(by seconds: Double) {}
     public func expect(_ lines: [Line]) {}
     public func whenReady(_ line: Line, _ then: @escaping @MainActor () -> Void) { then() }
@@ -44,35 +55,58 @@ public final class SilentVoice: ExplainerVoice {
 /// (`ReadingTime.seconds`) has passed on the player's clock, so that a step lasts as it would
 /// spoken and `wait: "voice"` holds. The player's clock already runs at its `pace`, so a line
 /// takes its estimate divided by the pace in real time. A line with no spoken form finishes at
-/// once, and nothing finishes after `stop`.
+/// once, and nothing finishes after `stop`. It reaches each mark of a line after the estimate
+/// of the words before it (`ReadingTime.seconds(to:in:)`).
 @MainActor
 public final class EstimatedVoice: ExplainerVoice {
     private var remaining = 0.0
+    private var elapsed = 0.0
     private var finish: (@MainActor () -> Void)?
+    private var marks: [(time: Double, name: String)] = []
+    private var reach: (@MainActor (String) -> Void)?
 
     public init() {}
 
     public func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) {
+        say(line, onMark: { _ in }, onFinish: onFinish)
+    }
+
+    public func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) {
         let seconds = ReadingTime.seconds(line)
-        guard seconds > 0 else { return onFinish() }
+        guard seconds > 0 else {
+            for mark in line.marks { onMark(mark.name) }
+            return onFinish()
+        }
         remaining = seconds
+        elapsed = 0
+        marks = line.marks.map { (ReadingTime.seconds(to: $0, in: line), $0.name) }.sorted { $0.0 < $1.0 }
+        reach = onMark
         finish = onFinish
     }
 
     public func advance(by seconds: Double) {
         guard finish != nil else { return }
         remaining -= seconds
+        elapsed += seconds
+        while let next = marks.first, next.time <= elapsed + 1e-9 {
+            marks.removeFirst()
+            reach?(next.name)
+        }
         if remaining <= 1e-9 { done() }
     }
 
     public func stop() {
         finish = nil
+        reach = nil
+        marks = []
         remaining = 0
     }
 
     private func done() {
         let call = finish
         finish = nil
+        reach = nil
+        marks = []
         remaining = 0
         call?()
     }

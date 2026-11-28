@@ -91,6 +91,10 @@ final class MotionRunner {
     @ObservationIgnored private var completion: (@MainActor () -> Void)?
     @ObservationIgnored private var queue: [(line: Line, caption: Bool)] = []
     @ObservationIgnored private var speaking = false
+    /// The line being said, for the marks a wait may be for.
+    @ObservationIgnored private var speakingLine: Line?
+    /// The marks the voice has reached in this motion's lines, or whose lines it has finished.
+    @ObservationIgnored private var reachedMarks: Set<String> = []
     @ObservationIgnored private var idleWaiters: [@MainActor () -> Void] = []
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var advancing = false
@@ -137,6 +141,7 @@ final class MotionRunner {
         nextEvent = 0
         time = 0
         heldForVoice = false
+        reachedMarks = []
         completion = then
         running = true
         advance(by: 0)
@@ -201,6 +206,7 @@ final class MotionRunner {
         queue = []
         idleWaiters = []
         speaking = false
+        speakingLine = nil
         voice.stop()
     }
 
@@ -235,6 +241,12 @@ final class MotionRunner {
                 switch events[nextEvent].action {
                 case .waitForVoice:
                     if voiceBusy {
+                        heldForVoice = time < duration
+                        return
+                    }
+                    heldForVoice = false
+                case let .waitForMark(name):
+                    if awaiting(name) {
                         heldForVoice = time < duration
                         return
                     }
@@ -296,6 +308,13 @@ final class MotionRunner {
         sayNext()
     }
 
+    /// Whether a line being said or queued has the mark `name`, which the voice has not yet reached.
+    private func awaiting(_ name: String) -> Bool {
+        guard !reachedMarks.contains(name) else { return false }
+        return (speakingLine.map { [$0] } ?? []).contains { $0.marks.contains { $0.name == name } }
+            || queue.contains { $0.line.marks.contains { $0.name == name } }
+    }
+
     private func sayNext() {
         guard !speaking else { return }
         guard !queue.isEmpty else {
@@ -306,13 +325,24 @@ final class MotionRunner {
         }
         let (line, caption) = queue.removeFirst()
         speaking = true
+        speakingLine = line
         if caption { onCaption?(line) }
         let mine = generation
-        voice.say(line) { [weak self] in
-            guard let self, self.generation == mine else { return }
-            self.speaking = false
-            self.sayNext()
-            self.advance(by: 0)
-        }
+        voice.say(
+            line,
+            onMark: { [weak self] name in
+                guard let self, self.generation == mine else { return }
+                self.reachedMarks.insert(name)
+                self.advance(by: 0)
+            },
+            onFinish: { [weak self] in
+                guard let self, self.generation == mine else { return }
+                // A voice that reports no marks releases a wait at the end of the line.
+                for mark in line.marks { self.reachedMarks.insert(mark.name) }
+                self.speaking = false
+                self.speakingLine = nil
+                self.sayNext()
+                self.advance(by: 0)
+            })
     }
 }
