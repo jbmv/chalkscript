@@ -37,6 +37,12 @@ public struct Camera: Equatable, Sendable {
     /// The two cameras this one is between, when it is between two seen in space: it is then moved
     /// in space, not across the drawing.
     public var blend: CameraBlend?
+    /// The ground point a tilted camera stands above, in the drawing's units (`drawing.planes`); nil
+    /// where it stands at the distance its lens gives.
+    public var from: CGPoint?
+    /// The colours that fill the picture behind every plane, drawn in order (`drawing.planes`): the
+    /// shot's backdrop, or, during a move, the two shots' as far as the move has faded them.
+    public var backdrops: [CameraBackdrop] = []
 
     public init(viewport: CGRect, view: CGRect, focus: CGRect? = nil, dim: Double = 0, shot: String? = nil, up: Double = 0) {
         self.viewport = viewport
@@ -167,6 +173,7 @@ public struct Camera: Equatable, Sendable {
         let dim = mix(dimA, dimB, p)
         let up = a.up == b.up ? b.up : a.up + turn(from: a.up, to: b.up) * p
         var c = Camera(viewport: b.viewport, view: view, focus: dim > 0 ? rect(fa, fb) : nil, dim: dim, shot: b.shot, up: up)
+        c.backdrops = CameraBackdrop.between(a.backdrops, b.backdrops, p)
         // A move to or from a shot seen in space is a move of the camera in space.
         if a.isSpatial || b.isSpatial {
             c.tilt = a.tilt + (b.tilt - a.tilt) * p
@@ -207,6 +214,25 @@ public struct Camera: Equatable, Sendable {
             let y = focus.midY + q.y
             return bounds.minX <= x && x <= bounds.maxX && bounds.minY <= y && y <= bounds.maxY
         }
+    }
+}
+
+/// A colour filling the camera's picture behind everything it shows, at an opacity (EXP-18).
+public struct CameraBackdrop: Equatable, Sendable {
+    public var ink: Ink
+    public var opacity: Double
+
+    public init(ink: Ink, opacity: Double = 1) {
+        self.ink = ink
+        self.opacity = opacity
+    }
+
+    /// The backdrops `p` of the way from a camera with `a` to one with `b`: `b`'s fade in over `a`'s,
+    /// or, where `b` has none, `a`'s fade out.
+    static func between(_ a: [CameraBackdrop], _ b: [CameraBackdrop], _ p: Double) -> [CameraBackdrop] {
+        if a == b { return b }
+        func faded(_ list: [CameraBackdrop], _ k: Double) -> [CameraBackdrop] { list.map { CameraBackdrop(ink: $0.ink, opacity: $0.opacity * k) } }
+        return b.isEmpty ? faded(a, 1 - p) : a + faded(b, p)
     }
 }
 

@@ -562,6 +562,196 @@ struct PlanesTests {
         #expect(tilted != (try pixels(flat)), "the flat painter draws it differently")
         #expect(Set(tilted).count > 8, "something is drawn")
     }
+
+    // MARK: where the camera stands
+
+    /// The sky shot standing at the Earth, `[790, 260]`, which lies east of the panel's foot along the
+    /// direction the shot faces (270).
+    static func standing(_ json: JSONValue = Self.json, at from: String = "[790, 260]") throws -> JSONValue {
+        json.setting("/shots/sky/from", try JSONValue.parse(from))
+    }
+
+    /// Whether the box round `region`'s corners on `plane`, as `pose` shows them, fits `viewport` as a
+    /// flat shot's region does: inside it, touching it along one axis, and centred.
+    func fits(_ region: CGRect, on plane: PlanePlacement, _ pose: CameraPose, _ viewport: CGRect) -> Bool {
+        let shown = plane.corners(of: region).compactMap { pose.project($0) }
+        guard shown.count == 4 else { return false }
+        let xs = shown.map(\.x), ys = shown.map(\.y)
+        let (w, h) = (xs.max()! - xs.min()!, ys.max()! - ys.min()!)
+        let over = max(w / viewport.width, h / viewport.height)
+        let mid = CGPoint(x: (xs.max()! + xs.min()!) / 2, y: (ys.max()! + ys.min()!) / 2)
+        return abs(over - 1) < 1e-6 && near(mid, CGPoint(x: viewport.midX, y: viewport.midY), 1e-6)
+    }
+
+    @Test func aShotThatSaysWhereItStandsHasItsEyeThereAndFitsWhatItFrames() throws {
+        let e = try explainer(try Self.standing())
+        let s = try space(e)
+        let c = try camera(e, "sky")
+        let pose = c.pose(in: s)
+        // Level, the eye is above the point the shot names, at the height of the middle of the view.
+        #expect(abs(pose.eye.x - 790) < 1e-9 && abs(pose.eye.y - 260) < 1e-9, "\(pose.eye)")
+        #expect(abs(pose.eye.z - (815 - Double(c.view.midY))) < 1e-9, "\(pose.eye)")
+        #expect(fits(try #require(c.focus), on: s.placement("sky"), pose, c.viewport))
+        // The panel moved twice as far away: the camera stays at the Earth, and the view still fits.
+        let far = try explainer(try Self.standing(Self.json.setting("/planes/sky/at", try JSONValue.parse("[-200, 260]"))))
+        let cf = try camera(far, "sky")
+        let pf = cf.pose(in: try space(far))
+        #expect(abs(pf.eye.x - 790) < 1e-9 && abs(pf.eye.y - 260) < 1e-9 && abs(pf.eye.z - pose.eye.z) < 1e-9, "\(pf.eye)")
+        #expect(fits(try #require(cf.focus), on: try space(far).placement("sky"), pf, cf.viewport))
+        // Its values may be expressions of values that do not change.
+        let named = try explainer(try Self.standing(Self.json.setting("/let", try JSONValue.parse(#"{ "ex": 790 }"#)), at: #"["ex", "200 + 60"]"#))
+        #expect(try camera(named, "sky") == c)
+        // And the timeline's report of where the camera stands is that eye.
+        let reported = try #require(e.spaceCamera(step: 2, at: e.resolved.steps[2].duration))
+        #expect(abs(reported.eye.x - 790) < 1e-6 && abs(reported.eye.y - 260) < 1e-6)
+    }
+
+    @Test func aTiltedShotOnTheGroundThatSaysWhereItStandsLooksThroughTheMiddleOfItsView() throws {
+        // The overview from a point east of the diagram, at 55: the camera stands above that point, as high
+        // as its line of sight needs to pass through the middle of the view.
+        let e = try explainer(Self.json.setting("/shots/overview/from", try JSONValue.parse("[1300, 260]")))
+        let s = try space(e)
+        let c = try camera(e, "overview")
+        let pose = c.pose(in: s)
+        let middle = Vec3(Double(c.view.midX), Double(c.view.midY), 0)
+        let ahead = 1300 - middle.x
+        #expect(abs(pose.eye.x - 1300) < 1e-9 && abs(pose.eye.y - 260) < 1e-9)
+        #expect(abs(pose.eye.z - ahead / tan(55 * .pi / 180)) < 1e-6, "\(pose.eye)")
+        // The line of sight reaches the ground as far ahead as the middle of the view; the lens's shift
+        // takes up the middle's distance to the side.
+        #expect(abs(pose.look.x - middle.x) < 1e-6 && abs(pose.look.y - 260) < 1e-6 && abs(pose.look.z) < 1e-6, "\(pose.look)")
+        #expect(fits(try #require(c.focus), on: .ground, pose, c.viewport))
+    }
+
+    @Test func aShotWithoutWhereItStandsIsFramedAsBefore() throws {
+        let before = try explainer()
+        let after = try explainer(try Self.standing())
+        // Only the shot that says where it stands changes.
+        for shot in ["system", "dive", "overview"] { #expect(try camera(before, shot) == camera(after, shot)) }
+        let c = try camera(before, "sky")
+        #expect(c.from == nil)
+        let distance = Double(c.view.height) / 2 / tan(try space(before).lens * .pi / 360)
+        #expect(abs(c.pose(in: try space(before)).eye.x - (295 + distance)) < 1e-6)
+        #expect(try camera(after, "sky") != c, "and two shots that differ only in where they stand frame differently")
+    }
+
+    @Test func aShotThatStandsWithoutATiltOrFacingAwayFromWhatItFramesIsRefused() throws {
+        // Looking straight down there is no line of sight to stand back along.
+        has(reading(try Self.standing().setting("/shots/sky/tilt", nil)), .error, .schema, "/shots/sky/from", "tilt above 0")
+        has(reading(try Self.standing().setting("/shots/sky/tilt", .number(0))), .error, .schema, "/shots/sky/from", "tilt above 0")
+        let zero = try refusal(try Self.standing().setting("/shots/sky/tilt", .string("90 - 90")))
+        #expect(matching(zero, "/shots/sky/from", "looks straight down"), "\(zero)")
+        // Standing west of the panel and facing west, the panel is behind the camera: the finding gives the way to face.
+        let away = try refusal(try Self.standing(at: "[100, 260]"))
+        #expect(matching(away, "/shots/sky/from", "not ahead of it", "an up of 90"), "\(away)")
+        has(reading(try Self.standing(at: "[1]")), .error, .schema, "/shots/sky/from", "not a point")
+        has(reading(try Self.standing().setting("/requires", nil).setting("/planes", nil).setting("/elements/card/plane", nil)
+            .setting("/elements/disc/plane", nil).setting("/elements/seeLabel/plane", nil).setting("/shots/sky/plane", nil)
+            .setting("/shots/sky/tilt", nil).setting("/shots/overview/tilt", nil).setting("/shots/sky/from", try JSONValue.parse("[790, 260]"))),
+            .error, .capability, "/shots/sky/from", "drawing.planes")
+    }
+
+    @Test func theEyeStaysAboveWhereItStandsWhileTheCameraTilts() throws {
+        // From looking down into the Earth to looking level from it at the panel: the eye moves straight up or down.
+        let e = try explainer(try Self.standing().setting("/shots/dive/up", .number(270)))
+        let s = try space(e)
+        let eyes = (0...10).map { Camera.between(try! camera(e, "dive"), try! camera(e, "sky"), Double($0) / 10).pose(in: s).eye }
+        let start = eyes[0]
+        #expect(eyes.allSatisfy { abs($0.x - start.x) < 1e-6 && abs($0.y - start.y) < 1e-6 }, "\(eyes)")
+        #expect(abs(start.x - 790) < 1e-6 && abs(start.y - 260) < 1e-6)
+    }
+
+    // MARK: a backdrop
+
+    /// The panel's own colour, which the sky shot fills its picture with.
+    static func backdrop(_ json: JSONValue = Self.json) throws -> JSONValue {
+        json.setting("/colours", try JSONValue.parse(##"{ "night": { "cue": "the sky behind the panel", "light": "#1E2A44", "dark": "#305178" } }"##))
+            .setting("/elements/card/fill", .string("night"))
+            .setting("/shots/sky/backdrop", .string("night"))
+    }
+
+    /// The colour of the pixel at `point` of `scene` drawn at 710 by 400 points, in sRGB from 0 to 1.
+    @MainActor func pixel(_ scene: Scene, dark: Bool, at point: (Int, Int)) throws -> RGB {
+        let renderer = ImageRenderer(content: ExplainerStage(scene: scene).frame(width: 710, height: 400).environment(\.colorScheme, dark ? .dark : .light))
+        renderer.scale = 1
+        let image = try #require(renderer.cgImage)
+        var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        let context = try #require(CGContext(data: &bytes, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+            space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let k = (point.1 * image.width + point.0) * 4
+        return RGB(red: Double(bytes[k]) / 255, green: Double(bytes[k + 1]) / 255, blue: Double(bytes[k + 2]) / 255)
+    }
+
+    func close(_ a: RGB, _ b: RGB) -> Bool { abs(a.red - b.red) < 0.02 && abs(a.green - b.green) < 0.02 && abs(a.blue - b.blue) < 0.02 }
+
+    @MainActor @Test func aBackdropFillsThePictureBehindThePlanesInBothAppearances() throws {
+        let e = try explainer(try Self.backdrop())
+        let c = try camera(e, "sky")
+        let ink = try #require(c.backdrops.first?.ink)
+        #expect(c.backdrops == [CameraBackdrop(ink: ink)])
+        let still = e.still(after: 2)
+        #expect(still.camera?.backdrops == c.backdrops)
+        for dark in [false, true] {
+            let palette = ExplainerStyle.standard.palette(dark: dark)
+            let sky = ink.rgb(palette)
+            #expect(close(sky, dark ? RGB(red: 48 / 255.0, green: 81 / 255.0, blue: 120 / 255.0) : RGB(red: 30 / 255.0, green: 42 / 255.0, blue: 68 / 255.0)))
+            // A corner of the picture, beyond the panel, is the sky's colour, and not the sheet's.
+            for corner in [(2, 2), (707, 2), (2, 397), (707, 397)] {
+                let seen = try pixel(still, dark: dark, at: corner)
+                #expect(close(seen, sky), "\(dark ? "dark" : "light") \(corner): \(seen) against \(sky)")
+            }
+            // Without the backdrop the corner is the sheet.
+            var bare = still
+            bare.camera?.backdrops = []
+            #expect(!close(try pixel(bare, dark: dark, at: (2, 2)), sky))
+        }
+    }
+
+    @Test func aBackdropFadesInWithTheMoveAndOutWithTheNext() throws {
+        let e = try explainer(try Self.backdrop())
+        let look = try #require(e.resolved.steps.firstIndex { $0.name == "look" })
+        let move = e.film.cameraMove
+        let halfway = try #require(e.camera(look, at: move.at + move.duration / 2))
+        let opacity = try #require(halfway.backdrops.first?.opacity)
+        #expect(opacity > 0 && opacity < 1, "\(opacity)")
+        #expect(try #require(e.camera(look, at: e.resolved.steps[look].duration)).backdrops.first?.opacity == 1)
+        let back = look + 1
+        let leaving = try #require(e.camera(back, at: move.at + move.duration / 2))
+        #expect(leaving.backdrops.count == 1 && leaving.backdrops[0].opacity < 1)
+        #expect(try #require(e.camera(back, at: e.resolved.steps[back].duration)).backdrops.isEmpty)
+        // Between two backdrops the second is laid over the first.
+        let a = [CameraBackdrop(ink: .text)], b = [CameraBackdrop(ink: .sheet)]
+        #expect(CameraBackdrop.between(a, b, 0.25) == [CameraBackdrop(ink: .text), CameraBackdrop(ink: .sheet, opacity: 0.25)])
+    }
+
+    @Test func aDocumentWithoutABackdropDrawsAsBeforeAndOneIsReadAsAFill() throws {
+        let e = try explainer()
+        for shot in ["system", "dive", "sky", "overview"] { #expect(try camera(e, shot).backdrops.isEmpty) }
+        // Only a shot with a backdrop differs.
+        let with = try explainer(try Self.backdrop())
+        for shot in ["system", "dive", "overview"] {
+            #expect(try camera(with, shot) == camera(try explainer(try Self.backdrop().setting("/shots/sky/backdrop", nil)), shot))
+        }
+        // A backdrop names a role, as a fill does, and is part of the capability.
+        has(reading(Self.json.setting("/shots/sky/backdrop", .string("nothing"))), .error, .ref, "/shots/sky/backdrop", "no role 'nothing'")
+        has(reading(Self.json.setting("/shots/sky/backdrop", .string("night.wide"))), .error, .schema, "/shots/sky/backdrop", "not a role")
+        let flat = Self.json.setting("/requires", nil).setting("/planes", nil).setting("/elements/card/plane", nil).setting("/elements/disc/plane", nil)
+            .setting("/elements/seeLabel/plane", nil).setting("/shots/sky/plane", nil).setting("/shots/sky/tilt", nil).setting("/shots/overview/tilt", nil)
+        #expect(reading(flat).conforms, "\(reading(flat).findings)")
+        has(reading(flat.setting("/shots/sky/backdrop", .string("text"))), .error, .capability, "/shots/sky/backdrop", "drawing.planes")
+    }
+
+    @Test func aColourDrawnOnlyAsABackdropIsNotHeldToTheSheet() throws {
+        // A colour close to both sheets: as a fill it is hard to see, and as a backdrop it takes the sheet's place.
+        let pale = Self.json.setting("/colours", try JSONValue.parse(##"{ "haze": { "cue": "the sky", "light": "#FCFCFB", "dark": "#1E2124" } }"##))
+        func sheetWarnings(_ json: JSONValue) -> [DocumentFinding] {
+            reading(json).findings.filter { $0.path == "/colours/haze" && $0.message.contains("sheet") }
+        }
+        #expect(!sheetWarnings(pale.setting("/elements/card/fill", .string("haze"))).isEmpty)
+        #expect(sheetWarnings(pale.setting("/shots/sky/backdrop", .string("haze"))).isEmpty)
+    }
 }
 
 extension CGPoint {

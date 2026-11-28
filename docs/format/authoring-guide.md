@@ -665,11 +665,24 @@ plane; a shot over parts on two planes is refused, so give each plane its own sh
 plane in view, so the overview shows the panel standing beyond the diagram, dimmed. To go round a
 machine, change `up` between two shots of one `tilt`.
 
-The camera looks at the middle of what a shot frames, from the distance at which a lens of 40
-degrees shows the shot's height, and the picture is zoomed until the region fits. A panel
-read from the Earth is therefore as far from it as that distance: to stand the camera at the Earth when it
-looks level at the panel, place the panel's `at` that far west of the Earth. Write the first guess, and
-read where the camera stands from `show` with `image` (below), then move the panel.
+Without more, the camera looks at the middle of what a shot frames from the distance at which a lens
+of 40 degrees shows the shot's height, so where it stands depends on the shot's size and margin. To put
+it somewhere, give the tilted shot `from`, the ground point it stands above, as numbers or the values
+the drawing already uses: `"sky": {"frame": ["panel"], "plane": "sky", "up": 270, "tilt": 90, "from":
+["earthX", "earthY"]}` stands the viewer on the Earth. Its height is the one from which, at the shot's
+`tilt`, it looks through the middle of what the shot frames: level with that middle at `tilt` 90, higher at
+less. The picture is zoomed until the region fits, so the panel may stand at any distance along the
+direction the shot faces (here west of the Earth: `at` with the Earth's `y` and a smaller `x`); farther
+away it is seen with less perspective, not smaller. `from` needs a `tilt` above 0, and what the shot
+frames must lie ahead along `up`; the finding gives the `up` that faces it.
+
+To fill the picture behind the panel, as a night sky round the Moon, give the shot `"backdrop": "night"`,
+a colour role as `fill` takes. While the camera holds the shot the whole picture behind every plane is
+that colour, in the appearance shown; it fades in during the move to the shot, as the camera tilts up,
+and out during the move away, and the top-down view keeps the sheet. Give the panel's card the same
+role, and its edge disappears into the sky. Do not make the card larger instead: a larger card stands
+on the ground and is seen as a wall during the tilt. A flat shot needs no backdrop, since a rectangle
+that covers its view serves.
 
 When a step moves between two shots whose tilt or plane differ, the camera's eye moves in a straight
 line, so a tilt from looking down to looking level turns the camera where it stands. It is a camera
@@ -695,8 +708,7 @@ Check a tilted shot without watching it. `show` with `image` returns the `camera
 is outside the picture or behind the camera, with `dimmed` where it is out of shot and meant to be dim; the instances of one
 element that share a reason, such as the lines of a grid behind the camera, are one entry with their `count`). The timeline's row for the move says where the camera
 stands at each end: `0-0.9 camera tilts to sky (tilt 0 to 90, facing 270); stands at 790, 260, 120.9 high to 837.6,
-260, 182.5 high`. To stand the camera at the Earth when it looks level at the panel, read `eye` of the panel's shot,
-and set the panel's `at` so that its `x` is the Earth's: the panel stands the camera's distance west of it. The
+260, 182.5 high`. A shot with `from` stands where it says, and `eye` confirms it. The
 player also warns, for each problem, of an element in shot that a plane hides and is not dimmed (move it or put it
 on that plane), of text drawn below two thirds of the body size, of a region foreshortened to under a third of the
 picture (lower the tilt), and of the back of a plane in a still (give it the `toward` the camera faces); and it

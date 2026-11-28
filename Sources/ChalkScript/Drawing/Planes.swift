@@ -251,6 +251,20 @@ extension Camera {
     /// The camera's pose among `space`'s planes.
     public func pose(in space: PlaneSpace) -> CameraPose { fitted(in: space).pose }
 
+    /// The point looked at, and its distance, for a camera standing above the ground point `from`,
+    /// facing `heading` at `tilt`, whose line of sight passes `middle`'s distance ahead at `middle`'s
+    /// height: so its eye is above `from` at `middle`'s height plus that distance over tan `tilt`. Nil
+    /// where `middle` is not ahead along `heading`, or the camera looks straight down (EXP-18).
+    public static func standing(above from: CGPoint, looking middle: Vec3, heading: Double, tilt: Double) -> (look: Vec3, distance: Double)? {
+        let t = tilt * .pi / 180
+        let ahead = (middle - Vec3(Double(from.x), Double(from.y), 0)).dot(Vec3.compass(heading))
+        guard sin(t) > 1e-9, ahead > 1e-9 else { return nil }
+        let eye = Vec3(Double(from.x), Double(from.y), middle.z + ahead * cos(t) / sin(t))
+        let distance = ahead / sin(t)
+        let forward = cos(t) * Vec3(0, 0, -1) + sin(t) * Vec3.compass(heading)
+        return (eye + distance * forward, distance)
+    }
+
     /// The pose, the share of the viewport that what the camera frames covers once it is fitted
     /// through the perspective (1 for a flat shot, less where the region is foreshortened), and whether
     /// some of what it frames lies behind the eye, so that nothing could be fitted.
@@ -266,6 +280,13 @@ extension Camera {
         let k = Double(min(viewport.width / max(view.width, 1e-9), viewport.height / max(view.height, 1e-9))) / plane.scale
         var pose = CameraPose(look: plane.world(mid), distance: distance, heading: up, tilt: tilt, k: k,
             centre: CGPoint(x: viewport.midX, y: viewport.midY))
+        if let from, let stand = Self.standing(above: from, looking: pose.look, heading: up, tilt: tilt) {
+            // The camera stands where the shot says, with the lens's focal length; the fit below then
+            // zooms until the region fits.
+            pose.k *= distance / stand.distance
+            pose.look = stand.look
+            pose.distance = stand.distance
+        }
         // Seen at an angle, what the camera frames is fitted to the picture through the perspective:
         // the camera zooms out until the box round it as the picture shows it fits the viewport as a
         // flat shot's region does, and the picture is moved so that box is centred. The move is a
@@ -311,14 +332,20 @@ struct PlaneStage {
     let drawing: StageDrawing
     let camera: Camera
 
-    /// Whether `scene` is drawn in space: its document places planes, or its camera is seen in space.
+    /// Whether `scene` is drawn in space: its document places planes, or its camera is seen in space or
+    /// has a backdrop.
     static func draws(_ scene: Scene) -> Bool {
         guard let space = scene.space, let camera = scene.camera else { return false }
-        return camera.isSpatial || !space.planes.isEmpty
+        return camera.isSpatial || !space.planes.isEmpty || !camera.backdrops.isEmpty
     }
 
     static func draw(_ scene: Scene, camera: Camera, space: PlaneSpace, seen: GraphicsContext, fixed: GraphicsContext, with drawing: StageDrawing) {
         let stage = PlaneStage(pose: camera.pose(in: space), space: space, drawing: drawing, camera: camera)
+        for backdrop in camera.backdrops where backdrop.opacity > 0 {
+            var layer = seen
+            layer.opacity = backdrop.opacity
+            layer.fill(Path(camera.viewport), with: .color(drawing.colour(backdrop.ink).color))
+        }
         let moving = scene.elements.filter { $0.isVisible && !$0.fixed }
         for plane in stage.order(moving) {
             for element in moving where space.plane(ofElement: element.id) == plane {

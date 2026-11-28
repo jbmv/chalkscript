@@ -41,6 +41,10 @@ extension CameraFraming {
         var camera = Camera(viewport: viewport, view: frame.view, focus: frame.region, dim: dim, shot: shot, up: frame.up)
         camera.tilt = frame.tilt
         camera.plane = frame.plane
+        camera.from = frame.from
+        if let name = frame.backdrop, let ink = DocumentRoles(colours: resolver.doc.colours).ink(name, fill: true) {
+            camera.backdrops = [CameraBackdrop(ink: ink)]
+        }
         return camera
     }
 }

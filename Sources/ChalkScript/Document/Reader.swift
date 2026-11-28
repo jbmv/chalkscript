@@ -1140,7 +1140,7 @@ final class DocumentChecker {
         let steady = SlotScope(values: .all, unchanging: steadyNames)
         for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, steady) }
         for (_, v, p) in map(root["shots"], "/shots") {
-            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow", "tilt", "plane"]) else { continue }
+            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow", "tilt", "plane", "from", "backdrop"]) else { continue }
             checkSpace(of: o, p)
             if let f = o["follow"] {
                 if let name = f.string {
@@ -1284,6 +1284,17 @@ final class DocumentChecker {
         }
         if o["follow"] != nil, let why = isSeenInSpace(o) {
             error(.capability, p + "/follow", PlayerRefusal.followInSpace(shot: shotName(p), why: why))
+        }
+        if o["from"] != nil {
+            used.append(("drawing.planes", p + "/from"))
+            point(o["from"], p + "/from", SlotScope(values: .all, unchanging: steadyNames))
+            if o["tilt"] == nil || o["tilt"] == .number(0) {
+                error(.schema, p + "/from", "shot \(shotName(p)) says where its camera stands and looks straight down, so it has no line of sight to what it frames; give it a tilt above 0, or remove from")
+            }
+        }
+        if o["backdrop"] != nil {
+            used.append(("drawing.planes", p + "/backdrop"))
+            refuseInk(role(o, "backdrop", p), fill: true, p + "/backdrop")
         }
     }
 
@@ -1949,6 +1960,10 @@ extension DocumentChecker {
                 if case .object = act["then"] { walk(.object(JSONObject([("then", act["then"]!)]))) }
             }
         }
+        // A shot's backdrop is drawn in place of the sheet, behind everything (section 10.3).
+        for (_, shot) in root["shots"]?.object?.entries ?? [] {
+            if let r = shot["backdrop"]?.string { drawn(r, form: "backdrop", into: &out) }
+        }
         return out
     }
 
@@ -1964,7 +1979,7 @@ extension DocumentChecker {
         case "pencil": return palette.pencil
         default:
             guard let op = ExplainerOperation(rawValue: role.base) else { return nil }
-            return role.form == "fill" ? palette.colors(op).fill : palette.colors(op).ink
+            return role.form == "fill" || role.form == "backdrop" ? palette.colors(op).fill : palette.colors(op).ink
         }
     }
 
@@ -1995,7 +2010,9 @@ extension DocumentChecker {
             // or text, held to 3:1 with the sheet, and to 3:1 on its own soft form where a tint puts text in
             // it over that form (EXP-20).
             let forms = used.filter { $0.base == name }.map(\.form)
-            let use: ColourChecks.Use = !forms.isEmpty && forms.allSatisfy { $0 == "fill" } ? .fill : tinted.contains(name) ? .tinted : .strokeOrText
+            // A colour drawn only as a backdrop takes the sheet's place, so it is not held to the sheet.
+            if !forms.isEmpty && forms.allSatisfy({ $0 == "backdrop" }) { continue }
+            let use: ColourChecks.Use = !forms.isEmpty && forms.allSatisfy { $0 == "fill" || $0 == "backdrop" } ? .fill : tinted.contains(name) ? .tinted : .strokeOrText
             for dark in checked {
                 guard let ink = c.value(dark: dark) else { continue }
                 let sheet = ExplainerStyle.standard.palette(dark: dark).sheet

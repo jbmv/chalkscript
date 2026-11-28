@@ -323,6 +323,14 @@
           "plane": {
             "description": "The plane the shot's parts lie on, or ground (section 10.1); the ground when absent.",
             "$ref": "#/$defs/name"
+          },
+          "from": {
+            "description": "The ground point [x, y] a tilted shot's camera stands above (section 10.3); needs a tilt above 0 and the capability drawing.planes.",
+            "$ref": "#/$defs/point"
+          },
+          "backdrop": {
+            "description": "A colour role that fills the picture behind every plane while the camera holds the shot (section 10.3); needs the capability drawing.planes.",
+            "$ref": "#/$defs/role"
           }
         },
         "additionalProperties": false

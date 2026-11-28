@@ -337,9 +337,14 @@ struct CameraFraming {
         /// region lie on, in that plane's own drawing; nil for the ground (`drawing.planes`).
         var tilt: Double = 0
         var plane: String?
+        /// The ground point a tilted shot stands above, and the colour role that fills the picture behind
+        /// its planes (`drawing.planes`).
+        var from: CGPoint?
+        var backdrop: String?
 
         static func == (a: Frame, b: Frame) -> Bool {
-            a.view == b.view && a.region == b.region && a.up == b.up && a.tilt == b.tilt && a.plane == b.plane
+            a.view == b.view && a.region == b.region && a.up == b.up && a.tilt == b.tilt && a.plane == b.plane && a.from == b.from
+                && a.backdrop == b.backdrop
         }
     }
 
@@ -413,7 +418,32 @@ struct CameraFraming {
         if let plane { f = try planeFrame(spec, p, plane: plane) } else { f = try flatFrame(spec, p) }
         f.tilt = tilt
         f.plane = plane
+        f.backdrop = spec["backdrop"]?.string
+        if resolver.doc.expressions[p + "/from/0"] != nil {
+            let from = CGPoint(x: try resolver.number(p + "/from/0", what: "x"), y: try resolver.number(p + "/from/1", what: "y"))
+            try checkStand(of: shot, at: from, f, path: p + "/from")
+            f.from = from
+        }
         return f
+    }
+
+    /// An error where a shot that says where its camera stands looks straight down, or does not face
+    /// what it frames: the middle of its view must lie ahead of `from` along `up` (EXP-18).
+    func checkStand(of shot: String, at from: CGPoint, _ f: Frame, path: String) throws(EvalFailure) {
+        let n = { (x: Double) in Canonical.number((x * 10).rounded() / 10) }
+        guard f.tilt > 0 else {
+            throw EvalFailure(
+                path: path,
+                message: "shot \(shot) says where its camera stands, and looks straight down (tilt 0), so it has no line of sight to what it frames; give it a tilt above 0, or remove from")
+        }
+        let placement = resolver.doc.planeSpace?.placement(f.plane) ?? .ground
+        let middle = placement.world(CGPoint(x: f.view.midX, y: f.view.midY))
+        guard Camera.standing(above: from, looking: middle, heading: f.up, tilt: f.tilt) == nil else { return }
+        var toward = atan2(middle.x - Double(from.x), Double(from.y) - middle.y) * 180 / .pi
+        if toward < 0 { toward += 360 }
+        throw EvalFailure(
+            path: path,
+            message: "shot \(shot) stands above \(n(Double(from.x))), \(n(Double(from.y))) facing \(n(f.up)), and the middle of what it frames, at \(n(middle.x)), \(n(middle.y)), is not ahead of it; give the shot an up of \(n(toward)), the direction from where it stands to what it frames, or move what it frames ahead of the camera")
     }
 
     /// An error where the parts a shot frames do not all lie on the plane the shot is on (EXP-18).
