@@ -143,6 +143,9 @@ public struct DocumentExplainer: Explainer {
         /// How far the camera slid the view off the middle of the shot's region to keep the picture inside the
         /// drawing (section 10.3), in the drawing's units; nil where it did not, or the shot is seen in space.
         public var slid: CGVector?
+        /// For a shot seen in space whose picture has a backdrop: the colour role the shot gives it (`backdrop`), which
+        /// fades in during the move to the shot.
+        public var backdrop: String?
     }
 
     /// The camera `t` seconds into step `step` on its own clock, or at its end for a `t` past it, as a
@@ -160,6 +163,7 @@ public struct DocumentExplainer: Explainer {
             up: c?.up ?? 0, fills: fills)
         if let c, c.isSpatial, let space = film.painter.space {
             report.space = c.spaceCamera(in: space)
+            if !c.backdrops.isEmpty, let shot = report.shot { report.backdrop = document.json["shots"]?[shot]?["backdrop"]?.string }
             report.seen = (t >= s.duration ? still(after: step) : scene(step: step, at: t)).spaceReport
         } else if let c {
             if let focus = c.focus {

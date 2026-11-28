@@ -315,7 +315,10 @@ extension StudioModel {
             camera["eye"] = point(space.eye)
             camera["looksAt"] = point(space.looksAt)
             camera["lens"] = rounded(space.lens, 10)
+            // Where the shot says it stands, and the colour it fills the picture with behind its planes.
+            if let from = space.from { camera["from"] = .array([rounded(Double(from.x), 10), rounded(Double(from.y), 10)]) }
         }
+        if let backdrop = c.backdrop { camera["backdrop"] = .string(backdrop) }
         if let seen = c.seen {
             camera["texts"] = .array(seen.texts.map { .object(["id": .string($0.id), "size": rounded($0.size, 10)]) })
             camera["hidden"] = hiddenObject(seen.hidden)
@@ -328,7 +331,8 @@ extension StudioModel {
     /// From how many instances of one element that cannot be seen they are named as one entry.
     static let hiddenGroupedFrom = 3
 
-    /// What a shot seen in space does not see, short: the number of instances, and a few entries, a group of
+    /// What a shot seen in space does not see, short: the number of instances, how many of them are hidden behind a
+    /// plane or the camera and how many are out of shot, and a few entries, a group of
     /// instances of one element named by the element where several of it are not seen. A grid behind the camera
     /// is one entry, not a line for each of its lines.
     static func hiddenObject(_ hidden: [SpaceReport.Hidden]) -> WireJSON {
@@ -373,7 +377,11 @@ extension StudioModel {
         let singles = hidden.filter { h in !grouped.contains { $0.key == element(h.id) + "\n" + why(h) } }
         let named = grouped.map { entry($0.element, count: $0.ids.count, $0.why, $0.dimming) }
             + singles.map { entry($0.id, count: nil, why($0), $0.dimming) }
-        return .object(["count": .number(String(hidden.count)), "named": .array(named.prefix(hiddenNamed).map { .object($0) })])
+        let outOfShot = hidden.filter { if case .outsideThePicture = $0.why { true } else { false } }.count
+        return .object([
+            "count": .number(String(hidden.count)), "behind": .number(String(hidden.count - outOfShot)), "outOfShot": .number(String(outOfShot)),
+            "named": .array(named.prefix(hiddenNamed).map { .object($0) }),
+        ])
     }
 
     private static func string(_ params: WireObject, _ key: String, required: Bool = true) throws(MethodError) -> String? {

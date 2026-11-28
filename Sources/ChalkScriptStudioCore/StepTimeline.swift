@@ -284,7 +284,7 @@ enum StepTimeline {
             }
             row += ": view \(Int(view.width.rounded())) by \(Int(view.height.rounded())), with no move"
             if let s = camera.space {
-                row += "; tilt \(g(s.tilt)), facing \(g(s.facing)), stands at \(place(s.eye))"
+                row += "; tilt \(g(s.tilt)), facing \(g(s.facing)), stands at \(place(s.eye))\(above(s))"
             }
             rows.append(row)
         }
@@ -347,7 +347,13 @@ enum StepTimeline {
         let tilts = abs(a.tilt - b.tilt) > 1e-9
         let tilt = tilts ? "tilt \(g(a.tilt)) to \(g(b.tilt))" : "tilt \(g(b.tilt))"
         let stands = a.eye == b.eye ? "stands at \(place(b.eye))" : "stands at \(place(a.eye)) to \(place(b.eye))"
-        return (tilts, " (\(tilt), facing \(g(b.facing))); \(stands)")
+        return (tilts, " (\(tilt), facing \(g(b.facing))); \(stands)\(above(b))")
+    }
+
+    /// Where a shot that says where its camera stands (`from`) puts it, on the ground, after the eye's place; empty where it does not.
+    private static func above(_ c: SpaceCamera) -> String {
+        guard let from = c.from else { return "" }
+        return ", above its from \(g(Double(from.x))), \(g(Double(from.y)))"
     }
 
     private static func g(_ x: Double) -> String { Canonical.number((x * 10).rounded() / 10) }

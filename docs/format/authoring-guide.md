@@ -712,12 +712,15 @@ that a camera move and a step's own motion do not run at once: in `maths` it is 
 then move the camera; in `open` it plays and reads with one `motion` warning at the `frame`.
 
 Check a tilted shot without watching it. `show` with `image` returns the `camera` of a shot seen in space with `tilt`,
-`plane`, `eye` and `looksAt` (each `[x, y, height]`), `lens`, `texts` (each text's id and the size it is drawn at) and
-`hidden` (the number of instances that cannot be seen, and a few of them by name with what covers each or whether it
+`plane`, `eye` and `looksAt` (each `[x, y, height]`), `lens`, `from` and `backdrop` (where the shot gives them), `texts` (each text's id and the size it is drawn at) and
+`hidden` (the number of instances that cannot be seen, which of them are hidden behind a plane or the camera and which are out of shot, as
+`behind` and `outOfShot`, 0 where none is, and a few of them by name with what covers each or whether it
 is outside the picture or behind the camera, with `dimmed` where it is out of shot and meant to be dim; the instances of one
 element that share a reason, such as the lines of a grid behind the camera, are one entry with their `count`). The timeline's row for the move says where the camera
 stands at each end: `0-0.9 camera tilts to sky (tilt 0 to 90, facing 270); stands at 790, 260, 120.9 high to 837.6,
-260, 182.5 high`. A shot with `from` stands where it says, and `eye` confirms it. The
+260, 182.5 high`. A shot with `from` stands where it says, `eye` confirms it, and its row ends `, above its from 837.6, 260`. The
+text of `show` always has the line `not seen: 0 hidden behind a plane or the camera, 3 out of shot` for a tilted shot, so read it as the answer to
+what the camera cannot see, whether or not it is 0. The
 player also warns, for each problem, of an element in shot that a plane hides and is not dimmed (move it or put it
 on that plane), of text drawn below two thirds of the body size, of a region foreshortened to under a third of the
 picture (lower the tilt), and of the back of a plane in a still (give it the `toward` the camera faces); and it

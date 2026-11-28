@@ -629,13 +629,15 @@ public struct SpaceCamera: Equatable, Sendable {
     public var looksAt: Vec3
     /// The vertical angle of view, in degrees.
     public var lens: Double
+    /// The ground point the shot stands above, where it says (`from`); nil where it stands at the distance its lens gives.
+    public var from: CGPoint?
 }
 
 extension Camera {
     /// Where the camera stands, and what it looks at, among `space`'s planes.
     public func spaceCamera(in space: PlaneSpace) -> SpaceCamera {
         let pose = pose(in: space)
-        return SpaceCamera(tilt: pose.tilt, facing: pose.heading, plane: plane, eye: pose.eye, looksAt: pose.look, lens: space.lens)
+        return SpaceCamera(tilt: pose.tilt, facing: pose.heading, plane: plane, eye: pose.eye, looksAt: pose.look, lens: space.lens, from: from)
     }
 }
 

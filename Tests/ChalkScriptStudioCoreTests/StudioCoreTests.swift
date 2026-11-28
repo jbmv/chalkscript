@@ -1781,6 +1781,12 @@ struct TiltedShowTests {
         #expect(texts.contains { $0["id"] == .string("seeLabel") }, "\(texts)")
         let hidden = try #require(camera["hidden"]?["named"]?.array)
         #expect(hidden.contains { $0["id"] == .string("labelEarth") && $0["why"] != nil && $0["dimmed"] != nil }, "\(hidden)")
+        // How many are hidden behind a plane or the camera and how many are out of shot, which add up to the count.
+        let counts = try #require(camera["hidden"]?.object)
+        let (behind, out, all) = (try #require(counts["behind"]?.int), try #require(counts["outOfShot"]?.int), try #require(counts["count"]?.int))
+        #expect(behind + out == all && out >= 1, "\(counts)")
+        // A shot with no `from` and no backdrop says neither.
+        #expect(camera["from"] == nil && camera["backdrop"] == nil)
         // A flat shot has none of these.
         let flat = try show(model, #"{"doc":"sky","step":"meet","image":true}"#)
         let flatCamera = try #require(flat["camera"]?.object)
@@ -1793,6 +1799,31 @@ struct TiltedShowTests {
         #expect(eyes[0].count == 3 && abs(eyes[0][0] - 790) < 5 && abs(eyes[2][0] - 837.6) < 5, "\(eyes)")
         let (first, second) = ((eyes[1][0] - eyes[0][0]) / (eyes[1][2] - eyes[0][2]), (eyes[2][0] - eyes[1][0]) / (eyes[2][2] - eyes[1][2]))
         #expect(abs(first - second) < 0.02 && eyes.allSatisfy { abs($0[1] - 260) < 0.1 }, "the eye keeps to one line: \(eyes)")
+    }
+
+    @Test func aShotThatSaysWhereItStandsAndHasABackdropReportsBothAndTheTimelineSaysWhereItStands() throws {
+        let night = #""night":{"frame":["sky"],"margin":15,"plane":"sky","up":270,"tilt":90,"from":[900,260],"backdrop":"muted"}"#
+        let text = source.replacingOccurrences(of: #""overview":{"#, with: night + #","overview":{"#)
+            .replacingOccurrences(of: #""look":{"say":"line","shot":"sky"}"#, with: #""look":{"say":"line","shot":"night"}"#)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("night-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("sky.explainer")
+        try Data(text.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = try openModel(try TemporaryProject(examples: [file]))
+        let r = try show(model, #"{"doc":"sky","step":"look","image":true}"#)
+        let camera = try #require(r["camera"]?.object)
+        #expect(try numbers(camera["from"]) == [900, 260], "\(String(describing: camera["from"]))")
+        #expect(camera["backdrop"] == .string("muted"))
+        #expect(try numbers(camera["eye"]).prefix(2) == [900, 260], "\(String(describing: camera["eye"]))")
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows.contains { $0.hasPrefix("0-0.9 camera tilts to night (tilt 0 to 90, facing 270); stands at ") && $0.hasSuffix(", above its from 900, 260") }, "\(rows)")
+        // The shot without them, in the same document, says neither.
+        let meet = try show(model, #"{"doc":"sky","step":"meet","image":true}"#)
+        #expect(meet["camera"]?["from"] == nil && meet["camera"]?["backdrop"] == nil)
+        let still = try show(model, #"{"doc":"sky","step":"look","reduceMotion":true}"#)
+        #expect(try #require(still["timeline"]?.string).contains("with no move; tilt 90, facing 270, stands at 900, 260, ") == true)
+        #expect(try #require(still["timeline"]?.string).contains(", above its from 900, 260") == true)
     }
 
     /// A grid of lines standing behind the camera as it looks west from the ground.

@@ -586,15 +586,30 @@ struct ShowResultTextTests {
                                                      "fills": .number("1"), "eye": point("837.6", "260", "182.5"), "looksAt": point("295", "260", "182.5"),
                                                      "lens": .number("40"),
                                                      "texts": .array([.object(["id": .string("seeLabel"), "size": .number("43.4")])]),
-                                                     "hidden": .object(["count": .number("22"), "named": .array([
+                                                     "from": .array([.number("837.6"), .number("260")]), "backdrop": .string("night"),
+                                                     "hidden": .object(["count": .number("22"), "behind": .number("20"), "outOfShot": .number("2"), "named": .array([
                                                          .object(["id": .string("grid"), "count": .number("18"), "why": .string("behind the camera")]),
                                                          .object(["id": .string("labelFar"), "why": .string("behind the plane sky, under card")]),
                                                          .object(["id": .string("earth"), "why": .string("outside the picture"), "dimmed": .number("0.45")])])])])]
         let text = try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
         #expect(text == "showing look (3 of 4); camera sky, view 1 2 3 by 4, fills 1 of the area, tilt 90 on the plane sky, facing 270, "
-            + "eye at 837.6, 260, 182.5 high, looking at 295, 260, 182.5 high, lens 40\n"
+            + "eye at 837.6, 260, 182.5 high, looking at 295, 260, 182.5 high, lens 40, standing above 837.6, 260, backdrop night\n"
             + "text sizes drawn: seeLabel 43.4\n"
-            + "not seen (22): 18 of grid behind the camera; labelFar behind the plane sky, under card; earth outside the picture (dimmed); and 2 more", "\(String(describing: text))")
+            + "not seen: 20 hidden behind a plane or the camera, 2 out of shot; 18 of grid behind the camera; "
+            + "labelFar behind the plane sky, under card; earth outside the picture (dimmed); and 2 more", "\(String(describing: text))")
+    }
+
+    @Test func aTiltedShotThatHidesNothingSaysSoAndOneWithoutTheCameraInSpaceSaysNothing() throws {
+        var camera: JSONObject = ["shot": .string("sky"), "tilt": .number("90"), "fills": .number("1"),
+                                  "hidden": .object(["count": .number("0"), "behind": .number("0"), "outOfShot": .number("0"), "named": .array([])])]
+        let result: JSONObject = ["step": .string("look"), "index": .int(1), "count": .int(2),
+                                  "image": .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")]), "camera": .object(camera)]
+        let text = try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+        #expect(text?.hasSuffix("\nnot seen: 0 hidden behind a plane or the camera, 0 out of shot") == true, "\(String(describing: text))")
+        camera["hidden"] = nil
+        var flat = result
+        flat["camera"] = .object(camera)
+        #expect(try #require(HelperTools.render("show", .object(flat))).content[0]["text"]?.string?.contains("not seen") == false)
     }
 
     @Test func aPictureAtAMomentSaysWhichMoment() throws {

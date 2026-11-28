@@ -265,7 +265,7 @@ public enum HelperTools {
                     }
                     text += "\ntext sizes drawn: " + each.joined(separator: ", ") + (texts.count > 12 ? ", and \(texts.count - 12) more" : "")
                 }
-                if let hidden = camera["hidden"]?.object, let count = hidden["count"]?.int, count > 0 {
+                if let hidden = camera["hidden"]?.object, let count = hidden["count"]?.int {
                     var named = 0
                     let each = (hidden["named"]?.array ?? []).compactMap { h -> String? in
                         guard let id = h["id"]?.string, let why = h["why"]?.string else { return nil }
@@ -273,7 +273,11 @@ public enum HelperTools {
                         named += of ?? 1
                         return (of.map { "\($0) of " } ?? "") + "\(id) \(why)" + (h["dimmed"] != nil ? " (dimmed)" : "")
                     }
-                    text += "\nnot seen (\(count)): " + each.joined(separator: "; ") + (count > named ? "; and \(count - named) more" : "")
+                    // Said for every tilted shot, so that silence is never the sign that it was checked: what a plane or the
+                    // camera hides, and what is merely out of shot.
+                    let outOfShot = hidden["outOfShot"]?.int ?? 0
+                    text += "\nnot seen: \(hidden["behind"]?.int ?? count - outOfShot) hidden behind a plane or the camera, \(outOfShot) out of shot"
+                    if count > 0 { text += "; " + each.joined(separator: "; ") + (count > named ? "; and \(count - named) more" : "") }
                 }
             }
             if let edges = result["edges"]?.array { text += "\n" + edgesText(edges) }
@@ -339,6 +343,9 @@ public enum HelperTools {
             if case .number(let up)? = camera["up"] { parts.append("facing \(up)") }
             if let eye = point("eye"), let look = point("looksAt") { parts.append("eye at \(eye), looking at \(look)") }
             if case .number(let lens)? = camera["lens"] { parts.append("lens \(lens)") }
+            let from = numbers(camera["from"]?.array)
+            if from.count == 2 { parts.append("standing above \(from[0]), \(from[1])") }
+            if let backdrop = camera["backdrop"]?.string { parts.append("backdrop \(backdrop)") }
         }
         return parts
     }
