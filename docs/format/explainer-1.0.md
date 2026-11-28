@@ -102,10 +102,14 @@ made when the document is resolved for that problem, and lists each place that f
 first only. A fault in the instances an element draws is listed before faults in the camera and
 the actions, which depend on the instances.
 
-This version defines three capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
-(section 9.5), which holds the key `turn` and the verb `turn`, and `drawing.follow` (section 9.7),
-which holds the form of `set` that changes a `vars` value and the following of it. Later versions are expected to add capabilities for other kinds of drawing, such as
-parts placed in a projected space for exploded views, and imported vector artwork with named parts.
+This version defines four capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
+(section 9.5), which holds the key `turn` and the verb `turn`, `drawing.follow` (section 9.7),
+which holds the form of `set` that changes a `vars` value and the following of it, and
+`drawing.planes` (section 9.8), which holds `planes`, an element's `plane` and a shot's `tilt` and
+`plane`. A player that lacks `drawing.planes` refuses the document and does not draw its planes flat,
+which would put each plane's drawing on the ground, a different drawing and not a plainer one. Later versions are expected to add capabilities for other kinds of drawing, such as
+parts placed in space by their own coordinates for exploded views (the name `drawing.space` is kept for
+it), and imported vector artwork with named parts.
 Each will be listed in `requires` by the documents that use it, so it cannot change the meaning of
 a document that does not.
 
@@ -179,6 +183,7 @@ then reports every reference the rename broke.
 | `appearances` | no | The appearances the document is made for, `light`, `dark` or both; both when absent (section 16.6). |
 | `areas` | no | The shapes of drawing area the document is made for (section 8.2). |
 | `layouts` | no | The drawing's size, and alternative layouts (section 8). |
+| `planes` | no | Named planes in space that elements and shots may be on (section 9.8); the capability `drawing.planes`. |
 | `elements` | yes | What is drawn (section 9). |
 | `parts` | no | Named selections, which shots frame (section 10). |
 | `shots` | no | The regions the camera frames (section 10). |
@@ -464,6 +469,13 @@ A drawing has its own units. The origin is the top-left corner, *x* increases to
 downward. A player scales the drawing to fit the area it is given, keeping its shape, and centres
 it; it never crops or stretches it.
 
+With the capability `drawing.planes` (section 9.8) the drawing lies on the *ground* of a space with
+the same units: *x* to the right and *y* down the page, and a *height* above the ground toward a
+camera that looks straight down. That frame is left-handed as it is seen, so a model in a
+right-handed frame must be mapped onto it. No key of an element is a height; `z` is draw order, and
+the height of a plane is its own key `height`. Every direction is in degrees clockwise from twelve, as
+`up` and `turn` count them, so 0 is toward the top of the drawing and 90 toward its right.
+
 `layouts` maps layout names to layouts. The layout `stage` is the default and has a `size` of
 `[1000, 540]` unless it gives another. Each other layout has:
 
@@ -519,6 +531,7 @@ one in a hundred of the range, since a `size` worked out from the area is rounde
 | `when` | A truth value: whether the element exists for this problem. By default `true`. |
 | `z` | Draw order; lower is drawn first. By default 0. Ties are drawn in the order of element names by code point, then by instance index, so every player draws the same. |
 | `fixed` | `true` if the element is drawn outside the camera and never dimmed (section 10.3). By default `false`. |
+| `plane` | The name of the plane the element lies on, or `ground` (section 9.8). By default the ground. A fixed element has none. The capability `drawing.planes`. |
 | `start` | The starting `opacity` (0 to 1, by default 1) and, for a stroked kind, the starting `progress` (0 to 1, by default 1) of every instance. |
 | `pivot` | On a line, arrow, shape or group: the point `[x, y]` that each instance grows and pulses about (sections 13.1 and 13.11), and turns about (section 9.5), at its place. By default its reference point; a group's by default is its middle. A `pivot` on any other kind is a `schema` error. It is part of the core: a player that ignored it would grow and pulse about the middle of the bounds, which is the same picture at the end of every step. |
 | `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. A value computed from a `vars` value that a `set` changes may be given here, when it is for one element, or in the document's `let` (section 5.2), when more than one element names it. A value that other elements of the same thing need is written in one element's `let` and taken by the others as `s.m` (section 7). |
@@ -730,7 +743,7 @@ its lower shapes through its upper ones.
 | Key | Holds |
 |---|---|
 | `members` | A selection of whole instances of other elements, which are not groups, runs, cross-outs or `fixed`. Required. It is evaluated once for the problem, as an element's instances are, with `i` and the group's `let` in scope; it must not use `whole`, which depends on the state. A selection that is empty for the problem is an `eval` error. |
-| `repeat`, `when`, `z`, `fixed`, `let` | As for every element (section 9.1). |
+| `repeat`, `when`, `z`, `fixed`, `plane`, `let` | As for every element (section 9.1). |
 | `start` | The starting `opacity` only. |
 | `pivot`, `turn` | As in sections 9.1 and 9.5. |
 
@@ -747,7 +760,8 @@ its lower shapes through its upper ones.
   middle of those bounds. It grows and pulses about that middle, or about its `pivot`. Turned, its
   bounds are the box round its members' bounds turned about its pivot.
 - **Membership.** An instance is a member of at most one group; a second is an `eval` error that
-  names both groups. Groups do not nest.
+  names both groups. Groups do not nest. A group's members lie on the group's plane (section 9.8); a
+  member on another plane is an `eval` error that names it and both planes.
 - **Verbs.** `appear`, `fade`, `move`, `gather`, `pulse`, `tag` and, with `drawing.turn`, `turn` take
   a group as a target; `draw`, `cross`, `tint`, `look` and `set` do not. A member can still be the
   target of any verb on its own. A group with a text element, an outline or a piece as a member
@@ -797,6 +811,58 @@ source of motion. Each is an `eval` error that names the element and the action.
 an instance may be moved, gathered and turned. The player keeps what the verbs do to a following
 instance as an offset from the place its keys give at each moment.
 
+### 9.8 The capability `drawing.planes`
+
+A document that places a drawing on a plane, or tilts a shot, lists `drawing.planes` in `requires`.
+Each plane holds a flat drawing that is exactly the drawing of sections 9.1 to 9.7, in its own
+units, and nothing in an element gains a third coordinate. `planes` maps plane names to placements.
+Every value is a number, not an expression, and `ground` is not a plane name.
+
+| Key | Holds |
+|---|---|
+| `origin` | The point `[x, y]` of the plane's own drawing that is placed. By default `[0, 0]`. |
+| `at` | The point `[x, y]` of the ground that the origin is placed above. Required. |
+| `height` | How far above the ground the origin is. By default 0. |
+| `toward` | For a plane lying flat, the direction its drawing's top points to; for one standing, the direction someone faces to read it the right way up. By default 0. |
+| `tilt` | How far the plane is raised from lying flat, about the line through `origin` across its drawing, from 0 (flat) to 90 (upright). By default 0. |
+| `scale` | Units of the ground that one unit of the plane's drawing spans, above 0. By default 1. |
+
+A point `(x, y)` of a plane's drawing is at the point of space reached from the origin's place by
+`scale × (x − origin.x)` to the right and `scale × (origin.y − y)` up the plane, where *right* is the
+direction `toward + 90` on the ground and *up the plane* is `toward`, raised by `tilt` toward the
+height. For example, with `origin` `[815, 815]`, `at` `[295, 260]`, `toward` 270 and `tilt` 90, the point
+`[815, 815]` is at (295, 260) at height 0, and `[915, 715]` is at (295, 160) at height 100: the plane
+stands on the ground and faces west.
+
+An element's `plane` puts it on a plane; without it, the element lies on the ground, which is the drawing
+as it is without the capability. A group's members lie on the group's plane (section 9.6). An arrow
+drawn to an instance, and an outline drawn round instances, name instances on their own plane only,
+since the point of one plane's drawing is not a point of another's. A `fixed` element is outside the
+camera and takes no plane. An element's bounds, the parts built from them and the extent of a plane are
+in that plane's own drawing. The extent of the ground is the box round the bounds of the elements
+on it, and that of a plane the box round those on it.
+
+*Drawing.* The camera sees the planes with perspective (section 10.3). Each plane is drawn whole, its
+elements in their `z` order as section 9.1 gives. Planes are drawn from farthest to nearest: one plane
+is drawn before another when every corner of the other's drawn extent is on the eye's side of it, or
+on it. That decides every pair of planes whose extents do not cross, including a panel standing on
+the ground, which touches it along an edge. Two planes whose extents cross, so that each is partly
+in front of the other, cannot be drawn this way, and the document is refused with an `eval` finding
+that names both. What a player may draw in place of this order must give the same picture where the
+planes do not cross. Fixed elements are drawn last, as section 10.3 says. Text, tags and numbers are drawn level, facing
+the picture, upright, at the place their anchor has in it and at the size the picture shows their
+plane at that point, so that a label on a plane seen nearly edge-on stays readable. This holds of
+anything drawn in space, not of planes alone. A shape is drawn with its curves divided into short
+lines, each point carried onto the picture, and whatever lies behind the camera cut away; a stroke is
+painted on its plane, so that it narrows as the plane recedes and its dashes shorten.
+
+*Refusals.* Each is a finding that names the place and says what to change: two planes whose drawings cross,
+as above; a group whose members lie on different planes (section 9.6); an arrow or outline that
+names an instance on another plane; a shot over parts on more than one plane, or on a plane other
+than its own (section 10.1); a step with `act` whose shot is tilted or on a plane (section 15.2); and
+a shot with `follow` that is tilted or on a plane (section 10.4). A document that must be drawn by a player without the
+capability is two documents.
+
 ## 10. Parts, shots and the camera
 
 ### 10.1 Parts and shots
@@ -817,6 +883,14 @@ what it covers over the whole change, and not round what it covers as the step b
 | `margin` | Added on every side. By default the style's camera margin (12). |
 | `up` | The direction in the drawing shown at the top of the picture, in degrees clockwise from twelve as in section 6.4. By default 0, which shows the drawing unturned. |
 | `follow` | The name of a `vars` value (section 9.7). In a step that plays in the shot and changes that value with a `set`, the camera follows it (section 10.4). By default the shot is framed round the whole change (section 10.3). |
+| `tilt` | How far the camera is raised from looking straight down, in degrees, from 0 to 90: 0 looks down, as a shot without the key does, and 90 looks level along `up`. A number or an expression, as `up` is. The capability `drawing.planes` (section 9.8). |
+| `plane` | The plane the shot's parts lie on, or `ground`. By default the ground. The capability `drawing.planes`. |
+
+With `tilt` the direction `up` is also the way the camera faces, and the camera does not roll, so the
+horizon is level; a camera going round something, as round a machine, is a change of `up` at one
+`tilt`. A shot frames parts of one plane, which it names in `plane`: a shot over parts on more than
+one plane, or on a plane other than its own, is an `eval` finding that names the parts and planes. It
+still shows every other plane that is in view.
 
 A shot's region is the box round its parts' regions and its `region`, grown by its margin. A shot
 with no region frames the drawing's extent (section 10.3). A shot with `up` turns the picture so
@@ -867,6 +941,28 @@ contain it when they contain its four corners as the drawing shows them. A fixed
 in the drawing's units, outside the camera, after every other element whatever its `z`, and is
 never dimmed.
 
+A shot that is tilted or on a plane is seen with perspective through one lens: a vertical angle of view
+given by the style's camera `lens` (by default 40 degrees, from 10 to 120), the same for every shot,
+so that no shot changes the depth of the picture by itself. It is framed as above on its plane's own
+drawing: the region grown by its margin, and grown to the viewport's shape; on a plane other than
+the ground the view is not slid, and on the ground a turned shot is framed in the turned frame as
+above. The camera looks at the middle of that view from the distance at which the lens shows the view's
+height, raised about that point by `tilt` and facing `up`; its eye is that point less the distance
+along the direction it faces. At `tilt` 0 on the ground this is the view of an unturned or turned shot
+without the capability. Raised, the region recedes, so the camera's zoom is then adjusted until the
+box round the region as the picture shows it fits the viewport as a flat shot's region does, and the
+picture is moved so that box is centred; that is a shift of the lens, not a turn, so the perspective
+does not change. For a
+document with the capability where the viewport is 1420 by 800 and the lens 40 degrees, a shot of a
+plane standing as in section 9.8 whose region with its margin is 680 by 395, at `tilt` 90 and `up`
+270, has its eye at (837.6, 260.0) at height 182.5, 542.6 from the point it looks at, (295, 260, 182.5).
+
+Dimming is measured in the picture, on every plane: an element is dimmed by how far its middle, as
+the picture shows it, lies outside the box round the shot's region as the picture shows it, against
+the feather (24 units) as the picture shows it at the region's middle. In the oblique view of a diagram, the panel
+standing beyond it, outside the shot, is dimmed. An element on the shot's plane whose bounds contain the region is not dimmed.
+During a move the dimming fades between the two shots'. A shot of the whole drawing frames the extent of the ground.
+
 ### 10.4 The camera's move
 
 When a step's shot frames differently from the shot the camera holds, the step begins with the
@@ -876,6 +972,15 @@ geometrically, its angle turns from the one shot's `up` to the other's the short
 when they are exactly opposite), and the dimming fades between the two shots, all by the eased
 progress of the move. The direction of the turn carries no meaning, so the numbers do not choose it,
 unlike a `turn` (section 13.14).
+
+Two shots also differ when their `tilt` or `plane` differ, and the move between them is then a move in
+space (section 9.8). The `tilt` changes evenly, and `up` turns as above. When the two shots differ in
+`tilt` or in `plane`, the camera's eye moves in a straight line, so that a tilt from looking down to
+looking level turns the camera where it stands and does not lift it and swing it forward; the point
+looked at moves with it, and the distance changes geometrically as above. Otherwise the point the camera looks at moves in a straight line,
+which on the ground is the view's middle moving as above. A cut, and Reduce Motion, go to the tilted
+shot at once. A tilt is a camera move: it takes the camera's `duration` and nothing else in the step
+runs during it (EXP-11).
 
 *A cut.* A step with `"camera": "cut"` goes to its shot at once instead of moving: it has no lead, its
 first frame is framed on its shot as section 10.3 frames it for the step, and its actions start from
@@ -1417,6 +1522,10 @@ player's and the consuming app's to decide; the document declares which steps ca
 | `interrupts` | `true` if a line said on a mark cuts off the one before, as in counting by touch. |
 | `misses` | Lines for marks the step cannot use (section 15.4). |
 
+A step with `act` has no shot that is tilted or on a plane, in its `shot`, its `doShot`, or a `frame` among its actions:
+a touch is read on the flat drawing, and a player reads it through a camera that is not tilted. A
+shot with `follow` has neither a `tilt` nor a `plane` other than the ground. Each is a `capability` finding.
+
 While the viewer acts, the camera holds `doShot`, or the step's `shot`. A `frame` among the actions
 that a right mark or `done` plays (section 15.3) moves the camera as in the watched part, and the next
 mark is read once it has landed.
@@ -1525,7 +1634,7 @@ profile is a file of the same form with one more key (section 16.4).
 | `easings` | Named curves, each a CSS cubic Bézier `[x1, y1, x2, y2]` with `x1` and `x2` from 0 to 1. `linear` always exists and cannot be redefined. |
 | `motion.durations` | Default seconds by kind: `appear`, `draw`, `fade`, `travel`, and `lag` and `hold`, which a document's timing does not use. |
 | `motion.easings` | The default curve, by name, for `appear`, `draw`, `fade` and `travel`. |
-| `motion.camera` | `at`, `duration`, `easing`, `margin` and `dim` (sections 10 and 12.5). |
+| `motion.camera` | `at`, `duration`, `easing`, `margin` and `dim` (sections 10 and 12.5), and `lens` (section 10.3): the vertical angle of view of a camera seen in space, in degrees from 10 to 120, by default 40. A document may give `lens`, which needs `drawing.planes`. |
 
 A curve's eased value at progress *x* is the *y* of the Bézier from (0, 0) through the two handles
 to (1, 1) at that *x*, exactly 0 at 0 and exactly 1 at 1.
@@ -1724,7 +1833,8 @@ The *still* of a step is the state at its end: every action's end, including its
 is shown when the step pauses, and what is shown in place of the motion when motion is reduced. A
 step's marks are removed as the next step begins. Tags and pulses leave nothing in a still. A
 still has each `vars` value that a `set` changed at its end, and so does a picture shown with motion
-reduced.
+reduced. A still is seen through the camera of the step's last shot, which may be tilted
+(section 10.3), so a still of a tilted shot is a picture in perspective.
 
 ## 19. The canonical form, the hash and the revision
 
@@ -1818,7 +1928,7 @@ Beside this reference:
 | `explainer-1.0.schema.json` | The JSON Schema (draft 2020-12) of a version 1.x document. It checks structure and types; it does not parse expressions or resolve references, which a reader does. |
 | `examples/subtraction.explainer` | Two-digit subtraction, trading a ten when the ones are too few, with two English wordings and do it with me. It uses a tall layout with the camera, and declares the shapes 0.6 to 1.35 (tall) and 1.35 to 2.2 (stage). |
 | `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
-| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, and a shot whose `follow` is not a name. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
+| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, a shot whose `follow` is not a name, and a plane without `at`, a plane tilted above 90 and a lens below 10. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
 
 ## 23. Prior art
 

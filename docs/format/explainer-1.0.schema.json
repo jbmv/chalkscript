@@ -207,6 +207,69 @@
         "additionalProperties": false
       }
     },
+    "planes": {
+      "description": "Named planes in space that elements and shots may be on (section 9.8); needs the capability drawing.planes. Every value is a number, not an expression.",
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/name"
+      },
+      "additionalProperties": {
+        "type": "object",
+        "required": [
+          "at"
+        ],
+        "properties": {
+          "origin": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The point of the plane's own drawing that is placed; [0, 0] by default."
+          },
+          "at": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "number"
+              }
+            ],
+            "minItems": 2,
+            "maxItems": 2,
+            "description": "The point of the ground the origin is placed above."
+          },
+          "height": {
+            "type": "number",
+            "description": "How far above the ground; 0 by default."
+          },
+          "toward": {
+            "type": "number",
+            "description": "The direction, in degrees clockwise from twelve, the top of a flat plane points to, or an upright plane is read facing; 0 by default."
+          },
+          "tilt": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 90,
+            "description": "How far the plane is raised from lying flat: 0 lies flat, 90 stands upright; 0 by default."
+          },
+          "scale": {
+            "type": "number",
+            "exclusiveMinimum": 0,
+            "description": "Units of the ground that one unit of the plane's drawing spans; 1 by default."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
     "elements": {
       "type": "object",
       "propertyNames": {
@@ -251,6 +314,14 @@
           },
           "follow": {
             "description": "The name of a vars value that the camera follows in a step that plays in the shot and changes it with a set (section 10.4).",
+            "$ref": "#/$defs/name"
+          },
+          "tilt": {
+            "description": "How far the camera is raised from looking straight down, in degrees, from 0 to 90 (section 10.1); needs the capability drawing.planes.",
+            "$ref": "#/$defs/number"
+          },
+          "plane": {
+            "description": "The plane the shot's parts lie on, or ground (section 10.1); the ground when absent.",
             "$ref": "#/$defs/name"
           }
         },
@@ -668,6 +739,10 @@
         "fixed": {
           "type": "boolean"
         },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
+        },
         "let": {
           "type": "object",
           "propertyNames": {
@@ -766,6 +841,10 @@
         "fixed": {
           "type": "boolean"
         },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
+        },
         "let": {
           "type": "object",
           "propertyNames": {
@@ -837,6 +916,10 @@
         "fixed": {
           "type": "boolean"
         },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
+        },
         "let": {
           "type": "object",
           "propertyNames": {
@@ -905,6 +988,10 @@
         },
         "fixed": {
           "type": "boolean"
+        },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
         },
         "let": {
           "type": "object",
@@ -986,6 +1073,10 @@
         },
         "fixed": {
           "type": "boolean"
+        },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
         },
         "let": {
           "type": "object",
@@ -1105,6 +1196,10 @@
         "fixed": {
           "type": "boolean"
         },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
+        },
         "let": {
           "type": "object",
           "propertyNames": {
@@ -1153,6 +1248,10 @@
         },
         "fixed": {
           "type": "boolean"
+        },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
         },
         "let": {
           "type": "object",
@@ -1206,6 +1305,10 @@
         "fixed": {
           "type": "boolean"
         },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
+        },
         "let": {
           "type": "object",
           "propertyNames": {
@@ -1258,6 +1361,10 @@
         "fixed": {
           "type": "boolean"
         },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
+        },
         "let": {
           "type": "object",
           "propertyNames": {
@@ -1309,6 +1416,10 @@
         },
         "fixed": {
           "type": "boolean"
+        },
+        "plane": {
+          "description": "The name of a plane the element lies on, or ground (section 9.8); the ground when absent.",
+          "$ref": "#/$defs/name"
         },
         "let": {
           "type": "object",
@@ -3515,6 +3626,12 @@
                   "type": "number",
                   "minimum": 0,
                   "maximum": 1
+                },
+                "lens": {
+                  "type": "number",
+                  "minimum": 10,
+                  "maximum": 120,
+                  "description": "The vertical angle of view of a camera seen in space, in degrees (section 16.2); 40 by default."
                 }
               },
               "additionalProperties": false

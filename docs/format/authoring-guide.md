@@ -594,6 +594,57 @@ moves to earth (zoom)`. To see where the camera
 is at a moment without watching, ask `show` for `image` and `at`: its `camera` gives the `view` in the
 drawing's units and the `follows` value, with `values` giving the number then.
 
+### Planes and a tilted shot
+
+To look up from a diagram to what is seen from the ground, as from the Earth toward the Moon, without
+a fade or a drop-in to hide the move, list `drawing.planes` in `requires`, place the drawing that is seen
+standing on a plane, and give a shot a `tilt`. The diagram lies on the ground as it is now. An element
+without `plane` is on the ground; `"plane": "sky"` puts it on the plane `sky`, whose drawing is
+in the same coordinates as everything else, so an element keeps the numbers it had. A plane is placed by
+the point of its own drawing that stands on the ground, `origin`, the ground point it stands at, `at`,
+the direction it faces, `toward` (compass degrees, as `up`), and `tilt`, 0 lying flat and 90 upright:
+
+```json
+"requires": ["drawing.planes"],
+"planes": { "sky": { "origin": [815, 815], "at": [295, 260], "toward": 270, "tilt": 90 } },
+"elements": { "seeDark": { "kind": "shape", "plane": "sky", "ellipse": [615, 530, 190, 190], "fill": "muted" } },
+"shots": {
+  "sky":      { "frame": ["sky"], "plane": "sky", "up": 270, "tilt": 90 },
+  "overview": { "frame": ["top"], "margin": 20, "up": 270, "tilt": 55 }
+}
+```
+
+The plane `sky` stands on the ground west of the Earth, with its foot at `[815, 815]` of its own drawing,
+and someone looking west (`up` 270) reads it the right way up. A shot's `tilt` is how far the camera
+is raised from looking straight down: 0 is the flat camera, and 90 looks level along `up`. The
+camera does not roll, so the horizon stays level. A shot with `plane` frames parts that lie on that
+plane; a shot over parts on two planes is refused, so give each plane its own shot. A shot shows every
+plane in view, so the overview shows the panel standing beyond the diagram, dimmed. To go round a
+machine, change `up` between two shots of one `tilt`.
+
+The camera looks at the middle of what a shot frames, from the distance at which a lens of 40
+degrees shows the shot's height, and the picture is zoomed until the region fits. A panel
+read from the Earth is therefore as far from it as that distance: to stand the camera at the Earth when it
+looks level at the panel, place the panel's `at` that far west of the Earth. Write the first guess, and
+read where the camera stands from `show` (topic `camera`, below), then move the panel.
+
+When a step moves between two shots whose tilt or plane differ, the camera's eye moves in a straight
+line, so a tilt from looking down to looking level turns the camera where it stands. It is a camera
+move like any other: it takes 0.9 s, and nothing else in the step runs during it. A `frame` can do it
+within a step. A flat shot on the ground moves as before.
+
+Things to give each plane: elements that lie on a plane stay on it, so a group's members are all on the
+group's plane, and an arrow or an outline reaches only instances on its own plane. Text stays level
+and facing the picture, at the size the picture shows its plane at that point, so a label on a
+receding plane is smaller than one nearby. Strokes narrow as a plane recedes. Two planes whose
+drawings cross are refused; a panel standing on the ground touches it along an edge, which is
+allowed, but a panel whose drawing reaches below its foot would pass through the ground. Give a panel
+a backdrop element, such as a card the size of its drawing, so that it hides the ground behind it, and
+give the ground something to recede, such as a faint grid, since a tilt on an empty ground reads as
+a zoom. A step with `act`, and a shot with `follow`, are not tilted and not on a plane. A step whose
+camera must be held while a machine turns is refused by the rule that a camera move and a step's own
+motion never run at once: turn the machine, then move the camera.
+
 The camera's picture has the shape of the layout's `size`, whatever the shots frame. In a drawing area of
 another shape the player scales that picture to fit inside, with margins, and never crops or stretches it.
 `show` says how much of the area the picture covers as `fills` in its `camera`, which is the layout's

@@ -175,9 +175,9 @@ One change happens at a time. A piece moves only where the motion carries meanin
 ## EXP-18. A camera frames what each step acts on
 
 status: draft
-governs: Sources/ChalkScript/Drawing/Camera.swift, Sources/ChalkScriptExplainers/Subtraction/SubtractionMotion.swift
+governs: Sources/ChalkScript/Drawing/Camera.swift, Sources/ChalkScript/Drawing/Planes.swift, Sources/ChalkScriptExplainers/Subtraction/SubtractionMotion.swift
 
-An explainer may show its drawing through a camera. Each step names a shot, and the view eases to it, or the step cuts to it instead. A step may also move the camera to other shots at times within it, with nothing else moving while it does, and its still is framed on the last of them. A shot may follow a number that changes during a step, and is then framed at each moment on what that number's change draws. What is out of shot is dimmed, not cropped. A document's shot may turn the view with `up`, the direction in the drawing shown at the top of the picture, in degrees clockwise from twelve; text stays level, and the shot is framed and dimmed as the turned picture shows it. The statement of the problem stays fixed outside the camera. Only the explainer moves the camera.
+An explainer may show its drawing through a camera. Each step names a shot, and the view eases to it, or the step cuts to it instead. A step may also move the camera to other shots at times within it, with nothing else moving while it does, and its still is framed on the last of them. A shot may follow a number that changes during a step, and is then framed at each moment on what that number's change draws. What is out of shot is dimmed, not cropped. A document's shot may turn the view with `up`, the direction in the drawing shown at the top of the picture, in degrees clockwise from twelve; text stays level, and the shot is framed and dimmed as the turned picture shows it. A document that requires `drawing.planes` may place flat drawings on named planes in space, and a shot may tilt, with `tilt`, the angle the camera is raised from looking straight down, and be on a plane. The camera then sees the planes with perspective through one lens; text stays level, strokes are painted on their plane, and planes are drawn back to front. The statement of the problem stays fixed outside the camera. Only the explainer moves the camera.
 
 **Why:** on a small screen, the pieces of a whole drawing are too small to mark. Narration given with the picture it describes is better understood than narration before or after it (Mayer and Anderson 1991; Ginns 2006), so the camera moves while the line that introduces a shot is said.
 
@@ -189,12 +189,18 @@ An explainer may show its drawing through a camera. Each step names a shot, and 
 - A step that cuts to its shot has no lead: the camera is on the shot from the step's first frame, and the step's actions start at 0.
 - A camera move within a step runs over its own span, after the lead, while no other action of the step moves; the step's still, and the start of the next step, are framed on the last shot it moved to.
 - A shot of the whole drawing dims nothing. An element whose bounds contain the shot's region is not dimmed. The problem is never dimmed.
-- Touches are read through the camera, in the drawing's units.
+- Touches are read through the camera, in the drawing's units, on the flat drawing: a step whose shot is tilted or on a plane has no `act`.
 - Where the learner marks a piece, the piece and its margin are a target at least 44 points across at the moment of asking.
 - No mark is read until the camera has landed. A touch on the drawing holds any camera move until it lifts.
 - With Reduce Motion on, the camera cuts to each shot.
+- A plane is placed by the ground point its drawing's origin stands at, its height, the direction it faces, its tilt from lying flat to upright, and its scale. An element without `plane` lies on the ground, which is the drawing as it is without the capability. A document without the capability is drawn exactly as it was.
+- A shot's `tilt` is from 0, looking down, to 90, looking level along `up`, and the camera does not roll. A shot frames the parts of one plane, which it names in `plane`, and may show others. The region of a tilted shot, as the picture shows it, fits the picture.
+- Where a shot differs from the one before in tilt or plane, the camera's eye moves in a straight line; otherwise the move is as above.
+- Text and tags are drawn level, facing the picture, at the size the picture shows their plane at their anchor. A stroke is painted on its plane, so it narrows as the plane recedes.
+- One plane is drawn before another when every corner of the other's drawn extent is on the eye's side of it. Two planes whose drawings cross, a group whose members are on different planes, a shot whose parts are on several planes or not on its plane, and a step with `act` or a shot with `follow` that is tilted or on a plane are refused, with a message that says what to change.
+- What is out of shot is dimmed as the picture shows it, on every plane.
 
-*In the package:* `Camera` and `CameraPlan`; a `Scene` carries its camera, and `ExplainerStage` draws through it. Subtraction has five shots in `subtraction-motion.json`, which is a resource of the `ChalkScriptExplainers` target. Its smallest target on an iPad mini is about 45 points, which a test checks.
+*In the package:* `Camera` and `CameraPlan`; a `Scene` carries its camera, and `ExplainerStage` draws through it and, for a document with planes, its `PlaneSpace`, with which `PlaneStage` draws in space. Subtraction has five shots in `subtraction-motion.json`, which is a resource of the `ChalkScriptExplainers` target. Its smallest target on an iPad mini is about 45 points, which a test checks.
 
 ## EXP-10. Every step has one spoken line, shown as it is spoken
 
