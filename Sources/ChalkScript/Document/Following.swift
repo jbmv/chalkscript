@@ -209,7 +209,7 @@ struct FollowAnalysis: Sendable {
     /// The `vars` values a `set` changes.
     let changing: Set<String>
     /// The elements that follow a changing value: those with a key that names one, directly or
-    /// through the element's `let`, and groups, arrows and outlines that hold or select one.
+    /// through the document's `let` or the element's own, and groups, arrows and outlines that hold or select one.
     let following: Set<String>
     /// The elements whose reference point follows a value, which a `move` or a `gather` could not
     /// also place. A group's does, too, but a group is moved as a whole: its reference follows
@@ -222,6 +222,45 @@ struct FollowAnalysis: Sendable {
 
     /// The keys of an element that are fixed for a problem or evaluated once, so that they do not follow.
     static let steady: Set<String> = ["repeat", "when", "z", "members", "start"]
+
+    /// The names an expression takes as values, and the values of another element's `let` it takes
+    /// as `s.m` or `s[k].m`, written `s.m` (section 6.3).
+    static func references(_ e: DocumentExpression?, elements: [String: Set<String>]) -> (names: Set<String>, lets: Set<String>) {
+        var names = Set<String>()
+        var lets = Set<String>()
+        e?.root.walk { node in
+            if case let .name(n) = node.kind { names.insert(n) }
+            if let (s, m) = node.memberOfName, elements[s]?.contains(m) == true { lets.insert(s + "." + m) }
+        }
+        return (names, lets)
+    }
+
+    /// The values of elements' `let` that follow a changing value, written `element.name`: those
+    /// that name `steady` (the changing values and the document's `let` names that name one), a
+    /// name of their own `let` that follows, or the value of another element's `let` that follows.
+    static func followingElementLets(root: JSONObject, expression: (String) -> DocumentExpression?, steady: Set<String>) -> Set<String> {
+        guard !steady.isEmpty else { return [] }
+        var keys: [String: Set<String>] = [:]
+        for (name, el) in root["elements"]?.object?.entries ?? [] { keys[name] = Set(el["let"]?.object?.keys ?? []) }
+        var uses: [String: (names: Set<String>, lets: Set<String>)] = [:]
+        for (name, own) in keys {
+            for key in own { uses[name + "." + key] = references(expression(DocumentPath.join("/elements", name, "let", key)), elements: keys) }
+        }
+        var out = Set<String>()
+        var grew = true
+        while grew {
+            grew = false
+            for (node, use) in uses where !out.contains(node) {
+                let element = String(node.split(separator: ".")[0])
+                let own = Set(use.names.filter { keys[element]?.contains($0) == true }.map { element + "." + $0 })
+                if !use.names.isDisjoint(with: steady) || !own.isDisjoint(with: out) || !use.lets.isDisjoint(with: out) {
+                    out.insert(node)
+                    grew = true
+                }
+            }
+        }
+        return out
+    }
 
     /// The vars values named by the `set` actions with `value` in the steps of the watched part.
     static func changing(in root: JSONObject) -> Set<String> {
@@ -247,20 +286,37 @@ struct FollowAnalysis: Sendable {
             byValue = [:]
             return
         }
-        // Every expression's names, by element and then by its place in the element.
+        var elementLets: [String: Set<String>] = [:]
+        for (name, el) in root["elements"]?.object?.entries ?? [] { elementLets[name] = Set(el["let"]?.object?.keys ?? []) }
+        // Every expression's names, and the values of other elements' `let` it takes, by element and then by its place in the element.
         var names: [String: [String: Set<String>]] = [:]
         for (path, e) in expressions where path.hasPrefix("/elements/") {
             let parts = path.dropFirst("/elements/".count).split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
             guard parts.count == 2 else { continue }
-            var found = Set<String>()
-            e.root.walk { if case let .name(n) = $0.kind { found.insert(n) } }
-            names[String(parts[0]), default: [:]][String(parts[1])] = found
+            let found = Self.references(e, elements: elementLets)
+            names[String(parts[0]), default: [:]][String(parts[1])] = found.names.union(found.lets)
         }
         let elements = root["elements"]?.object?.entries ?? []
-        // Per element, the names that follow: the changing values and its `let` names that name one.
+        // The document's `let` names that name a changing value, directly or through another `let`.
+        var shared = changing
+        var grewShared = true
+        while grewShared {
+            grewShared = false
+            for key in root["let"]?.object?.keys ?? [] where !shared.contains(key) {
+                var found = Set<String>()
+                expressions[DocumentPath.join("/let", key)]?.root.walk { if case let .name(n) = $0.kind { found.insert(n) } }
+                if !found.isDisjoint(with: shared) {
+                    shared.insert(key)
+                    grewShared = true
+                }
+            }
+        }
+        let followingLets = Self.followingElementLets(root: root, expression: { expressions[$0] }, steady: shared)
+        // Per element, the names that follow: the changing values and the document's and its own `let` names that name one,
+        // and the values of other elements' `let` that follow.
         var tainted: [String: Set<String>] = [:]
         for (name, el) in elements {
-            var t = changing
+            var t = shared.union(followingLets)
             var grew = true
             while grew {
                 grew = false
@@ -274,13 +330,13 @@ struct FollowAnalysis: Sendable {
             tainted[name] = t
         }
         func follows(_ name: String, keys: (String) -> Bool) -> Bool {
-            let t = tainted[name] ?? changing
+            let t = tainted[name] ?? shared
             return (names[name] ?? [:]).contains { keys($0.key) && !$0.value.isDisjoint(with: t) }
         }
         var following = Set<String>()
         for (name, el) in elements {
             if follows(name, keys: { !Self.steady.contains(String($0.split(separator: "/").first ?? "")) }) { following.insert(name) }
-            if el["kind"] == .string("text"), Self.entriesName(of: el.object ?? JSONObject(), in: root, tainted[name] ?? changing) { following.insert(name) }
+            if el["kind"] == .string("text"), Self.entriesName(of: el.object ?? JSONObject(), in: root, tainted[name] ?? shared) { following.insert(name) }
         }
         // Groups, arrows and outlines that hold or select one that follows.
         var grew = true

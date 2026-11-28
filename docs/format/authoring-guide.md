@@ -207,8 +207,8 @@ step's `act` and `why` are kept but not played; write none unless the person ask
 - `params`: each name to `{type, ...}`. `int` and `number` need `min` and `max` (numbers, or
   expressions of other parameters, as `"max": "a"`); `bool`; `choice` with `values`.
 - `let`: names to expressions of parameters and other `let` names, such as `"d": "a - b"`. No
-  cycles; no `vars`, elements or locals.
-- `vars`: starting values that a viewer's action may change. In the watched part a `vars` value is fixed unless a `set` with `value` changes it during a step (topic `steps`); one that is changed starts as a number. A `let` must not name a `vars` value, so a value computed from one goes in an element's `let` (topic `elements`).
+  cycles; no elements or locals. A `let` may also name a `vars` value that a `set` changes (topic `steps`), and then follows it; list `drawing.follow` in `requires`. A `let` that follows is refused where a `vars` value is: `repeat`, `when`, `z`, a group's `members`, an outline's `around`, a part, a shot, a layout, a `vars` start value and `kind` (topic `elements`).
+- `vars`: starting values that a viewer's action may change. In the watched part a `vars` value is fixed unless a `set` with `value` changes it during a step (topic `steps`); one that is changed starts as a number. A value computed from one goes in the document's `let` when more than one element names it, and in an element's `let` when one does (topic `elements`).
 - `samples`: a non-empty array of problems, each giving every parameter. The studio plays the
   first by default and checks every sample after an edit, so add a sample for each case a change
   affects (a trade and no trade; a zero digit).
@@ -235,7 +235,8 @@ literal string inside one is in single quotes: `"bT > 0 ? str(bT) : ''"`.
 - At most 256 nodes and 24 levels. Division by zero, an index outside a family, or a selection
   function asked for more than there is, is an error for that problem.
 - Selections: `ten` is every instance of `ten`; `ten[k]` one instance; `equation.ans` a run of
-  a text element; `ten[k].cross` a piece's cross-out; `s + t` joins without repeats; `whole(s)`
+  a text element; `ten[k].cross` a piece's cross-out; `orbDark[k].mx` is not a selection but the
+  value of the name `mx` in the `let` of that one instance (topic `elements`); `s + t` joins without repeats; `whole(s)`
   drops what is crossed out or ghosted. A step's selections are evaluated as it begins, so
   `last(bT, whole(ten))` names the tens still standing.
 
@@ -321,7 +322,20 @@ A `group` draws the instances its `members` selects as one layer: they appear, f
 "in":   {"do": "appear", "target": "moon[phase]", "from": "moonDark[phase]", "grow": 0.25, "dur": 1.1}
 ```
 
-An element's keys may name a `vars` value that a `set` with `value` changes (topic `steps`), and then the element follows it: it is drawn at each moment with the value then. These keys follow: `at`, `from`, `to`, `y`, `rect`, `ellipse`, `corner`, `points` (and the numbers of an arc), `pad`, `width`, a text's `size`, `turn`, `pivot`, the element's `let` and the entry a text shows. A `let` is where a value computed from the changing number goes, since a document `let` cannot name a `vars` value; a text shows `round(...)` or `floor(...)` of it, because a number is shown only as an integer. These keys must not name one, directly or through an element's `let`: `repeat`, `when`, `z`, a group's `members`, an outline's `around`, an arrow's end given as a selection, a part, a shot, a layout. `start` is read once, with the starting value. Opacity and colour do not follow a number: use `appear`, `fade` or `cross` over the same span. A group with a member that follows, and an arrow or an outline that selects one, follow too. An element that follows by its reference point (a text's `at`, the `from` of a line or arrow, a shape's first point, a `rect`) is not the target of `move`, `gather` or `turn`; put it in a group and move the group.
+An element's keys may name a `vars` value that a `set` with `value` changes (topic `steps`), and then the element follows it: it is drawn at each moment with the value then. These keys follow: `at`, `from`, `to`, `y`, `rect`, `ellipse`, `corner`, `points` (and the numbers of an arc), `pad`, `width`, a text's `size`, `turn`, `pivot`, the element's `let` and the entry a text shows. A value computed from the changing number goes in a `let`: the element's own, or the document's when more than one element names it (below); a text shows `round(...)` or `floor(...)` of it, because a number is shown only as an integer. These keys must not name one, directly or through a `let` of the document or of the element: `repeat`, `when`, `z`, a group's `members`, an outline's `around`, an arrow's end given as a selection, a part, a shot, a layout. `start` is read once, with the starting value. Opacity and colour do not follow a number: use `appear`, `fade` or `cross` over the same span. A group with a member that follows, and an arrow or an outline that selects one, follow too. An element that follows by its reference point (a text's `at`, the `from` of a line or arrow, a shape's first point, a `rect`) is not the target of `move`, `gather` or `turn`; put it in a group and move the group.
+
+Name a centre, a radius or an offset once, in the document's `let`, and write it by name in every key that needs it: `"let": {"orbX": 790, "orbY": 260, "orbR": 150}`, then `"ellipse": ["orbX - 24", "orbY - 24", 48, 48]` and a `shape`'s arc `["orbX", "orbY", "orbR"]`. A change to the centre is then one patch to `/let/orbX`, and an element that is drawn from it cannot disagree with another. The same holds for a place computed from a changing number: a document `let` may name it (topic `steps`), so the Moon's place is written once and its lit half, its dark disc and its facing arc each name it.
+
+Where each instance has its own value, as eight Moons each have a place and a size, write it once in one element's `let` and take it from there with `s.m`: in an expression, `orbDark[i].mx` is the value `mx` of the `let` of instance `i` of `orbDark`, whose `s` must select one instance (`orbDark[8]` of eight Moons is an `eval` error). The lit half and the arc then name the dark disc, and a change to the disc's radius is one patch:
+
+```json
+"orbDark": {"kind": "shape", "repeat": 8, "ellipse": ["mx - r", "my - r", "2 * r", "2 * r"], "fill": "muted", "ink": "line",
+  "let": {"r": 24, "mx": "orbX + orbR * sin(270 - 45 * i)", "my": "orbY - orbR * cos(270 - 45 * i)"}},
+"orbLit":  {"kind": "shape", "repeat": 8, "closed": true, "fill": "sunlit",
+  "points": [{"arc": ["orbDark[i].mx", "orbDark[i].my", "orbDark[i].r"], "from": 180, "to": 360}]}
+```
+
+A name of an element's `let` that is also a run of a text element (a placeholder of its entry) is an `expr` error when taken as `s.m`, and values that name one another through `s.m` form a cycle, which is an `expr` error. An instance whose `let` value follows a changing number (topic `steps`), and one that names it as `s.m`, follow it too.
 
 A text element's runs are its entry's placeholders: in `"{a} − {b} = {ans}"` the runs are `a`,
 `b` and `ans`, and `runs.ans.text` fills `ans` from an entry until a verb sets it. A piece is a
@@ -433,7 +447,21 @@ A quantity the explainer is about (a phase, a time, a level, a length) that chan
 "sweep": {"do": "set", "value": "p", "to": "phase + 1", "dur": 3}
 ```
 
-If you would compute the shape from a number, change the number; if you would move the shape, move it. A thing that moves, turns, grows, fades or pulses as a whole takes its verb; several things that follow one quantity take one `set`; a count with a piece or a word each is an `each`; a value fixed for the problem is a `let`. A value holds between steps: the next step starts from where the last `set` left it, and a `set` with `mark: true` is undone as the next step begins. Two `set`s of one value must not overlap, and the value must start as a number. The step's still has each value at the step's end. `ease: "linear"` suits a steady cycle such as a month. The reader checks every following instance at 33 values of each change and refuses a problem where one fails (an `eval` finding that names the value); a failure at another value draws the instance as it last was.
+If you would compute the shape from a number, change the number; if you would move the shape, move it. A thing that moves, turns, grows, fades or pulses as a whole takes its verb; a thing going round a centre takes a `vars` value for the angle, its place written once in the document's `let` with the point formula of topic `expressions`, and one `set` of the angle for each stage of the journey (below); several things that follow one quantity take one `set`; a count with a piece or a word each is an `each`; a value fixed for the problem is a `let`. A value holds between steps: the next step starts from where the last `set` left it, and a `set` with `mark: true` is undone as the next step begins. Two `set`s of one value must not overlap, and the value must start as a number. The step's still has each value at the step's end. `ease: "linear"` suits a steady cycle such as a month. The reader checks every following instance at 33 values of each change and refuses a problem where one fails (an `eval` finding that names the value); a failure at another value draws the instance as it last was.
+
+A thing going round a centre is a place computed from an angle, not a `move`: a `move` goes in a straight line, which cuts inside the circle, and a `turn` carries a thing about its own pivot and does not carry it round another point. Write the angle as a `vars` value, the place as a formula of it in the document's `let` (the point formula of topic `expressions`), and name that place in each part of the thing. A Moon one eighth of an orbit further on each time, whose blue arc keeps facing the Earth, is one number whose steps are the eighths:
+
+```json
+"requires": ["drawing.follow"], "vars": {"p": 0},
+"let": {"mx": "520 + 150 * sin(270 - 45 * p)", "my": "260 - 150 * cos(270 - 45 * p)"},
+"moonDark": {"kind": "shape", "ellipse": ["mx - 24", "my - 24", 48, 48], "fill": "muted", "ink": "line", "z": 1},
+"faceArc": {"kind": "shape", "ink": "earth", "width": 6, "z": 3, "let": {"b": "450 - 45 * p"},
+  "points": [{"arc": ["mx", "my", 31], "from": "b - 55", "to": "b + 55"}]},
+"moon": {"kind": "group", "members": "moonDark + faceArc"},
+"next": {"do": "set", "value": "p", "to": 1, "dur": 1}
+```
+
+The Moon travels along the orbit at each moment, and the arc, whose angle `b` follows the same `p`, turns with it. A clock's hands are a `turn` of each, or a `vars` value of minutes that their `turn` names; things on a turntable are a `turn` of their group.
 
 A duration a person asks for ("slower", "hold longer") is usually `dur`, `each`, `gap` or `hold`.
 

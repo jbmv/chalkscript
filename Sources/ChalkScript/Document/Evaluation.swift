@@ -129,6 +129,14 @@ protocol EvaluationScope {
     func isWhole(_ instance: DocumentInstance) -> Bool
     /// `start(action)` or `end(action)` on the current step's clock.
     func time(_ function: String, of action: String, at: Int) throws(ExpressionError) -> Double
+    /// The value of `name` in the `let` of one instance of an element (section 6.3, `s.m`).
+    func letValue(of instance: DocumentInstance, _ name: String, at: Int) throws(ExpressionError) -> DocumentValue
+}
+
+extension EvaluationScope {
+    func letValue(of instance: DocumentInstance, _ name: String, at: Int) throws(ExpressionError) -> DocumentValue {
+        throw ExpressionError("\(instance) has no let '\(name)' here", at: at)
+    }
 }
 
 /// What an evaluation needs to know of an element.
@@ -140,6 +148,8 @@ struct ScopeElement {
     /// The runs a text element's entry has, in the wording being played.
     var runs: Set<String>
     var isPiece: Bool
+    /// The names of the element's `let`.
+    var lets: Set<String> = []
 
     var selection: DocumentSelection {
         DocumentSelection(repeated ? (0..<count).map { DocumentInstance(name, $0) } : (count > 0 ? [DocumentInstance(name)] : []))
@@ -364,6 +374,16 @@ struct Evaluator {
 
     private func member(_ base: ExpressionNode, _ m: String, at: Int) throws(ExpressionError) -> DocumentValue {
         let s = try selection(base, "what '.\(m)' is taken of")
+        // `s.m` is the value `m` of the `let` of the one instance `s` selects, when its element has that `let`.
+        if let first = s.instances.first, first.part == nil, m != "cross", let el = scope.element(first.element), el.lets.contains(m) {
+            if el.kind == "text", el.runs.contains(m) {
+                throw ExpressionError("'\(m)' is both a run of \(first.element) and a let of it", at: at)
+            }
+            guard s.count == 1 else {
+                throw ExpressionError("'.\(m)' is the value of one instance, and the selection has \(s.count)", at: at)
+            }
+            return try scope.letValue(of: first, m, at: at)
+        }
         var out: [DocumentInstance] = []
         for inst in s.instances {
             guard inst.part == nil, let el = scope.element(inst.element) else {

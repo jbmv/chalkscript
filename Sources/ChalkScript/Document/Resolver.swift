@@ -125,7 +125,39 @@ final class Resolver: EvaluationScope {
     var evaluating: Set<String> = []
     static let maxChain = 16
     var boundsPending: Set<DocumentInstance> = []
-    var varValues: [String: DocumentValue] = [:]
+    /// The `vars` at the values being evaluated for. The `let` values that name one are kept only for
+    /// the values they were computed at (section 5.2).
+    var varValues: [String: DocumentValue] = [:] {
+        didSet {
+            guard !followedLets.isEmpty, oldValue != varValues else { return }
+            for k in followedLets {
+                cache[k] = nil
+                failed[k] = nil
+            }
+        }
+    }
+    /// The `let` names, in this layout, that name a `vars` value directly or through another `let`.
+    lazy var followedLets: Set<String> = {
+        let vars = Set(root["vars"]?.object?.keys ?? [])
+        guard !vars.isEmpty else { return [] }
+        var names: [String: Set<String>] = [:]
+        for k in Set((root["let"]?.object?.keys ?? []) + layoutLets.keys) {
+            guard let path = valuePath(k) else { continue }
+            var found = Set<String>()
+            doc.expressions[path]?.root.walk { if case let .name(n) = $0.kind { found.insert(n) } }
+            names[k] = found
+        }
+        var out = Set<String>()
+        var grew = true
+        while grew {
+            grew = false
+            for (k, used) in names where !out.contains(k) && !used.isDisjoint(with: vars.union(out)) {
+                out.insert(k)
+                grew = true
+            }
+        }
+        return out
+    }()
     /// What the document's `set` actions with `value` change, and what follows it.
     lazy var following = FollowAnalysis(root: root, expressions: doc.expressions)
     var counts: [String: Int] = [:]
@@ -142,6 +174,12 @@ final class Resolver: EvaluationScope {
     var timing: Set<String> = []
     /// Places given by `move` with `to` in the step being resolved, applied when it ends.
     var memberCache: [DocumentInstance: [DocumentInstance]] = [:]
+    /// The `let` values being evaluated, outermost first.
+    struct LetUse: Equatable {
+        var instance: DocumentInstance
+        var key: String
+    }
+    var lettingValues: [LetUse] = []
     var newPlaces: [(DocumentInstance, CGPoint)] = []
     /// Angles given by `turn` with `to` in the step being resolved, each with the moment it starts,
     /// applied when the step ends in the order of those moments.
@@ -317,7 +355,7 @@ final class Resolver: EvaluationScope {
             for t in DocumentChecker.entryTexts(e) { runs.formUnion(PlaceholderText(t).placeholders.map(\.run)) }
         }
         return ScopeElement(kind: kind, repeated: el["repeat"] != nil, count: count, runs: runs,
-                            isPiece: DocumentChecker.pieceKinds.contains(kind), name: name)
+                            isPiece: DocumentChecker.pieceKinds.contains(kind), lets: Set(el["let"]?.object?.keys ?? []), name: name)
     }
 
     func isWhole(_ instance: DocumentInstance) -> Bool {
@@ -372,8 +410,46 @@ final class Resolver: EvaluationScope {
         var l: [String: DocumentValue] = instance.index.map { ["i": .number(Double($0))] } ?? [:]
         guard let lets = root["elements"]?[instance.element]?["let"]?.object else { return l }
         let p = DocumentPath.join("/elements", instance.element)
-        for key in letOrder(lets, p) { l[key] = try eval(DocumentPath.join(p, "let", key), locals: l) }
+        for key in letOrder(lets, p) { l[key] = try evalLet(instance, key, locals: l) }
         return l
+    }
+
+    /// One name of an element's `let` for one instance, given the names before it in `locals`. The
+    /// values being evaluated are kept, so that a value that names itself through another element's
+    /// `let` (section 6.3, `s.m`) is an error and not a loop.
+    private func evalLet(_ instance: DocumentInstance, _ key: String, locals l: [String: DocumentValue]) throws(EvalFailure) -> DocumentValue {
+        let p = DocumentPath.join("/elements", instance.element, "let", key)
+        let marker = LetUse(instance: instance, key: key)
+        guard !lettingValues.contains(marker) else { throw EvalFailure(path: p, message: "\(instance)'s '\(key)' depends on itself") }
+        lettingValues.append(marker)
+        defer { lettingValues.removeLast() }
+        return try eval(p, locals: l)
+    }
+
+    /// The value `key` of the `let` of `instance`: that name and the names of the same `let` it
+    /// names, evaluated alone, with none of the locals of the expression that asked.
+    func letValue(of instance: DocumentInstance, _ key: String) throws(EvalFailure) -> DocumentValue {
+        let p = DocumentPath.join("/elements", instance.element)
+        guard let lets = root["elements"]?[instance.element]?["let"]?.object, lets[key] != nil else {
+            throw EvalFailure(path: p, message: "\(instance.element) has no let '\(key)'")
+        }
+        var needed: Set<String> = [key]
+        var queue = [key]
+        while let k = queue.popLast() {
+            doc.expressions[DocumentPath.join(p, "let", k)]?.root.walk {
+                if case let .name(x) = $0.kind, lets[x] != nil, needed.insert(x).inserted { queue.append(x) }
+            }
+        }
+        let saved = locals
+        locals = []
+        defer { locals = saved }
+        var l: [String: DocumentValue] = instance.index.map { ["i": .number(Double($0))] } ?? [:]
+        for k in letOrder(lets, p) where needed.contains(k) { l[k] = try evalLet(instance, k, locals: l) }
+        return l[key]!
+    }
+
+    func letValue(of instance: DocumentInstance, _ name: String, at: Int) throws(ExpressionError) -> DocumentValue {
+        try inner { () throws(EvalFailure) in try self.letValue(of: instance, name) }
     }
 
     /// The members of group instance `group` (section 9.6): whole instances of other elements that

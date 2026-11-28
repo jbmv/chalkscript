@@ -1176,5 +1176,169 @@ struct FrameTests {
         #expect(e.resolved.steps[0].frames.isEmpty && e.resolved.steps[0].endShot == nil)
         #expect(e.film.frameMoves.allSatisfy { $0.isEmpty })
         #expect(try #require(e.still(after: 0).camera) == e.film.camera(nil))
+
+// A document `let` that names a changing value follows it, as an element's `let` does.
+@MainActor
+struct SharedLetFollowingTests {
+    func explainer(_ doc: JSONValue) throws -> DocumentExplainer {
+        let d = try #require(ExplainerDocument.read(doc.data).document)
+        #expect(d.conforms, "\(d.findings)")
+        return try DocumentExplainer(document: d, problem: SweepFixture.problem)
+    }
+
+    @Test func theRingAndTheSightAreDrawnAsWhenEachElementWritesItsOwnLet() throws {
+        let own = try explainer(SweepFixture.json)
+        let shared = try explainer(SharedLetReaderTests.shared)
+        for (step, times) in [(0, [0, 0.5, 1, 1.7, 2]), (1, [0, 2, 4.5, 8])] as [(Int, [Double])] {
+            for t in times {
+                for name in ["ring", "box", "sight"] {
+                    #expect(shared.scene(step: step, at: t).element(name)?.kind == own.scene(step: step, at: t).element(name)?.kind, "\(name) in step \(step) at \(t)")
+                }
+            }
+        }
+        #expect(shared.scene(step: 0, at: 0).element("ring")?.kind != shared.scene(step: 0, at: 1).element("ring")?.kind)
+        #expect(shared.still(after: 0).elements == own.still(after: 0).elements)
+    }
+
+    @Test func aLetThroughAnotherLetFollowsToo() throws {
+        // `aim` is `b + 10`; a sight written with it turns with p and differs from one written with `b`.
+        let doc = SharedLetReaderTests.shared
+            .setting("/elements/sight/from", try JSONValue.parse(#"["440 + 40 * sin(aim)", "270 - 40 * cos(aim)"]"#))
+        let e = try explainer(doc)
+        #expect(e.scene(step: 0, at: 0).element("sight")?.kind != e.scene(step: 0, at: 1).element("sight")?.kind)
+        let plain = try explainer(SharedLetReaderTests.shared)
+        #expect(e.scene(step: 0, at: 1).element("sight")?.kind != plain.scene(step: 0, at: 1).element("sight")?.kind)
+    }
+
+    @Test func aLetThatNamesNoValueDoesNotFollowAndIsFixed() throws {
+        let doc = SharedLetReaderTests.shared
+            .setting("/let/k", .string("phase * 20"))
+            .setting("/elements/hand/from", try JSONValue.parse(#"["380 + k", 625]"#))
+        let e = try explainer(doc)
+        #expect(e.scene(step: 0, at: 0).element("hand")?.kind == e.scene(step: 0, at: 1).element("hand")?.kind)
+    }
+
+    @Test func aLetIsEvaluatedAgainAtEachValueAndKeptForTheValueItWasComputedAt() throws {
+        let d = try #require(ExplainerDocument.read(SharedLetReaderTests.shared.data).document)
+        let r = Resolver(d, problem: SweepFixture.problem, layout: "stage", area: nil, wording: "plain", locale: "en-US", playback: DocumentPlayback(control: .paced, counts: .spoken, countPace: 1))
+        func rx() throws -> Double {
+            guard case let .number(n)? = try r.value(of: "rx") else { throw EvalFailure(path: "", message: "rx") }
+            return n
+        }
+        func expected(_ p: Double) -> Double { 440 + 170 * sin((270 - 45 * p) * Double.pi / 180) }
+        r.varValues["p"] = .number(3)
+        #expect(close(try rx(), expected(3)))
+        r.varValues["p"] = .number(3.5)
+        #expect(close(try rx(), expected(3.5)))
+        r.varValues["p"] = .number(3)
+        #expect(close(try rx(), expected(3)))
+    }
+}
+
+// The value of another instance's `let` (section 6.3, `s.m`): eight moons whose three parts name one
+// place, written once in the dark disc.
+@MainActor
+struct InstanceLetResolutionTests {
+    static func moons(shared: Bool, radius: Int = 24) -> JSONValue {
+        let place = #"{"mx": "300 + 150 * sin(270 - 45 * i)", "my": "260 - 150 * cos(270 - 45 * i)"}"#
+        let own = shared ? "" : #", "let": \#(place)"#
+        let mx = shared ? "orbDark[i].mx" : "mx"
+        let my = shared ? "orbDark[i].my" : "my"
+        return try! JSONValue.parse(#"""
+            {
+              "format": "chalkscript-explainer", "version": "1.0", "id": "moons", "title": "Moons", "sourceLocale": "en-US",
+              "params": {}, "samples": [{}],
+              "elements": {
+                "orbDark": { "kind": "shape", "repeat": 8, "ellipse": ["mx - \#(radius)", "my - \#(radius)", \#(2 * radius), \#(2 * radius)], "fill": "muted", "ink": "line", "z": 1, "let": \#(place) },
+                "orbLit": { "kind": "shape", "repeat": 8, "closed": true, "fill": "result", "z": 2, "points": [{ "arc": ["\#(mx)", "\#(my)", \#(radius)], "from": 180, "to": 360 }]\#(own) },
+                "nearArc": { "kind": "shape", "repeat": 8, "ink": "result", "width": 6, "z": 3, "let": { "b": "450 - 45 * i"\#(shared ? "" : ", \"mx\": \"300 + 150 * sin(270 - 45 * i)\", \"my\": \"260 - 150 * cos(270 - 45 * i)\"") },
+                  "points": [{ "arc": ["\#(mx)", "\#(my)", \#(radius + 7)], "from": "b - 55", "to": "b + 55" }] },
+                "moon": { "kind": "group", "repeat": 8, "members": "orbDark[i] + orbLit[i] + nearArc[i]" }
+              },
+              "sequence": ["show"],
+              "steps": { "show": { "say": "show", "actions": { "in": { "do": "appear", "target": "moon[3]" } } } },
+              "wording": { "en-US": { "plain": { "show": "The Moon." } } }
+            }
+            """#)
+    }
+
+    func explainer(_ doc: JSONValue) throws -> DocumentExplainer {
+        let d = try #require(ExplainerDocument.read(doc.data).document)
+        #expect(d.conforms, "\(d.findings)")
+        return try DocumentExplainer(document: d, problem: [:])
+    }
+
+    @Test func theThreePartsOfEachMoonAreDrawnWherTheirOwnLetsWouldPutThem() throws {
+        // `orbLit` and `nearArc` take the place from `orbDark[i]`; with a `let` of their own they draw the same.
+        let shared = try explainer(Self.moons(shared: true))
+        let own = try explainer(Self.moons(shared: false))
+        #expect(shared.still(after: 0).elements == own.still(after: 0).elements)
+        #expect(shared.still(after: -1).elements == own.still(after: -1).elements)
+    }
+
+    @Test func aChangeToTheRadiusInOneElementKeepsEveryMoonsPartsTogether() throws {
+        // The lit half and the arc are drawn from the dark disc's place, so a larger disc moves nothing of the lit half's place.
+        let small = try explainer(Self.moons(shared: true))
+        let larger = try explainer(Self.moons(shared: true, radius: 30))
+        #expect(small.still(after: 0).elements != larger.still(after: 0).elements)
+    }
+
+    @Test func anIndexOutOfRangeIsAnEvalError() throws {
+        let doc = Self.moons(shared: true).setting("/elements/orbLit/repeat", .number(9))
+        let d = try #require(ExplainerDocument.read(doc.data).document)
+        #expect(d.conforms, "\(d.findings)")
+        do {
+            _ = try DocumentExplainer(document: d, problem: [:])
+            Issue.record("played")
+        } catch {
+            let f = try #require(error.findings.first)
+            #expect(f.code == .eval && f.message.contains("orbDark[8]") && f.message.contains("outside"), "\(f)")
+        }
+    }
+
+    @Test func twoElementsWhoseLetsNameEachOthersAreReportedByTheReaderAndNeverLoop() throws {
+        let doc = Self.moons(shared: true)
+            .setting("/elements/orbDark/let/mx", .string("300 + 150 * sin(270 - 45 * i) + 0 * nearArc[i].c"))
+            .setting("/elements/nearArc/let/c", .string("orbLit[i].k"))
+            .setting("/elements/orbLit/let", try JSONValue.parse(#"{"k": "orbDark[i].mx"}"#))
+        let r = ExplainerDocument.read(doc.data)
+        #expect(r.findings.contains { $0.code == .expr && $0.message.contains("cycle") }, "\(r.findings)")
+        // The player refuses a document with the cycle; a resolver asked for a value on it says so and ends.
+        let d = try #require(r.document)
+        let resolver = Resolver(d, problem: [:], layout: "stage", area: nil, wording: "plain", locale: "en-US", playback: DocumentPlayback(control: .paced, counts: .spoken, countPace: 1))
+        do {
+            _ = try resolver.letValue(of: DocumentInstance("orbDark", 2), "mx")
+            Issue.record("evaluated")
+        } catch {
+            #expect(error.message.contains("depends on itself"), "\(error)")
+        }
+    }
+
+    @Test func aMoonWhosePlaceFollowsANumberKeepsItsPartsTogetherThroughTheNumber() throws {
+        // One Moon whose place is a let of `orbDark` that names `p`: `orbLit` follows through `orbDark.mx`.
+        let doc = try JSONValue.parse(#"""
+            {
+              "format": "chalkscript-explainer", "version": "1.0", "id": "moon", "title": "Moon", "sourceLocale": "en-US",
+              "requires": ["drawing.follow"], "params": {}, "samples": [{}], "vars": { "p": 0 },
+              "elements": {
+                "orbDark": { "kind": "shape", "ellipse": ["mx - 24", "my - 24", 48, 48], "fill": "muted", "ink": "line", "z": 1,
+                  "let": { "mx": "300 + 150 * sin(270 - 45 * p)", "my": "260 - 150 * cos(270 - 45 * p)" } },
+                "orbLit": { "kind": "shape", "closed": true, "fill": "result", "z": 2,
+                  "points": [{ "arc": ["orbDark.mx", "orbDark.my", 24], "from": 180, "to": 360 }] }
+              },
+              "sequence": ["go"],
+              "steps": { "go": { "say": "go", "actions": { "go": { "do": "set", "value": "p", "to": 1, "dur": 1 } } } },
+              "wording": { "en-US": { "plain": { "go": "It goes round." } } }
+            }
+            """#)
+        let e = try explainer(doc)
+        func lit(_ t: Double) -> SceneElement.Kind? { e.scene(step: 0, at: t).element("orbLit")?.kind }
+        #expect(lit(0) != lit(0.5) && lit(0.5) != lit(1))
+        // The lit half is where the dark disc's place puts it: the same arc as a Moon that names `p` itself.
+        let own = try explainer(doc.setting("/elements/orbLit/points/0/arc", try JSONValue.parse(
+            #"["300 + 150 * sin(270 - 45 * p)", "260 - 150 * cos(270 - 45 * p)", 24]"#)))
+        for t in [0, 0.25, 0.5, 1] as [Double] {
+            #expect(e.scene(step: 0, at: t).element("orbLit")?.kind == own.scene(step: 0, at: t).element("orbLit")?.kind, "at \(t)")
+        }
     }
 }

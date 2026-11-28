@@ -80,6 +80,19 @@ public struct ExpressionNode: Equatable, Sendable {
         }
     }
 
+    /// For `s.m` and `s[k].m` with `s` a name: that name and `m`. Whether `s` is an element, and `m` a
+    /// name of its `let` or a run, is for the one reading the node to say.
+    var memberOfName: (name: String, member: String)? {
+        guard case let .member(base, m) = kind else { return nil }
+        switch base.kind {
+        case let .name(s): return (s, m)
+        case let .index(inner, _):
+            if case let .name(s) = inner.kind { return (s, m) }
+            return nil
+        default: return nil
+        }
+    }
+
     // These walk the tree without recursion, since a tree is measured before its size is known
     // to be within the format's limits.
 
