@@ -831,10 +831,10 @@ struct ChangingValueReaderTests {
         has(read(sweep.setting("/vars/p", .bool(true))), .error, .schema, "/vars/p", "start as a number")
     }
 
-    @Test func aChangingValueNamedInZMembersOrAroundIsAnExprError() {
-        has(read(sweep.setting("/elements/lit/z", .string("p"))), .error, .expr, "/elements/lit/z", "must not depend")
-        // Through the element's own let.
-        has(read(sweep.setting("/elements/lit/z", .string("side"))), .error, .expr, "/elements/lit/z", "computed from a vars value")
+    @Test func aChangingValueNamedInMembersOrAroundIsAnExprErrorAndInZIsNot() {
+        // A `z` may follow a value, directly or through the element's own let (section 9.7).
+        #expect(read(sweep.setting("/elements/lit/z", .string("p"))).conforms)
+        #expect(read(sweep.setting("/elements/lit/z", .string("side"))).conforms)
         has(read(sweep.setting("/elements/view/members", .string("disc + lit[p]"))), .error, .expr, "/elements/view/members")
         has(read(sweep.setting("/elements/box/around", .string("ring[p]"))), .error, .expr, "/elements/box/around")
         has(read(sweep.setting("/elements/lit/repeat", .string("p"))), .error, .expr, "/elements/lit/repeat")
@@ -883,11 +883,11 @@ struct SharedLetReaderTests {
         #expect(found.count == 1 && found[0].path.hasPrefix("/let/") && found[0].message.contains("drawing.follow"), "\(found)")
     }
 
-    @Test func aLetThatNamesAChangingValueIsAnExprErrorInRepeatWhenAndZ() {
+    @Test func aLetThatNamesAChangingValueIsAnExprErrorInRepeatAndWhenAndNotInZ() {
         let doc = Self.shared
-        has(read(doc.setting("/elements/lit/z", .string("rx"))), .error, .expr, "/elements/lit/z", "computed from a vars value that a set changes")
+        #expect(read(doc.setting("/elements/lit/z", .string("rx"))).conforms)
         // Through another let.
-        has(read(doc.setting("/elements/lit/z", .string("aim"))), .error, .expr, "/elements/lit/z", "computed from a vars value that a set changes")
+        #expect(read(doc.setting("/elements/lit/z", .string("aim"))).conforms)
         has(read(doc.setting("/elements/lit/repeat", .string("rx"))), .error, .expr, "/elements/lit/repeat", "must not depend")
         has(read(doc.setting("/elements/lit/when", .string("rx > 3"))), .error, .expr, "/elements/lit/when", "must not depend")
     }
@@ -969,9 +969,9 @@ struct InstanceLetReaderTests {
     }
 
     @Test func aLetValueThatFollowsAChangingNumberIsRefusedWhereAChangingValueIs() {
-        // `ring.rx` names `p`, so `halo.hx` and `ring.rx` follow it, as `rx` does in `ring`.
-        has(read(Self.doc.setting("/elements/halo/z", .string("ring.rx"))), .error, .expr, "/elements/halo/z", "computed from a vars value that a set changes")
-        has(read(Self.doc.setting("/elements/halo/z", .string("halo.hx"))), .error, .expr, "/elements/halo/z", "computed from a vars value that a set changes")
+        // `ring.rx` names `p`, so `halo.hx` and `ring.rx` follow it, as `rx` does in `ring`; a `z` may name them.
+        #expect(read(Self.doc.setting("/elements/halo/z", .string("ring.rx"))).conforms)
+        #expect(read(Self.doc.setting("/elements/halo/z", .string("halo.hx"))).conforms)
         has(read(Self.doc.setting("/elements/halo/repeat", .string("ring.rx"))), .error, .expr, "/elements/halo/repeat")
         // `dots`'s `cx` and `rim`'s `rimX` name no changing value, so they may be named where a fixed value is.
         #expect(read(Self.doc.setting("/elements/halo/z", .string("dots[0].cx"))).conforms)

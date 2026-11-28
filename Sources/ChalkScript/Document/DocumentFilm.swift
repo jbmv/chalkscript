@@ -63,6 +63,7 @@ struct DocumentFilm: Sendable {
         var p = DocumentPainter(roles: painter.roles, instances: instances, size: painter.size, camera: painter.camera)
         p.groups = painter.groups
         p.space = painter.space
+        p.ordered = painter.ordered
         return p.scene(adjusted, camera: camera)
     }
 
@@ -82,8 +83,8 @@ extension DocumentFilm {
         let doc = r.doc
         let style = DocumentStyle(doc)
         let roles = DocumentRoles(colours: doc.colours, overrides: doc.overridingColours)
-        // Every instance, in draw order (section 9.1): by z, then by element name in code point
-        // order, then by index.
+        // Every instance, in draw order (section 9.1): by z (a group without one, by the highest of its
+        // members', section 9.6), then by element name in code point order, then by index.
         var drawn: [(z: Double, name: [UInt32], index: Int, inst: DrawnInstance)] = []
         // What fails for one instance does not stop the others being built, so a refusal names
         // every fault the problem shows, one for each place (EXP-19).
@@ -98,12 +99,18 @@ extension DocumentFilm {
             for k in 0..<n {
                 do {
                     let instance = DocumentInstance(name, repeated ? k : nil)
-                    let z = try r.number(DocumentPath.join("/elements", name, "z"), locals: try r.instanceLocals(instance), default: 0, what: "z")
-                    drawn.append((z, Array(name.unicodeScalars.map(\.value)), k, try Self.instance(instance, r, roles)))
+                    let built = try Self.drawn(instance, r, roles)
+                    drawn.append((built.z, Array(name.unicodeScalars.map(\.value)), k, built))
                 } catch { failures.append(error) }
             }
         }
         if let all = EvalFailure(collecting: failures) { throw all }
+        let layers = Self.groupLayers(drawn.map(\.inst), resolver: r)
+        for k in drawn.indices {
+            guard let layer = layers[drawn[k].inst.instance] else { continue }
+            drawn[k].z = layer
+            drawn[k].inst.layer = layer
+        }
         drawn.sort { a, b in
             if a.z != b.z { return a.z < b.z }
             if a.name != b.name { return a.name.lexicographicallyPrecedes(b.name) }
@@ -154,6 +161,7 @@ extension DocumentFilm {
         var painter = DocumentPainter(roles: roles, instances: instances, size: resolved.size, camera: resolved.camera)
         painter.groups = groups
         painter.space = doc.planeSpace
+        painter.ordered = !r.following.ordering.isEmpty
         if let space = painter.space { failures += Self.crossingPlanes(space, instances: instances) }
         self.painter = painter
 

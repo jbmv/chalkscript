@@ -53,6 +53,7 @@ public struct DocumentExplainer: Explainer {
             if !found.errors.isEmpty { throw DocumentRefusal(findings: found.errors) }
             self.resolved.findings += found.warnings
         }
+        if !film.painter.groups.isEmpty || film.painter.ordered { self.resolved.findings += checkOrder() }
     }
 
     public var playback: DocumentPlayback { resolved.playback }

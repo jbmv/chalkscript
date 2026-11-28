@@ -270,4 +270,189 @@ struct GroupTests {
         has(try build(#"{ "kind": "group", "members": "rule", "width": 3 }"#), .warning, .unknown, "/elements/g/width")
         #expect(try build(#"{ "kind": "group", "repeat": 2, "members": "rule", "let": { "k": "i" }, "z": "k", "start": { "opacity": 0 } }"#).conforms)
     }
+
+    // MARK: draw order of a group (section 9.6)
+
+    /// The ids of `names`, in the order `scene` draws them.
+    func drawn(_ names: [String], in scene: Scene) -> [String] { scene.elements.map(\.id).filter { names.contains($0) } }
+
+    func orderWarnings(_ e: DocumentExplainer) -> [DocumentFinding] { e.resolved.findings.filter { $0.code == .order } }
+
+    /// An element JSON for a filled rectangle at `z`.
+    func rect(_ z: Int, _ rect: String) -> String { #"{ "kind": "shape", "fill": "text", "rect": \#(rect), "z": \#(z) }"# }
+
+    @Test func aGroupWithoutZIsDrawnAtTheHighestOfItsMembersAndOneWithZAtItsOwn() throws {
+        let elements = #"""
+            "low": \#(rect(1, "[0, 0, 40, 40]")), "high": \#(rect(3, "[100, 0, 40, 40]")),
+            "mid": \#(rect(2, "[200, 0, 40, 40]")), "over": \#(rect(4, "[300, 0, 40, 40]"))
+            """#
+        let names = ["low", "high", "mid", "over", "g"]
+        func order(_ group: String) throws -> [String] {
+            let e = try explainer(document(elements + #", "g": { "kind": "group", "members": "low + high"\#(group) }"#))
+            return drawn(names, in: e.still(after: 0))
+        }
+        // The group takes 3 from `high`: above `mid` (2), below `over` (4).
+        #expect(try order("") == ["mid", "g", "over"])
+        // A `z` it gives, even 0, is its own; it may name a value.
+        #expect(try order(#", "z": 0"#) == ["g", "mid", "over"])
+        #expect(try order(#", "z": "a + 4""#) == ["mid", "over", "g"])
+        // Its members are drawn inside it, in their own order, whatever it is drawn at.
+        let e = try explainer(document(elements + #", "g": { "kind": "group", "members": "high + low" }"#))
+        guard case let .group(children)? = e.still(after: 0).element("g")?.kind else { Issue.record("not a group"); return }
+        #expect(children.map(\.id) == ["low", "high"])
+        // A group with no instance leaves its members at their own `z`.
+        let none = try explainer(document(elements + #", "g": { "kind": "group", "members": "low + high", "when": "a > 5" }"#))
+        #expect(drawn(names, in: none.still(after: 0)) == ["low", "mid", "high", "over"])
+    }
+
+    @Test func theStemTheSunAndTheOrbitAreDrawnInTheOrderOfTheMembersOfTheGroupsTheyOverlap() throws {
+        // The sprout: the stem (1) is behind the seed (2) and the soil (3) of the group `ground`, which has no `z`.
+        let sprout = try explainer(document(#"""
+            "stem": \#(rect(1, "[90, 40, 20, 120]")), "seed": \#(rect(2, "[80, 140, 40, 30]")), "soil": \#(rect(3, "[0, 150, 200, 60]")),
+            "ground": { "kind": "group", "members": "soil + seed" }
+            """#))
+        #expect(drawn(["stem", "ground"], in: sprout.still(after: 0)) == ["stem", "ground"])
+        #expect(orderWarnings(sprout).isEmpty, "\(orderWarnings(sprout))")
+        // The Sun (1) sets behind the Earth (2) of the group `diagram`, which also holds the orbit (0).
+        let sun = try explainer(document(#"""
+            "skySun": { "kind": "shape", "fill": "muted", "ellipse": [180, 180, 40, 40], "z": 1 },
+            "rays": \#(rect(0, "[0, 0, 20, 20]")), "earthBody": { "kind": "shape", "fill": "text", "ellipse": [100, 100, 100, 100], "z": 2 },
+            "orbit": { "kind": "shape", "ink": "line", "ellipse": [50, 50, 200, 200] },
+            "diagram": { "kind": "group", "members": "rays + earthBody + orbit" }
+            """#))
+        #expect(drawn(["skySun", "diagram"], in: sun.still(after: 0)) == ["skySun", "diagram"])
+        #expect(orderWarnings(sun).isEmpty, "\(orderWarnings(sun))")
+        // The orbit line (0) crosses the Moon, a group of members 1 to 3 with no `z`, and is drawn behind it.
+        let moon = try explainer(document(#"""
+            "orbit": { "kind": "shape", "ink": "line", "ellipse": [50, 50, 300, 300] },
+            "orbDark": { "kind": "shape", "fill": "muted", "ellipse": [30, 190, 40, 40], "z": 1 },
+            "orbLit": { "kind": "shape", "fill": "text", "rect": [30, 190, 20, 40], "z": 2 },
+            "nearArc": { "kind": "shape", "ink": "text", "ellipse": [30, 190, 40, 40], "z": 3 },
+            "moon": { "kind": "group", "members": "orbDark + orbLit + nearArc" }
+            """#))
+        #expect(drawn(["orbit", "moon"], in: moon.still(after: 0)) == ["orbit", "moon"])
+        #expect(orderWarnings(moon).isEmpty, "\(orderWarnings(moon))")
+    }
+
+    @Test func anInstanceBetweenTwoMembersZThatOverlapsBothGetsTheOrderWarning() throws {
+        // `between` (2) is over `lower1` (1) and under `upper1` (3) where it overlaps them, but the group is one layer at 3.
+        let e = try explainer(document(#"""
+            "lower1": \#(rect(1, "[0, 0, 100, 100]")), "upper1": \#(rect(3, "[300, 0, 100, 100]")), "between": \#(rect(2, "[50, 20, 300, 60]")),
+            "g": { "kind": "group", "members": "lower1 + upper1" }
+            """#))
+        let found = orderWarnings(e)
+        #expect(found.count == 1, "\(found)")
+        let f = try #require(found.first)
+        #expect(f.severity == .warning && f.path == "/elements/g")
+        #expect(f.message.contains("between (z 2) overlaps lower1 (z 1), a member of g"), "\(f.message)")
+        #expect(f.message.contains("no z of g keeps both orders"), "\(f.message)")
+        // With `lower1` out of the group, the order is the members' and nothing is said.
+        let apart = try explainer(document(#"""
+            "lower1": \#(rect(1, "[0, 0, 100, 100]")), "upper1": \#(rect(3, "[300, 0, 100, 100]")), "between": \#(rect(2, "[50, 20, 300, 60]")),
+            "g": { "kind": "group", "members": "upper1" }
+            """#))
+        #expect(orderWarnings(apart).isEmpty)
+        // Where `between` is clear of `lower1` it overlaps only `upper1`, which the group's layer keeps in order.
+        let clear = try explainer(document(#"""
+            "lower1": \#(rect(1, "[0, 0, 100, 100]")), "upper1": \#(rect(3, "[300, 0, 100, 100]")), "between": \#(rect(2, "[150, 20, 200, 60]")),
+            "g": { "kind": "group", "members": "lower1 + upper1" }
+            """#))
+        #expect(orderWarnings(clear).isEmpty)
+    }
+
+    @Test func aPairThatOverlapsOnlyByBoxesIsNotWarned() throws {
+        // A ring (2) drawn round a member `lower1` (1) of a group whose layer is 3: their boxes overlap, the drawn ring does not touch it.
+        func ring(_ lower1: String) throws -> DocumentExplainer {
+            try explainer(document(#"""
+                "lower1": \#(rect(1, lower1)), "upper1": \#(rect(3, "[500, 0, 40, 40]")),
+                "ring": { "kind": "shape", "ink": "line", "ellipse": [100, 100, 300, 300], "z": 2 },
+                "g": { "kind": "group", "members": "lower1 + upper1" }
+                """#))
+        }
+        let inside = try ring("[240, 240, 20, 20]")
+        #expect(orderWarnings(inside).isEmpty, "\(orderWarnings(inside))")
+        // Moved onto the ring's line, it is overlapped as drawn, and warned.
+        let onTheLine = try ring("[90, 240, 20, 20]")
+        #expect(orderWarnings(onTheLine).count == 1, "\(orderWarnings(onTheLine))")
+    }
+
+    // MARK: draw order that follows a changing value (section 9.7)
+
+    /// A document with a value `p` that a step sweeps from 0 to 10 over 4 seconds, and `elements` (members of a JSON object).
+    static func sweeping(_ elements: String, requires: String = #""requires": ["drawing.follow"],"#) -> String {
+        #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "orbit", "title": "Orbit", "sourceLocale": "en-US",
+          \#(requires)
+          "params": {}, "samples": [{}], "vars": { "p": 0 },
+          "layouts": { "stage": { "size": [800, 500] } },
+          "elements": { \#(elements) },
+          "sequence": ["go"],
+          "steps": { "go": { "say": "go", "actions": { "sweep": { "do": "set", "value": "p", "to": 10, "dur": 4, "ease": "linear" } } } },
+          "wording": { "en-US": { "shared": {}, "plain": { "go": "Go." } } }
+        }
+        """#
+    }
+
+    func sweepExplainer(_ elements: String) throws -> DocumentExplainer {
+        let reading = read(Self.sweeping(elements))
+        #expect(reading.conforms, "\(reading.findings)")
+        return try DocumentExplainer(document: try #require(reading.document), problem: [:])
+    }
+
+    /// The Earth at 2 and a Moon whose `z` is below the Earth's while `p` is under 5 and above it after, centred at `x`.
+    func orbit(x: String) -> String {
+        #"""
+        "earth": { "kind": "shape", "fill": "text", "ellipse": [90, 90, 120, 120], "z": 2 },
+        "moon": { "kind": "shape", "fill": "muted", "ellipse": ["\#(x) - 40", 110, 80, 80], "z": "p < 5 ? 1 : 3" }
+        """#
+    }
+
+    @Test func aZThatNamesAChangingValueReordersWhereItChanges() throws {
+        let e = try sweepExplainer(orbit(x: "150"))
+        func order(_ t: Double) -> [String] { drawn(["earth", "moon"], in: e.scene(step: 0, at: t)) }
+        #expect(order(0) == ["moon", "earth"])
+        #expect(drawn(["earth", "moon"], in: e.still(after: 0)) == ["earth", "moon"])
+        // It flips once, where p passes 5.
+        let times = stride(from: 0.0, through: 4.0, by: 0.05).map { $0 }
+        let flip = try #require(times.first { order($0) == ["earth", "moon"] })
+        #expect(times.filter { order($0) == ["earth", "moon"] }.count == times.filter { $0 >= flip }.count)
+        let p = e.values(step: 0, at: flip)["p"] ?? 0
+        let before = e.values(step: 0, at: flip - 0.05)["p"] ?? 0
+        #expect(before < 5 && p >= 5, "\(before) \(p)")
+        // The order holds for a group that gives no z: its layer is the highest of its members' now.
+        let group = try sweepExplainer(#"""
+            "x": { "kind": "shape", "fill": "text", "rect": [300, 0, 40, 40], "z": 2 },
+            "a": { "kind": "shape", "fill": "muted", "rect": [0, 0, 40, 40], "z": "p < 5 ? 1 : 3" },
+            "g": { "kind": "group", "members": "a" }
+            """#)
+        #expect(drawn(["x", "g"], in: group.scene(step: 0, at: 0)) == ["g", "x"])
+        #expect(drawn(["x", "g"], in: group.still(after: 0)) == ["x", "g"])
+    }
+
+    @Test func aSwapWhileTwoDiscsOverlapIsWarnedAndOneWhereTheyAreApartIsNot() throws {
+        // Centred on the Earth, the Moon is drawn over its middle at the value where the order changes.
+        let on = try sweepExplainer(orbit(x: "150"))
+        let found = orderWarnings(on)
+        #expect(found.count == 1, "\(found)")
+        let f = try #require(found.first)
+        #expect(f.severity == .warning && f.path == "/elements/moon/z" && f.time != nil)
+        #expect(f.message.contains("moon and earth overlap as they change places"), "\(f.message)")
+        // Carried across from 100 to 600 as p goes from 0 to 10, the Moon is at 350 where the order changes, well clear of the Earth.
+        let apart = try sweepExplainer(orbit(x: "100 + 50 * p"))
+        #expect(orderWarnings(apart).isEmpty, "\(orderWarnings(apart))")
+    }
+
+    @Test func aZThatNamesAChangingValueNeedsDrawingFollowAndOneThatIsFixedIsDrawnAsBefore() throws {
+        let without = read(Self.sweeping(orbit(x: "150"), requires: ""))
+        has(without, .error, .capability, "/elements/moon/z", "drawing.follow")
+        // A document whose `z` are all fixed has no order to find at each moment, though other keys follow.
+        let fixed = try sweepExplainer(#"""
+            "earth": { "kind": "shape", "fill": "text", "ellipse": [90, 90, 120, 120], "z": 2 },
+            "moon": { "kind": "shape", "fill": "muted", "ellipse": ["100 + 50 * p - 40", 110, 80, 80], "z": 1 }
+            """#)
+        #expect(!fixed.film.painter.ordered)
+        #expect(drawn(["earth", "moon"], in: fixed.scene(step: 0, at: 2)) == ["moon", "earth"])
+        #expect(try sweepExplainer(orbit(x: "150")).film.painter.ordered)
+    }
 }
