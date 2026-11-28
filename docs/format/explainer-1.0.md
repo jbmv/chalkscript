@@ -1032,8 +1032,8 @@ for the voice at each iteration and has no wait for a mark, which is a `schema` 
 - Two waits at the same moment hold one after the other, and the actions at that moment start
   after the last of them. To time several actions to different points of one line, give them
   different `at`.
-- A `frame` is not stopped part way by a wait for a mark any more than by a wait for the voice
-  (section 13.15).
+- A wait for a mark, like a wait for the voice, is refused inside a `frame`'s span, which it would
+  stop part way (section 13.15).
 
 The times this reference gives are those of a silent voice, which never holds the clock. A player
 that speaks adds the holds.

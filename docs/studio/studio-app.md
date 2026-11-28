@@ -85,7 +85,8 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   spoken only when Speak lines is ticked. Without it the window plays with `EstimatedVoice`, a
   stand-in that says nothing and finishes each line once its estimate has passed on the player's clock: 0.3 seconds
   and a third of a second for each word of the spoken form (`ReadingTime.seconds`), divided by
-  the player's pace, and nothing for a line with no spoken form. A `wait: "voice"` therefore
+  the player's pace, and nothing for a line with no spoken form. It reaches a mark of a line after
+  the estimate of the words before it. A `wait: "voice"` or a wait for a mark therefore
   holds and a step lasts about as long as it would spoken. The estimate was fitted to the system
   voice at its default rate and is not the time of any particular voice. The voice is chosen in
   one place, `StudioModel.makeVoice`.
@@ -96,6 +97,8 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   with the Mac's system voice (`AVSpeechSynthesizer`) for the language the document is played
   in, at the voice's own rate and the Mac's volume, and finishes the line when it has been heard
   to its end. A `wait: "voice"` action therefore starts when the line before it has been heard.
+  An action that waits for a mark starts when the synthesizer is about to speak the word after
+  it, which `SystemVoice` takes from the character range the synthesizer reports for each word.
   A line with no spoken form says nothing. Again, another step, another document, an edit, and
   closing the window each stop what is being said at once. Ticking or unticking plays the step
   shown again. A Mac with no voice for the document's language speaks in its own voice. The
