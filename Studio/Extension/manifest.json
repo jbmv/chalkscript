@@ -37,7 +37,7 @@
     },
     {
       "name": "show",
-      "description": "Play a step in the window. Returns its timeline and what lies at the picture's edge. With image, a picture at second at, or of its end, with values and camera. reduceMotion: as Reduce Motion shows it."
+      "description": "Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows."
     },
     {
       "name": "create",

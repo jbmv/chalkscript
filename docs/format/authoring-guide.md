@@ -26,7 +26,7 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   each sample, so an edit can be accepted and still report an error for some sample.
 - `create {title, name?, from?}`: makes a new document in the project and shows it in the window
   (topic `new`). The result gives the document, so it need not be read.
-- `show {doc, step?, problem?, ratio?, appearance?, at?, image?, reduceMotion?}`: plays a step in the window and
+- `show {doc, step?, problem?, ratio?, appearance?, at?, image?, bounds?, reduceMotion?}`: plays a step in the window and
   returns the step's timeline (below). `problem` is an object of parameter values, such as
   `{"a": 54, "b": 26}`; without it the window's current problem is played. Ask for `image` only
   when the person cannot see the window. `ratio`, the drawing area's width over its height, is the shape the
@@ -34,8 +34,9 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   `appearance` is `light` or `dark`; without it, the appearance the window is previewing. A
   document that is not made for the appearance asked for is drawn in the one it is made for, and
   the result says so.
-  `at` is a moment of the step in the timeline's seconds; with `image`, the picture is of that
-  moment and not of the step's end.
+  `at` is a moment of the step in the timeline's seconds, or an array of up to nine; with `image`, the picture is of that
+  moment and not of the step's end, or one picture of all of them. `bounds` is `true`, or names of parts, elements and
+  instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
 - `guide {topic?}`: this guide.
@@ -69,6 +70,17 @@ as `[x, y, width, height]`, the region of the drawing in the picture, the `scale
 `fills`, the share of the area the layout's picture covers. To answer whether the whole plant is in the
 picture half way through its growth, ask for that moment and compare the `view` with the plant's bounds at
 the `values` it gives, in place of judging it from the picture alone.
+
+To check something through a change, as that a plant stays in the picture while it grows, ask for several moments in
+one call: `at` an array of up to nine, such as `[0, 1, 2, 3, 4]`, spread across the span of the change in the timeline.
+The result has `moments`, an entry for each in the order given, `{at, values, camera, edges}` as one moment alone
+gives them, and with `image` one picture of all of them, in a grid with each moment written under it, which costs
+about what one moment's does and shows each at a third of the width at nine: look at it for where things are, and ask for one
+moment when small text matters. `edges` says whether anything lies at the picture's edge at each (topic `camera`). `bounds`
+(`true`, or a list such as `["plant", "leaf[3]"]` of parts, elements and instances) gives each drawn instance's box in the
+drawing's units, `{"id": "leaf[3]", "box": [x, y, width, height]}`, whole units, with or without `image`, for where a thing
+is or whether two overlap, in place of judging them from the picture; it costs about forty characters for each instance, so
+name what is asked about.
 
 When the question is what a learner with Reduce Motion on gets, ask `show` with `reduceMotion: true`.
 That learner sees each step's finished picture from its start, with the camera already on the view the
@@ -444,7 +456,7 @@ To start an action at a point inside a line, mark the point in the line and wait
 "moonIn": {"do": "appear", "target": "moon", "at": "end(earthIn)", "wait": "@moon"}
 ```
 
-The mark is in one line of the step, the step's own or a `say`'s, in every wording of the source locale, or the wait is a `ref` error. A translation puts the mark at the phrase that corresponds, and one that lacks it is a `wording` warning, where the action waits for the whole line. A `frame` is not stopped part way by a wait (topic `camera`); wait before it or after it. `show` gives each mark a row at its estimated time and each hold the mark it waits for.
+The mark is in one line of the step, the step's own or a `say`'s, in every wording of the source locale, or the wait is a `ref` error. A translation puts the mark at the phrase that corresponds, and one that lacks it is a `wording` warning, where the action waits for the whole line. A `frame` is not stopped part way by a wait (topic `camera`); wait before it or after it. `show` gives each mark a row at its estimated time and each hold the mark it waits for. The row of an action or a `frame` that waits for a mark ends `, waits for @first`, and, where it starts a tenth of a second or more after the voice reaches the mark, `, 1.7 s after it`: a wait for a mark does not shorten what the action is chained after (`at`), so an action at `end(zoom)` that waits for `@look` starts when `zoom` has ended or the voice reaches `@look`, whichever is later, and a gap in the row is the time before it, the chain, takes beyond the mark. To have the action start as the voice reaches the mark, give it no `at` that chains it after a longer action, or shorten what it is chained after.
 
 | Verb | Kind | Does |
 |---|---|---|

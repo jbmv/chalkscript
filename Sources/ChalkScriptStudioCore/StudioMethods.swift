@@ -113,12 +113,24 @@ extension StudioModel {
                 }
                 appearance = asked
             }
-            var at: Double?
+            // A moment, or up to nine of them for one picture.
+            var asked: [Double] = []
+            var several = false
             if let t = params["at"] {
-                guard let n = t.double, n >= 0, n.isFinite else {
-                    throw MethodError(code: Studio.RPCError.invalidParams, "at must be a number of seconds from the step's start, 0 or more.")
+                if let list = t.array {
+                    let numbers = list.compactMap(\.double)
+                    guard (1...9).contains(list.count), numbers.count == list.count, numbers.allSatisfy({ $0 >= 0 && $0.isFinite }) else {
+                        throw MethodError(code: Studio.RPCError.invalidParams,
+                                          "at lists from one to nine moments, each a number of seconds from the step's start, 0 or more.")
+                    }
+                    several = true
+                    asked = numbers
+                } else {
+                    guard let n = t.double, n >= 0, n.isFinite else {
+                        throw MethodError(code: Studio.RPCError.invalidParams, "at must be a number of seconds from the step's start, 0 or more.")
+                    }
+                    asked = [n]
                 }
-                at = n
             }
             let reduceMotion: Bool
             switch params["reduceMotion"] {
@@ -126,95 +138,113 @@ extension StudioModel {
             case let .bool(b)?: reduceMotion = b
             default: throw MethodError(code: Studio.RPCError.invalidParams, "reduceMotion must be true or false.")
             }
+            var wantsBounds = false
+            var boundNames: [String]?
+            switch params["bounds"] {
+            case nil: break
+            case let .bool(b)?: wantsBounds = b
+            case let .array(list)?:
+                let names = list.compactMap(\.string).filter { !$0.isEmpty }
+                guard !names.isEmpty, names.count == list.count else {
+                    throw MethodError(code: Studio.RPCError.invalidParams, "bounds must be true, or an array of names of parts, elements or instances such as leaf[3].")
+                }
+                wantsBounds = true
+                boundNames = names
+            default:
+                throw MethodError(code: Studio.RPCError.invalidParams, "bounds must be true, or an array of names of parts, elements or instances such as leaf[3].")
+            }
             let shown = try show(name, step: step, problem: problem)
+            if let made = shaped?.made, let unknown = boundNames?.first(where: { !made.names($0) }) {
+                throw MethodError(code: Studio.RPCError.invalidParams, "bounds names \(unknown), which is no part or element of \(name).")
+            }
             var reply: WireObject = ["step": .string(shown.step), "index": .int(shown.index + 1), "count": .int(shown.count)]
-            // The moment pictured, or nil for the step's still: a moment at the step's end, as the
-            // timeline writes it to a tenth, is the still.
-            var moment: Double?
+            // Each moment asked: nil for the step's still, since a moment at the step's end, as the timeline
+            // writes it to a tenth, is the still.
+            var moments: [Double?] = []
             if let e = shaped?.shown {
                 let timeline = StepTimeline.make(e, step: shown.index, reduceMotion: reduceMotion)
                 reply["timeline"] = .string(timeline.text)
-                if let at {
-                    let length = Canonical.number((timeline.length * 10).rounded() / 10)
+                let length = Canonical.number((timeline.length * 10).rounded() / 10)
+                for at in asked {
                     guard at <= timeline.length + 0.05 else {
                         throw MethodError(code: Studio.ErrorCode.failed,
                                           "at \(Canonical.number(at)) is past the end of the step \(shown.step), which lasts \(length) s "
                                           + (reduceMotion ? "with Reduce Motion; " : "as played; ")
                                           + "at is in the seconds of the step's timeline, from 0 to \(length).")
                     }
-                    if at < timeline.length - 1e-6 { moment = at }
+                    moments.append(at < timeline.length - 1e-6 ? at : nil)
                 }
+            } else {
+                moments = asked.map { _ in nil }
             }
+            let moment = several ? nil : moments.first.flatMap { $0 }
             // Without a ratio, the picture is at the shape the window is showing.
             let shape = ratio ?? shownRatio ?? Double(Scene.stage.width / Scene.stage.height)
             // Without an appearance, the picture is in the one the window is previewing.
             if reduceMotion { reply["reduceMotion"] = .bool(true) }
-            if wantsImage, let e = shaped?.made,
-               let picture = StepPicture.png(
-                   e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape, appearance: appearance ?? previewAppearance) {
+
+            // Each value a `set` changes, as the picture draws it at a moment.
+            func values(at moment: Double?) -> WireObject? {
+                guard let e = shaped?.shown else { return nil }
+                let v = (reduceMotion ? nil : moment).map { e.values(step: shown.index, at: StepTimeline.clock(e, step: shown.index, atPlayed: $0)) }
+                    ?? e.values(step: shown.index, at: .infinity)
+                return Self.valuesObject(v)
+            }
+            // What lies at an edge of the picture, nearest first, whether or not the picture is asked for, and the
+            // boxes of what is drawn, when asked for.
+            func edgesAndBounds(_ object: inout WireObject, at moment: Double?) {
+                guard let e = shaped?.made else { return }
+                if let edges = StepPicture.edges(e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape) {
+                    object["edges"] = .array(edges.map {
+                        .object(["id": .string($0.id), "side": .string($0.side.rawValue), "distance": Self.rounded($0.distance, 10)])
+                    })
+                }
+                if wantsBounds {
+                    let boxes = StepPicture.bounds(e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape, of: boundNames)
+                    object["bounds"] = .array(boxes.map {
+                        .object(["id": .string($0.id), "box": .array([$0.box.minX, $0.box.minY, $0.box.width, $0.box.height].map { Self.rounded(Double($0), 1) })])
+                    })
+                }
+            }
+            func describe(_ picture: StepPicture.Picture) {
                 reply["image"] = .object(["data": .string(picture.png.base64EncodedString()), "mimeType": .string("image/png")])
                 reply["ratio"] = .number(Canonical.number((picture.ratio * 100).rounded() / 100))
                 reply["layout"] = .string(picture.layout)
                 if let drawn = picture.drawn { reply["drawn"] = .number(Canonical.number((drawn * 100).rounded() / 100)) }
                 reply["appearance"] = .string(picture.appearance.used.rawValue)
-                if let at { reply["at"] = .number(Canonical.number(at)) }
-                // Each value a `set` changes, as the picture draws it.
-                if let e = shaped?.shown {
-                    let values = (reduceMotion ? nil : moment).map { e.values(step: shown.index, at: StepTimeline.clock(e, step: shown.index, atPlayed: $0)) }
-                        ?? e.values(step: shown.index, at: .infinity)
-                    if !values.isEmpty {
-                        var object = WireObject()
-                        for (key, v) in values.sorted(by: { $0.key < $1.key }) { object[key] = .number(Canonical.number((v * 10_000).rounded() / 10_000)) }
-                        reply["values"] = .object(object)
-                    }
-                }
-                // What the camera shows, and how much of the area the layout's picture fills.
-                if let c = picture.camera {
-                    func rounded(_ x: Double, _ places: Double) -> ChalkScriptMCP.JSONValue { .number(Canonical.number((x * places).rounded() / places)) }
-                    var camera = WireObject()
-                    if let shot = c.shot { camera["shot"] = .string(shot) }
-                    if let follows = c.follows { camera["follows"] = .string(follows) }
-                    if let v = c.view {
-                        camera["view"] = .array([v.minX, v.minY, v.width, v.height].map { rounded(Double($0), 10) })
-                    }
-                    if let scale = c.scale { camera["scale"] = rounded(scale, 100) }
-                    if c.up != 0 { camera["up"] = rounded(c.up, 10) }
-                    if let slid = c.slid { camera["slid"] = .array([rounded(Double(slid.dx), 10), rounded(Double(slid.dy), 10)]) }
-                    camera["fills"] = rounded(c.fills, 100)
-                    // A shot seen in space: where the camera stands and looks, and what it shows (section 6.6).
-                    if let space = c.space {
-                        func point(_ v: Vec3) -> ChalkScriptMCP.JSONValue { .array([v.x, v.y, v.z].map { rounded($0, 10) }) }
-                        camera["tilt"] = rounded(space.tilt, 10)
-                        if let plane = space.plane { camera["plane"] = .string(plane) }
-                        camera["eye"] = point(space.eye)
-                        camera["looksAt"] = point(space.looksAt)
-                        camera["lens"] = rounded(space.lens, 10)
-                    }
-                    if let seen = c.seen {
-                        camera["texts"] = .array(seen.texts.map { .object(["id": .string($0.id), "size": rounded($0.size, 10)]) })
-                        camera["hidden"] = .array(seen.hidden.map { h in
-                            var object: WireObject = ["id": .string(h.id)]
-                            switch h.why {
-                            case let .behindPlane(plane, by):
-                                object["why"] = .string("behind \(plane.map { "the plane \($0)" } ?? "the ground"), under \(by)")
-                            case .outsideThePicture: object["why"] = .string("outside the picture")
-                            case .behindTheCamera: object["why"] = .string("behind the camera")
-                            }
-                            if h.dimming >= 0.05 { object["dimmed"] = rounded(h.dimming, 100) }
-                            return .object(object)
-                        })
-                    }
-                    reply["camera"] = .object(camera)
-                }
                 if picture.appearance.differs { reply["notMadeFor"] = .string(picture.appearance.asked.rawValue) }
             }
-            // What lies at an edge of the picture, nearest first, whether or not the picture is asked for; empty
-            // when nothing does, and absent where the layout has no camera or the shot is seen in space.
-            if let e = shaped?.made, let edges = StepPicture.edges(e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape) {
-                reply["edges"] = .array(edges.map {
-                    .object(["id": .string($0.id), "side": .string($0.side.rawValue),
-                             "distance": .number(Canonical.number(($0.distance * 10).rounded() / 10 + 0))])
-                })
+
+            if several {
+                if wantsImage, let e = shaped?.made,
+                   let picture = StepPicture.sheet(
+                       e, step: shown.index, at: moments, labels: asked, reduceMotion: reduceMotion, ratio: shape, appearance: appearance ?? previewAppearance) {
+                    describe(picture)
+                }
+                var list: [ChalkScriptMCP.JSONValue] = []
+                for (at, m) in zip(asked, moments) {
+                    var object: WireObject = ["at": .number(Canonical.number(at))]
+                    if reply["image"] != nil {
+                        if let v = values(at: m) { object["values"] = .object(v) }
+                        if let e = shaped?.made, let c = StepPicture.camera(e, step: shown.index, at: m, reduceMotion: reduceMotion, ratio: shape) {
+                            object["camera"] = .object(Self.cameraObject(c))
+                        }
+                    }
+                    edgesAndBounds(&object, at: m)
+                    list.append(.object(object))
+                }
+                reply["moments"] = .array(list)
+            } else {
+                if wantsImage, let e = shaped?.made,
+                   let picture = StepPicture.png(
+                       e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape, appearance: appearance ?? previewAppearance) {
+                    describe(picture)
+                    if let at = asked.first { reply["at"] = .number(Canonical.number(at)) }
+                    if let v = values(at: moment) { reply["values"] = .object(v) }
+                    // What the camera shows, and how much of the area the layout's picture fills.
+                    if let c = picture.camera { reply["camera"] = .object(Self.cameraObject(c)) }
+                }
+                edgesAndBounds(&reply, at: moment)
             }
             note("show \(name) \(shown.step)", client: client)
             return .object(reply)
@@ -245,6 +275,56 @@ extension StudioModel {
         default:
             throw MethodError(code: Studio.RPCError.methodNotFound, "ChalkScript Studio has no method \(method).")
         }
+    }
+
+    private static func rounded(_ x: Double, _ places: Double) -> ChalkScriptMCP.JSONValue {
+        .number(Canonical.number((x * places).rounded() / places + 0))
+    }
+
+    /// The values a step changes, to four decimals; nil when it changes none.
+    private static func valuesObject(_ values: [String: Double]) -> WireObject? {
+        guard !values.isEmpty else { return nil }
+        var object = WireObject()
+        for (key, v) in values.sorted(by: { $0.key < $1.key }) { object[key] = rounded(v, 10_000) }
+        return object
+    }
+
+    /// What the camera shows in a picture (section 6.6 of the helper protocol).
+    private static func cameraObject(_ c: DocumentExplainer.CameraReport) -> WireObject {
+        var camera = WireObject()
+        if let shot = c.shot { camera["shot"] = .string(shot) }
+        if let follows = c.follows { camera["follows"] = .string(follows) }
+        if let v = c.view {
+            camera["view"] = .array([v.minX, v.minY, v.width, v.height].map { rounded(Double($0), 10) })
+        }
+        if let scale = c.scale { camera["scale"] = rounded(scale, 100) }
+        if c.up != 0 { camera["up"] = rounded(c.up, 10) }
+        if let slid = c.slid { camera["slid"] = .array([rounded(Double(slid.dx), 10), rounded(Double(slid.dy), 10)]) }
+        camera["fills"] = rounded(c.fills, 100)
+        // A shot seen in space: where the camera stands and looks, and what it shows.
+        if let space = c.space {
+            func point(_ v: Vec3) -> ChalkScriptMCP.JSONValue { .array([v.x, v.y, v.z].map { rounded($0, 10) }) }
+            camera["tilt"] = rounded(space.tilt, 10)
+            if let plane = space.plane { camera["plane"] = .string(plane) }
+            camera["eye"] = point(space.eye)
+            camera["looksAt"] = point(space.looksAt)
+            camera["lens"] = rounded(space.lens, 10)
+        }
+        if let seen = c.seen {
+            camera["texts"] = .array(seen.texts.map { .object(["id": .string($0.id), "size": rounded($0.size, 10)]) })
+            camera["hidden"] = .array(seen.hidden.map { h in
+                var object: WireObject = ["id": .string(h.id)]
+                switch h.why {
+                case let .behindPlane(plane, by):
+                    object["why"] = .string("behind \(plane.map { "the plane \($0)" } ?? "the ground"), under \(by)")
+                case .outsideThePicture: object["why"] = .string("outside the picture")
+                case .behindTheCamera: object["why"] = .string("behind the camera")
+                }
+                if h.dimming >= 0.05 { object["dimmed"] = rounded(h.dimming, 100) }
+                return .object(object)
+            })
+        }
+        return camera
     }
 
     private static func string(_ params: WireObject, _ key: String, required: Bool = true) throws(MethodError) -> String? {

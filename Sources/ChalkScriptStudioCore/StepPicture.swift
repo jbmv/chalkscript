@@ -53,14 +53,104 @@ enum StepPicture {
         return player.scene
     }
 
+    /// The explainer laid out for the area of shape `ratio`, as `png` draws it.
+    @MainActor
+    private static func laid(_ explainer: DocumentExplainer, ratio: Double) -> ShapedExplainer? {
+        ShapedExplainer(explainer, ratio: ratio).laidOutExplainer(for: Shapes.area(ratio: ratio, longerSide: longerSide)) as? ShapedExplainer
+    }
+
+    /// The seconds of the step's own clock that `moment` as played is, which is its end for the still, and for
+    /// Reduce Motion everywhere.
+    @MainActor
+    private static func clock(_ shown: DocumentExplainer, step: Int, at moment: Double?, reduceMotion: Bool) -> Double {
+        reduceMotion ? .infinity : moment.map { StepTimeline.clock(shown, step: step, atPlayed: $0) } ?? .infinity
+    }
+
+    /// What the camera shows in the picture `png` makes of the moment, found without drawing it.
+    @MainActor
+    static func camera(
+        _ explainer: DocumentExplainer, step: Int, at moment: Double? = nil, reduceMotion: Bool = false, ratio: Double
+    ) -> DocumentExplainer.CameraReport? {
+        guard let laid = laid(explainer, ratio: ratio) else { return nil }
+        return laid.shown.cameraReport(step: step, at: clock(laid.shown, step: step, at: moment, reduceMotion: reduceMotion), areaRatio: ratio)
+    }
+
     /// The instances at an edge of the picture `png` makes, found without drawing it; nil where the layout has no
     /// camera or the shot is seen in space.
     @MainActor
     static func edges(_ explainer: DocumentExplainer, step: Int, at moment: Double? = nil, reduceMotion: Bool = false, ratio: Double) -> [PictureEdge]? {
+        guard let laid = laid(explainer, ratio: ratio) else { return nil }
+        return laid.shown.pictureEdges(step: step, at: clock(laid.shown, step: step, at: moment, reduceMotion: reduceMotion))
+    }
+
+    /// The boxes the instances of the picture `png` makes are drawn in, in the drawing's units.
+    @MainActor
+    static func bounds(
+        _ explainer: DocumentExplainer, step: Int, at moment: Double? = nil, reduceMotion: Bool = false, ratio: Double, of names: [String]?
+    ) -> [DocumentExplainer.DrawnBox] {
+        guard let laid = laid(explainer, ratio: ratio) else { return [] }
+        return laid.shown.drawnBoxes(step: step, at: clock(laid.shown, step: step, at: moment, reduceMotion: reduceMotion), of: names)
+    }
+
+    /// The cells of a sheet of `count` moments: columns and rows, and the width and height of one cell's picture
+    /// for an area of shape `ratio`, so that the sheet's longer side is `longerSide` points at most. Each cell has
+    /// a line of `label` points under it, and `gap` lies between cells.
+    static func cells(count: Int, ratio: Double, label: Double, gap: Double) -> (columns: Int, rows: Int, width: Double, height: Double) {
+        let columns = count <= 3 ? count : count == 4 ? 2 : 3
+        let rows = (count + columns - 1) / columns
+        let byWidth = (longerSide - gap * Double(columns - 1)) / Double(columns)
+        let byHeight = (longerSide - gap * Double(rows - 1) - label * Double(rows)) / Double(rows) * ratio
+        let width = min(byWidth, byHeight).rounded(.down)
+        return (columns, rows, width, (width / ratio).rounded(.down))
+    }
+
+    /// One picture of several moments of step `step`, each as `png` draws it, in a grid with each moment written
+    /// under it; `moments` are as `png`'s `at`, nil for the step's still, and `labels` the seconds written. It
+    /// is no larger than one picture.
+    @MainActor
+    static func sheet(
+        _ explainer: DocumentExplainer, step: Int, at moments: [Double?], labels: [Double], reduceMotion: Bool = false, ratio: Double,
+        appearance asked: Appearance
+    ) -> Picture? {
         let area = Shapes.area(ratio: ratio, longerSide: longerSide)
         guard let laid = ShapedExplainer(explainer, ratio: ratio).laidOutExplainer(for: area) as? ShapedExplainer else { return nil }
-        let clock = reduceMotion ? .infinity : moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
-        return laid.shown.pictureEdges(step: step, at: clock)
+        let used = laid.use?.used ?? area
+        let appearance = Appearance.use(asked: asked, madeFor: explainer.appearances)
+        let palette = ExplainerStyle.standard.palette(dark: appearance.used.isDark)
+        let (columns, rows, width, height) = cells(count: moments.count, ratio: ratio, label: 12, gap: 4)
+        let scenes: [Scene] = moments.map { moment in
+            (reduceMotion ? moment ?? 0 : moment).map {
+                scene(ShapedExplainer(explainer, ratio: ratio), area: area, step: step, atPlayed: $0, reduceMotion: reduceMotion)
+            } ?? laid.still(after: step)
+        }
+        let view = VStack(alignment: .leading, spacing: 4) {
+            ForEach(0..<rows, id: \.self) { r in
+                HStack(alignment: .top, spacing: 4) {
+                    ForEach(0..<columns, id: \.self) { c in
+                        let k = r * columns + c
+                        if k < scenes.count {
+                            VStack(spacing: 0) {
+                                ExplainerStage(scene: scenes[k]).frame(width: width, height: height).background(palette.sheet.color)
+                                Text(String(format: "%.1f s", labels[k])).font(.system(size: 10, weight: .semibold, design: .monospaced))
+                                    .foregroundStyle(palette.ink.color).frame(width: width, height: 12)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .background(palette.paper.color)
+        .environment(\.colorScheme, appearance.used.isDark ? .dark : .light)
+        let renderer = ImageRenderer(content: view)
+        renderer.scale = 1
+        guard let image = renderer.cgImage else { return nil }
+        let data = NSMutableData()
+        guard let out = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(out, image, nil)
+        guard CGImageDestinationFinalize(out) else { return nil }
+        let drawn = Shapes.ratio(used)
+        let differs = drawn.map { abs($0 - ratio) >= 0.005 } ?? false
+        return Picture(png: data as Data, ratio: ratio, drawn: differs ? drawn : nil, layout: laid.shown.resolved.layout, appearance: appearance, camera: nil)
     }
 
     /// The picture of step `step`: its still, or, with `moment`, the picture that many seconds

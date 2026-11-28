@@ -62,10 +62,11 @@ public enum DocumentCheck {
         if let document = reading.document, !reading.findings.hasErrors {
             var seen = Set<String>()
             for sample in document.samples {
-                for wording in document.wordings.isEmpty ? [""] : document.wordings {
+                for (k, wording) in (document.wordings.isEmpty ? [""] : document.wordings).enumerated() {
                     do {
                         let explainer = try DocumentExplainer(document: document, problem: sample, wording: wording.isEmpty ? nil : wording)
-                        for f in explainer.resolved.findings + explainer.edgeFindings() where seen.insert(f.code.rawValue + " " + f.path).inserted { out.append(f) }
+                        // What lies at the picture's edge does not depend on the words, so it is found once for a sample.
+                        for f in explainer.resolved.findings + (k == 0 ? explainer.edgeFindings() : []) where seen.insert(f.code.rawValue + " " + f.path).inserted { out.append(f) }
                     } catch {
                         for f in error.findings where seen.insert(f.code.rawValue + " " + f.path).inserted {
                             out.append(f)

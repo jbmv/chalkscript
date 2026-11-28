@@ -925,10 +925,10 @@ its place. To frame a shot, the player grows the shot's region about its middle 
 shape, then slides it, where it fits, to lie inside the box round the extent and the region, and
 centres it on that box where it does not fit. It maps the view uniformly onto the viewport.
 
-A shot with no region, and a step with no shot that follows no `opening`, is framed in the same way round the
-drawing's extent grown by the shot's margin, or by the style's camera margin (12) where there is no shot, so
-that no instance lies on the edge of the picture. The view of such a shot is 24 units wider and 24 taller, before it is grown to
-the viewport's shape, than the extent. A document that wants the extent flush on an edge gives the shot a
+A shot with no region is framed round the drawing's extent grown by the shot's margin, and so is the camera where
+a step has neither a shot nor an `opening` before it to hold, with the style's camera margin (12), as a shot is
+framed round its region grown by its margin, so that no instance lies on the edge of the picture. Such a view is
+twice the margin wider and taller than the extent before it is grown to the viewport's shape. A document that wants the extent flush on an edge gives the shot a
 `region` round it and a `margin` of 0. A player that framed the extent without the margin would show the same
 drawing a few percent larger, so the margin needs no capability.
 
