@@ -1140,7 +1140,7 @@ final class DocumentChecker {
         let steady = SlotScope(values: .all, unchanging: steadyNames)
         for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, steady) }
         for (_, v, p) in map(root["shots"], "/shots") {
-            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow", "tilt", "plane"]) else { continue }
+            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow", "tilt", "plane", "from", "backdrop"]) else { continue }
             checkSpace(of: o, p)
             if let f = o["follow"] {
                 if let name = f.string {
@@ -1284,6 +1284,17 @@ final class DocumentChecker {
         }
         if o["follow"] != nil, let why = isSeenInSpace(o) {
             error(.capability, p + "/follow", PlayerRefusal.followInSpace(shot: shotName(p), why: why))
+        }
+        if o["from"] != nil {
+            used.append(("drawing.planes", p + "/from"))
+            point(o["from"], p + "/from", SlotScope(values: .all, unchanging: steadyNames))
+            if o["tilt"] == nil || o["tilt"] == .number(0) {
+                error(.schema, p + "/from", "shot \(shotName(p)) says where its camera stands and looks straight down, so it has no line of sight to what it frames; give it a tilt above 0, or remove from")
+            }
+        }
+        if o["backdrop"] != nil {
+            used.append(("drawing.planes", p + "/backdrop"))
+            refuseInk(role(o, "backdrop", p), fill: true, p + "/backdrop")
         }
     }
 
