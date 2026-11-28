@@ -159,6 +159,20 @@ extension StudioModel {
                         reply["values"] = .object(object)
                     }
                 }
+                // What the camera shows, and how much of the area the layout's picture fills.
+                if let c = picture.camera {
+                    func rounded(_ x: Double, _ places: Double) -> ChalkScriptMCP.JSONValue { .number(Canonical.number((x * places).rounded() / places)) }
+                    var camera = WireObject()
+                    if let shot = c.shot { camera["shot"] = .string(shot) }
+                    if let follows = c.follows { camera["follows"] = .string(follows) }
+                    if let v = c.view {
+                        camera["view"] = .array([v.minX, v.minY, v.width, v.height].map { rounded(Double($0), 10) })
+                    }
+                    if let scale = c.scale { camera["scale"] = rounded(scale, 100) }
+                    if c.up != 0 { camera["up"] = rounded(c.up, 10) }
+                    camera["fills"] = rounded(c.fills, 100)
+                    reply["camera"] = .object(camera)
+                }
                 if picture.appearance.differs { reply["notMadeFor"] = .string(picture.appearance.asked.rawValue) }
             }
             note("show \(name) \(shown.step)", client: client)

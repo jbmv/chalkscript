@@ -278,6 +278,7 @@ document if it is not already shown, and answers once the step has started, not 
 | `appearance` | no | Present with `image`: the appearance the picture is drawn in. |
 | `at` | no | Present with `image` when `at` was given: the moment asked for. |
 | `values` | no | Present with `image` only when the document changes a number during a step with `set` and `value` (the format reference, section 9.7): an object of each changing value's name to its number, to four decimals, as the picture draws it: at the moment `at` gives, or at the step's end for the still. A moment inside a hold gives the values just before the wait, as the picture does. |
+| `camera` | no | Present with `image`: what the camera shows at that moment, and how much of the area the layout's picture covers. An object with `fills`, always, and, when the layout has the camera on (the format reference, section 10.2), `shot` (the step's shot, absent for the whole drawing), `follows` (the name of the `vars` value the camera follows in this step, section 10.4, when it does), `view`, `scale` and, for a shot that turns the picture, `up`. `view` is `[x, y, width, height]`, the region of the drawing in the picture in the drawing's units, to a tenth: the camera as the picture draws it at the moment `at` gives, in the lead on its way to the shot and, in a step that follows a value, framed at the value then; at the step's end for the still. In a turned shot it is the box in the turned picture's frame, whose middle is a point of the drawing (the format reference, section 10.3). `scale` is how many times larger a drawing unit is drawn than with the whole layout in view, to two decimals. `fills` is the share of the drawing area that the layout's picture covers, to two decimals: 1 when the layout has the area's shape, and below 1 when the shapes differ, because a player scales the picture to fit the area, never cropping or stretching, and leaves margins; an 880 by 800 layout in an area of ratio 1.78 fills 1.1 / 1.78, 0.62. |
 | `notMadeFor` | no | Present with `image` only when the document is not made for the appearance asked for: that appearance. The picture is then drawn as a player draws the document, in the appearance it is made for (the format reference, section 16.6). |
 
 A picture at a moment is the picture the window shows that many seconds after the step starts,
@@ -310,6 +311,16 @@ that voice, to within a frame. It is a few lines of text:
   `<start>-<end> <name> set <value> <from> to <to>, <curve>; follows: <elements>`: the value's name,
   the number it holds as the change starts and the one it ends at, the name of its curve, and the
   elements that follow the value, in draw order, or `follows nothing`. It has no targets.
+- A row `0-<lead> camera moves to <shot>` for a step with a camera lead (the format reference, section
+  12.5), where `<shot>` is the step's shot or `the whole drawing`, placed after the lines said and before
+  the actions, which start after it. It ends `, framed at <value> <number>` where the shot follows a
+  value that the step changes (section 10.4), the camera moving to the shot framed with the value as the
+  change begins, and `, framed over <value> <from> to <to>` for each value the step changes where the
+  shot does not follow, the camera moving to the frame round everything the change covers (section 10.3).
+- For a shot that follows a value (section 10.4), a row after the `set` row, over the same span,
+  `<start>-<end> camera follows <value> in <shot>: view <w> by <h> to <w> by <h> at the end, zooming out
+  <n> times`: the size of the view, in the drawing's units, with the value as the change begins and as it
+  ends, and the ratio of the two widths as `zooming out` or, where the view narrows, `zooming in`.
 - For an `each`, a row `<start>-<end> <name> each <targets>, <n> times`, then one indented row for
   each iteration, `<start> [<i>] ...`, that gives the lines and actions of that iteration.
   Consecutive iterations in which nothing runs are one row, `<start>-<end> [<first>-<last>] nothing:

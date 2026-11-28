@@ -109,6 +109,63 @@ public struct DocumentExplainer: Explainer {
         }
     }
 
+    /// What the camera shows at a moment of a step, for a tool that reads the step rather than looking at
+    /// its picture (section 6.6 of the helper protocol).
+    public struct CameraReport: Equatable, Sendable {
+        /// The shot the step plays in; nil for the whole drawing, and without the camera.
+        public var shot: String?
+        /// The `vars` value the camera follows in this step (section 10.4 of the format's reference), if it does.
+        public var follows: String?
+        /// The region of the drawing in the picture: `x`, `y`, `width`, `height` in the drawing's units. Nil
+        /// when the layout has no camera, which shows the drawing whole. In a shot that turns the picture, the
+        /// box in the turned picture's frame, whose middle is a point of the drawing (`Camera`).
+        public var view: CGRect?
+        /// How many times larger a drawing unit is drawn than with the whole layout in view; nil without the camera.
+        public var scale: Double?
+        /// The direction in the drawing shown at the top of the picture, in degrees; 0 unturned.
+        public var up: Double
+        /// The share of the drawing area that the layout's picture covers: 1 when the layout has the area's shape,
+        /// and less where it is scaled to fit inside with margins, which is whenever the shapes differ.
+        public var fills: Double
+    }
+
+    /// The camera `t` seconds into step `step` on its own clock, or at its end for a `t` past it, as a
+    /// player in a drawing area whose width over height is `areaRatio` shows it.
+    public func cameraReport(step: Int, at t: Double, areaRatio: Double) -> CameraReport {
+        let layout = Double(resolved.size.width / resolved.size.height)
+        let fills = min(layout, areaRatio) / max(layout, areaRatio)
+        guard film.cameraOn, step >= 0, step < resolved.steps.count else { return CameraReport(up: 0, fills: fills) }
+        let s = resolved.steps[step]
+        let c = t >= s.duration ? film.camera(step: step, shot: s.shot) : camera(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
+        return CameraReport(
+            shot: s.shot, follows: film.followCameras[step]?.value, view: c?.view, scale: c.map { Double($0.scale) }, up: c?.up ?? 0, fills: fills)
+    }
+
+    /// A shot that follows a value that step `step` changes, as the camera follows it (section 10.4).
+    public struct CameraFollowing: Equatable, Sendable {
+        public var shot: String
+        public var value: String
+        /// The value as the change starts and as it ends.
+        public var from: Double
+        public var to: Double
+        /// The span of the change on the step's clock.
+        public var start: Double
+        public var end: Double
+        /// The view with the value at `from` and at `to`.
+        public var firstView: CGRect
+        public var lastView: CGRect
+    }
+
+    /// The following camera of step `step`, or nil where the step's camera does not follow a value.
+    public func cameraFollowing(step: Int) -> CameraFollowing? {
+        guard step >= 0, step < resolved.steps.count, let follow = film.followCameras[step], let shot = resolved.steps[step].shot,
+            let change = film.valueTracks[step].first(where: { $0.name == follow.value })
+        else { return nil }
+        return CameraFollowing(
+            shot: shot, value: follow.value, from: follow.from, to: follow.to, start: change.start, end: change.start + change.duration,
+            firstView: follow.first.view, lastView: follow.last.view)
+    }
+
     /// How long before a wait for the voice the clock's picture is held, in seconds: the `t` of
     /// `values(step:at:)` for a moment inside the hold is the wait's time less this.
     public static var heldBeforeWait: Double { Motion.beforeWait }

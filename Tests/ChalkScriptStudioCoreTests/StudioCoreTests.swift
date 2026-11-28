@@ -1388,3 +1388,99 @@ struct ChangingValueShowTests {
         #expect(r["image"] != nil && r["values"] == nil)
     }
 }
+
+/// The step's timeline has a row for the camera's lead and one for a camera that follows a value, and
+/// `show` with a picture says what the camera shows and how much of the area the layout fills.
+@MainActor
+struct CameraShowTests {
+    private func source(size: String = "[800,500]", camera: String = "true", follow: Bool = true) -> String {
+        #"""
+        {"format":"chalkscript-explainer","version":"1.0","id":"sprout","title":"A sprout","sourceLocale":"en-US","requires":["drawing.follow","drawing.turn"],"params":{"height":{"type":"int","min":150,"max":250}},"samples":[{"height":220},{"height":150}],"vars":{"g":0},"layouts":{"stage":{"size":\#(size),"camera":\#(camera)}},"colours":{"leaf":{"light":"#2E8B3A","dark":"#5CCB6A","cue":"the stem and the leaves"},"seed":{"light":"#8A5A2B","dark":"#C08A55","cue":"the seed"}},"elements":{"soil":{"kind":"line","from":[150,420],"to":[650,420],"width":3,"start":{"progress":0}},"seed":{"kind":"shape","ellipse":[386,410,28,18],"fill":"seed","start":{"opacity":0},"z":1},"stem":{"kind":"line","from":[400,418],"to":[400,"418 - height * g"],"ink":"leaf","width":"2 + 5 * g","z":2},"leaf":{"kind":"shape","repeat":2,"fill":"leaf","closed":true,"z":3,"let":{"side":"i == 0 ? -1 : 1","open":"max(0, (g - 0.25) / 0.75)","l":"0.45 * height * open","ay":"418 - 0.8 * height * g"},"points":[{"arc":[400,"ay - l / 2","l * 0.3","l / 2"],"from":180,"to":540}],"turn":"side * (10 + 50 * open)","pivot":[400,"ay"]}},"sequence":["seed","grow"],"steps":{"seed":{"say":"seed","actions":{"soil":{"do":"draw","target":"soil","dur":0.8},"seed":{"do":"appear","target":"seed","grow":0.4,"at":"end(soil)"}}},"grow":{"say":"grow","shot":"close","actions":{"grow":{"do":"set","value":"g","to":1,"dur":5,"ease":"easeOut"}}}},"wording":{"en-US":{"everyday":{"seed":"A seed lies just under the soil.","grow":"Over a few days it sends up a stem, and two leaves unfold."},"shared":{}}},"parts":{"plant":"seed + stem + leaf"},"shots":{"close":{"frame":["plant"],"margin":30\#(follow ? #","follow":"g""# : "")}}}
+        """#
+    }
+
+    private func project(_ text: String) throws -> TemporaryProject {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sprout-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("sprout.explainer")
+        try Data(text.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try TemporaryProject(examples: [file])
+    }
+
+    private func show(_ model: StudioModel, _ text: String) throws -> ChalkScriptMCP.JSONValue {
+        try #require(model.respond(to: Studio.Method.show, params: try params(text), client: nil).result)
+    }
+
+    private func numbers(_ v: ChalkScriptMCP.JSONValue?) throws -> [Double] {
+        try #require(v?.array).compactMap { if case .number(let n) = $0 { Double(n) } else { nil } }
+    }
+
+    @Test func theGrowTimelineHasARowForTheLeadAndOneForTheFollowingCamera() throws {
+        let model = try openModel(try project(source()))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows[0].hasPrefix("step grow (2 of 2), height 220: 5.9 s as played"), "\(rows)")
+        #expect(rows.contains("0-0.9 camera moves to close, framed at g 0"), "\(rows)")
+        #expect(rows.contains { $0.hasPrefix("0.9-5.9 grow set g 0 to 1, easeOut; follows: ") }, "\(rows)")
+        #expect(rows.contains("0.9-5.9 camera follows g in close: view 125 by 78 to 490 by 306 at the end, zooming out 3.9 times"), "\(rows)")
+        // The rows come in time order, the camera's after the change's own.
+        let lead = try #require(rows.firstIndex { $0.contains("camera moves to") })
+        let set = try #require(rows.firstIndex { $0.contains(" grow set g") })
+        let follow = try #require(rows.firstIndex { $0.contains("camera follows") })
+        #expect(lead < set && set + 1 == follow, "\(rows)")
+        // A step that begins in the shot it holds has no lead row.
+        let seed = try show(model, #"{"doc":"sprout","step":"seed","problem":{"height":220}}"#)
+        #expect(try #require(seed["timeline"]?.string).contains("camera") == false)
+    }
+
+    @Test func aShotThatDoesNotFollowIsFramedOverTheChangeAndSaysSo() throws {
+        let model = try openModel(try project(source(follow: false)))
+        let rows = try #require(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows.contains("0-0.9 camera moves to close, framed over g 0 to 1"), "\(rows)")
+        #expect(!rows.contains { $0.contains("camera follows") })
+    }
+
+    @Test func showAtAMomentReturnsTheViewWhichHoldsThePlantAndTheValueOfG() throws {
+        let model = try openModel(try project(source()))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"at":2.9}"#)
+        #expect(r["values"] == .object(["g": .number("0.5709")]), "\(String(describing: r["values"]))")
+        let camera = try #require(r["camera"]?.object)
+        #expect(camera["shot"] == .string("close") && camera["follows"] == .string("g"))
+        let view = try numbers(camera["view"])
+        #expect(view == [233.8, 250.2, 332.4, 207.8], "\(view)")
+        // The plant at that value: the stem from its foot to its top and the leaves either side of it.
+        let box = CGRect(x: 365, y: 280, width: 70, height: 140)
+        #expect(CGRect(x: view[0], y: view[1], width: view[2], height: view[3]).contains(box))
+        #expect(camera["scale"] == .number("2.41"))
+        // At the end the view is the one the change ends on, and before it the one in close on the seed.
+        let end = try numbers(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true}"#)["camera"]?["view"])
+        #expect(end == [154.8, 151.6, 490.3, 306.4], "\(end)")
+        let start = try numbers(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"at":0.9}"#)["camera"]?["view"])
+        #expect(start == [337.6, 380, 124.8, 78], "\(start)")
+    }
+
+    @Test func aNearSquareLayoutInAWidePreviewFillsLessThanSevenTenthsOfTheArea() throws {
+        // An 880 by 800 layout shown at 1.78 is scaled to fit inside with margins: 1.1 / 1.78 of the area.
+        let model = try openModel(try project(source(size: "[880,800]")))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"ratio":1.78}"#)
+        guard case .number(let text)? = r["camera"]?["fills"], let fills = Double(text) else {
+            Issue.record("no fills in \(String(describing: r["camera"]))")
+            return
+        }
+        #expect(fills < 0.7 && fills == 0.62, "\(fills)")
+        // At the layout's own shape it fills the area.
+        let square = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"ratio":1.1}"#)
+        #expect(square["camera"]?["fills"] == .number("1"))
+    }
+
+    @Test func aLayoutWithoutTheCameraStillSaysHowMuchItFills() throws {
+        let model = try openModel(try project(source(camera: "false")))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"ratio":1.78}"#)
+        let camera = try #require(r["camera"]?.object)
+        #expect(camera["view"] == nil && camera["shot"] == nil && camera["scale"] == nil)
+        #expect(camera["fills"] == .number("0.9"), "\(String(describing: camera["fills"]))")
+        // And no picture, no camera.
+        #expect(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"at":1}"#)["camera"] == nil)
+    }
+}

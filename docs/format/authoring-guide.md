@@ -45,7 +45,10 @@ span in seconds from the step's start, then what happens: each line said, with i
 each time the clock holds for the voice; each action, with its verb, its targets as runs such as
 `nums[0-11]`, and the text a `tag`, `set` or `appear` shows; a `set` of a number (topic `steps`) has
 the row `0.3-3.3 sweep set p 3 to 4, easeInOut; follows: viewLit, ring`, which gives the number's
-range and curve and the elements that follow it. An `each` has a row, then one
+range and curve and the elements that follow it. A step whose camera moves before it has a row
+`0-0.9 camera moves to close` for the lead, which says why every action starts at 0.9, and a shot that
+follows a number has a row after the `set`'s, `0.9-5.9 camera follows g in close: view 125 by 78 to 490
+by 306 at the end, zooming out 3.9 times` (topic `camera`). An `each` has a row, then one
 indented row for each iteration, and consecutive iterations that do nothing are one row that says
 so. The times use the studio's stand-in voice, so the end of a line is an estimate. Read it
 instead of asking for an `image` when the question is when something happens, how long a step
@@ -58,7 +61,12 @@ before the wait, and a moment past the step's length is refused with the length.
 chosen moment answers more than several taken blind. When the document changes a number during the
 step, the result also gives `values`, each such number as the picture draws it: to check that a
 sweep is half done at its middle, ask for the moment half way along the row's span and read the
-number there (`{"p": 3.5}`) beside the picture, in place of judging it from the picture alone.
+number there (`{"p": 3.5}`) beside the picture, in place of judging it from the picture alone. The result
+also gives `camera`: the `shot` the step plays in, `follows` when the camera follows a number, the `view`
+as `[x, y, width, height]`, the region of the drawing in the picture, the `scale` of the drawing in it, and
+`fills`, the share of the area the layout's picture covers. To answer whether the whole plant is in the
+picture half way through its growth, ask for that moment and compare the `view` with the plant's bounds at
+the `values` it gives, in place of judging it from the picture alone.
 
 An `at`, a `dur`, `hold` or `duration` in a document is on the step's own clock, which stops
 while the clock is held for the voice. The timeline's times are the played ones, so a second read
@@ -489,7 +497,16 @@ step's still and what Reduce Motion shows. Follow only something that grows or s
 over at least the camera's move (0.9 s), with a margin and with nothing else running during the change, though a `say`
 may; a shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is refused, because the
 camera would hold the ring still and move everything else past it: frame its whole path instead, with no `follow`.
-A shot that follows a value does not follow it in a step that does not change it. What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
+A shot that follows a value does not follow it in a step that does not change it. To see where the camera
+is at a moment without watching, ask `show` for `image` and `at`: its `camera` gives the `view` in the
+drawing's units and the `follows` value, with `values` giving the number then.
+
+The camera's picture has the shape of the layout's `size`, whatever the shots frame. In a drawing area of
+another shape the player scales that picture to fit inside, with margins, and never crops or stretches it.
+`show` says how much of the area the picture covers as `fills` in its `camera`, which is the layout's
+ratio over the area's, or the area's over the layout's, whichever is smaller: an 880 by 800 layout shown
+in the Wide preview, at ratio 1.78, fills 0.62 of the area, so it is shown with wide margins at the
+sides. To fill a Wide area, give a layout whose `size` is that shape (this topic, below). What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
 turns the picture so that a direction in the drawing, in degrees clockwise from twelve, points to
 the top, with text kept level: to look along a sight line drawn at angle `a`, write
 `"fromEarth": {"frame": ["home", "chosen"], "up": "a"}`. The camera turns the shorter way during its
