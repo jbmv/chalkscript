@@ -541,6 +541,13 @@ struct ProfileAndColourTests {
 
     func warnings(_ r: DocumentReading) -> [DocumentFinding] { r.findings.filter { $0.code == .colour } }
 
+    /// `d` with the label's text made of a run, `label.digit`, which a `tint` can colour.
+    func withRun(_ d: JSONValue) throws -> JSONValue {
+        d.setting("/elements/label", try JSONValue.parse(##"{"kind": "text", "style": "equation", "at": [10, 20], "text": "labelRun", "runs": {"digit": {"ink": "result", "text": "digit"}}}"##))
+            .setting("/wording/en-US/shared/labelRun", try JSONValue.parse(##"{"text": "{digit}", "visual": true}"##))
+            .setting("/wording/en-US/shared/digit", try JSONValue.parse(##"{"text": "?", "visual": true}"##))
+    }
+
     @Test func aDocumentThatDeclaresNoProfileIsOpenAndOneThatDeclaresMathsIsMaths() throws {
         let none = try #require(read(tiny).document)
         #expect(none.profileID == "open" && none.findings.isEmpty)
@@ -615,11 +622,121 @@ struct ProfileAndColourTests {
         #expect(k.sheet >= 3 && k.soft >= 3, "\(message)")
     }
 
-    @Test func anInkThatKeepsLessThanThreeToOneOnItsOwnTintIsAWarning() throws {
-        let r = read(try coloured(##"{"hour": {"light": "#D9711F", "dark": "#F59623", "cue": "x"}, "minute": {"suggested": "purple", "cue": "y"}}"##))
-        let found = warnings(r)
+    @Test func anInkThatKeepsLessThanThreeToOneOnItsOwnTintIsAWarningWhereATintNamesIt() throws {
+        let colours = ##"{"hour": {"light": "#D9711F", "dark": "#F59623", "cue": "x"}, "minute": {"suggested": "purple", "cue": "y"}}"##
+        let tint = try JSONValue.parse(##"{"do": "tint", "target": "label.digit", "ink": "hour"}"##)
+        let r = read(try withRun(try coloured(colours)).setting("/steps/show/actions/tint", tint))
+        #expect(r.conforms, "\(r.findings)")
+        let found = warnings(r).filter { $0.path == "/colours/hour" }
         #expect(found.count == 1, "\(r.findings)")
         #expect(found.first?.message.contains("own tint") == true && found.first?.message.contains("2.8:1") == true, "\(found)")
+        // The soft form is held to 3:1 only for a colour named in a tint: drawn as text or a stroke, it is not.
+        #expect(warnings(read(try withRun(try coloured(colours)))).filter { $0.path == "/colours/hour" }.isEmpty)
+    }
+
+    /// The small document with a colour `moonlight` as `values` give it, drawn as `how` says: the colour
+    /// of a dot's fill, or of the rule's ink, or both.
+    func moon(_ values: String, fill: Bool, ink: Bool) throws -> JSONValue {
+        var d = tiny.setting("/colours", try JSONValue.parse(#"{"moonlight": \#(values)}"#))
+        if fill { d = d.setting("/elements/dot", try JSONValue.parse(##"{"kind": "shape", "ellipse": [0, 0, 5, 5], "fill": "moonlight"}"##)) }
+        if ink { d = d.setting("/elements/rule/ink", .string("moonlight")) }
+        return d
+    }
+
+    static let yellow = ##"{"light": "#D4A20A", "dark": "#FFD95A", "cue": "the lit part"}"##
+    static let faintYellow = ##"{"light": "#F3E9FF", "dark": "#FFD95A", "cue": "the lit part"}"##
+
+    @Test func aColourDrawnOnlyAsAFillIsHeldToItsDistanceFromTheSheetAndNotTo3To1() throws {
+        // 2.3:1 with the light sheet, and 47.6 from it with tritanopia: nothing to say.
+        let r = read(try moon(Self.yellow, fill: true, ink: false))
+        #expect(r.conforms)
+        #expect(warnings(r).isEmpty, "\(r.findings)")
+        let k = ColourChecks.contrasts(RGB(hex: 0xD4A20A), sheet: ExplainerStyle.standard.light.sheet, dark: false)
+        #expect(k.sheet < 3, "the colour is under 3:1, so it would have warned as a stroke")
+        let d = ColourVision.worst(RGB(hex: 0xD4A20A), ExplainerStyle.standard.light.sheet)
+        #expect(abs(d.distance - 47.6) < 0.05 && d.seenWith == .tritanopia)
+    }
+
+    @Test func aColourDrawnOnlyAsAFillAndUnderTwentyFromTheSheetIsAWarningThatSaysFill() throws {
+        let r = read(try moon(Self.faintYellow, fill: true, ink: false))
+        #expect(r.conforms)
+        let found = warnings(r)
+        #expect(found.count == 1, "\(r.findings)")
+        let m = try #require(found.first).message
+        #expect(found.first?.path == "/colours/moonlight")
+        #expect(m.contains("moonlight (#F3E9FF) is drawn only as a fill, and is close to the light sheet") && m.contains("under 20"), "\(m)")
+        // The nearest colour it offers is one that stands apart from the sheet in every condition.
+        let hex = try #require(m.split(separator: "#").last).prefix(6)
+        let suggested = try #require(RGB(hexString: "#" + hex))
+        #expect(ColourVision.worst(suggested, ExplainerStyle.standard.light.sheet).distance >= 20, "\(m)")
+    }
+
+    @Test func aColourDrawnAsAStrokeOrTextIsHeldTo3To1WhateverElseItIsDrawnAs() throws {
+        for (fill, ink) in [(false, true), (true, true)] {
+            let r = read(try moon(Self.yellow, fill: fill, ink: ink))
+            let found = warnings(r)
+            #expect(found.count == 1, "\(r.findings)")
+            #expect(found.first?.message.contains("moonlight (#D4A20A) is very pale on the light sheet (2.3:1; thin lines and text need 3:1)") == true, "\(found)")
+        }
+        // A colour drawn nowhere is held as a stroke, as it was.
+        #expect(warnings(read(try moon(Self.yellow, fill: false, ink: false))).count == 1)
+    }
+
+    /// The small document made for the colours of a subtraction: `ones` are crossed out in two steps
+    /// that also tint the label in `named`, and a third that tints without crossing anything.
+    func takeAway(colours: String?, overrides: String? = nil, named: String = "takeAway") throws -> JSONValue {
+        let cross = ##"{"tint": {"do": "tint", "target": "label.digit", "ink": "\##(named)"}, "out": {"do": "cross", "target": "ones"}}"##
+        var d = try withRun(tiny)
+            .setting("/requires", try JSONValue.parse(#"["components.arithmetic"]"#))
+            .setting("/elements/ones", try JSONValue.parse(##"{"kind": "one", "repeat": 2, "rect": ["i * 30", 100, 20, 20]}"##))
+            .setting("/sequence", try JSONValue.parse(#"["show", "takeOnes", "takeTens", "look"]"#))
+            .setting("/steps/takeOnes", try JSONValue.parse(##"{"say": "show", "actions": \##(cross)}"##))
+            .setting("/steps/takeTens", try JSONValue.parse(##"{"say": "show", "actions": \##(cross)}"##))
+            .setting("/steps/look", try JSONValue.parse(##"{"say": "show", "actions": {"tint": {"do": "tint", "target": "label.digit", "ink": "\##(named)"}}}"##))
+        if let colours { d = d.setting("/colours", try JSONValue.parse(colours)) }
+        if let overrides { d = d.setting("/style", try JSONValue.parse(#"{"overrides": \#(overrides)}"#)) }
+        return d
+    }
+
+    static let purple = ##"{"light": "#995DE1", "dark": "#C67EFF"}"##
+
+    @Test func anOwnColourNamedInAStepThatAlsoDrawsAnOperationsStandardColourIsAWarningOnThoseSteps() throws {
+        let r = read(try takeAway(colours: ##"{"takeAway": {"light": "#995DE1", "dark": "#C67EFF", "cue": "the digits"}}"##))
+        #expect(r.conforms, "\(r.findings)")
+        let found = warnings(r).filter { $0.message.contains("stands for") }
+        #expect(found.count == 2 && found.allSatisfy { $0.path == "/colours/takeAway" }, "\(r.findings)")
+        let messages = found.map(\.message)
+        #expect(messages.contains { $0.contains("takeAway is named in the step takeOnes, which also draws subtract (the cross-outs and the tally) in its standard colour") }, "\(messages)")
+        #expect(messages.contains { $0.contains("the step takeTens") })
+        #expect(messages.allSatisfy { $0.contains("style.overrides") && $0.contains("name subtract instead") && $0.contains("every mark of taking away has one colour") })
+        // The step that names the colour and draws no operation has none, and nor has the one that crosses nothing out.
+        #expect(!messages.contains { $0.contains("the step look") || $0.contains("the step show") })
+    }
+
+    @Test func aDocumentThatChangesTheOperationsColourOrUsesOneNameHasNoStandInWarning() throws {
+        // The operation's colour is changed, so it is drawn in the colour the document names.
+        let changed = read(try takeAway(colours: ##"{"takeAway": {"light": "#995DE1", "dark": "#C67EFF", "cue": "the digits"}}"##,
+            overrides: ##"{"subtract": {"light": "#4F6D45", "dark": "#95E3A5"}}"##))
+        #expect(warnings(changed).filter { $0.message.contains("stands for") }.isEmpty, "\(changed.findings)")
+        // One name: `subtract`, changed under `style.overrides` and named in the tint.
+        let one = read(try takeAway(colours: nil, overrides: #"{"subtract": \#(Self.purple)}"#, named: "subtract"))
+        #expect(one.conforms)
+        // Its one colour warning is the pair for colour-blind viewers; nothing says two names or a stand-in.
+        #expect(warnings(one).map(\.message).allSatisfy { $0.hasPrefix("subtract and result may look like one colour") } && warnings(one).count == 1, "\(one.findings)")
+    }
+
+    @Test func twoNamesForOneColourAreReportedAsOneColourNamingTheOneTheFormatDraws() throws {
+        let both = read(try takeAway(colours: ##"{"takeAway": {"light": "#995DE1", "dark": "#C67EFF", "cue": "the digits"}}"##, overrides: #"{"subtract": \#(Self.purple)}"#))
+        let found = warnings(both).filter { $0.message.contains("two names") }
+        #expect(found.count == 1, "\(both.findings)")
+        #expect(found.first?.message == "takeAway and subtract are the same colour under two names. If they mean the same thing, name one of them; subtract is the one the format draws for the cross-outs.")
+        #expect(!warnings(both).contains { $0.message.contains("apart") && $0.message.contains("takeAway and subtract") }, "\(both.findings)")
+        // Two colours of the document's own that are equal have no operation to name.
+        let own = read(try coloured(##"{"hour": {"light": "#6B7A1F", "dark": "#A569E6", "cue": "x"}, "minute": {"light": "#6B7A1F", "dark": "#A569E6", "cue": "y"}}"##))
+        #expect(warnings(own).map(\.message) == ["hour and minute are the same colour under two names. If they mean the same thing, name one of them."], "\(own.findings)")
+        // Equal in one appearance only, they are still two colours that may look alike.
+        let light = read(try coloured(##"{"hour": {"light": "#6B7A1F", "dark": "#F59623", "cue": "x"}, "minute": {"light": "#6B7A1F", "dark": "#A569E6", "cue": "y"}}"##))
+        #expect(!warnings(light).contains { $0.message.contains("two names") }, "\(light.findings)")
     }
 
     @Test func twoColoursUnderTwentyApartWithADeficiencyGetOneWarningNamingBothTheAppearanceAndTheCondition() throws {

@@ -57,6 +57,13 @@ public enum ColourVision: String, CaseIterable, CustomStringConvertible, Sendabl
 /// The checks every document's colours are held to (EXP-20), and the nearest colour that passes
 /// them.
 public enum ColourChecks {
+    /// How a colour is drawn, which decides what it is held to: a stroke or text has the least
+    /// contrast with the sheet, text on a soft form of it has that on the soft form too, and a
+    /// colour drawn only as a fill is held to the least distance from the sheet.
+    public enum Use: Sendable {
+        case strokeOrText, tinted, fill
+    }
+
     /// The least contrast of an ink with the sheet, and with its own soft form.
     public static let minimumContrast = 3.0
     /// The least CIELAB distance between two colours drawn together, in every condition.
@@ -67,12 +74,13 @@ public enum ColourChecks {
         (ink.contrast(with: sheet), ink.contrast(with: DocumentColour.soft(ink, over: sheet, dark: dark)))
     }
 
-    /// The colour nearest `seed` that keeps the least contrast with `sheet` and on its soft form
-    /// and is at least the least distance from every colour in `apart`, in every condition; nil
-    /// when none does. Nearness is CIELAB distance with a change of hue and a loss of chroma each
+    /// The colour nearest `seed` that is easy to see on `sheet` and is at least the least distance
+    /// from every colour in `apart`, in every condition; nil when none does. A colour drawn only
+    /// as a fill (`use`) is at least the least distance from the sheet in every condition; any
+    /// other keeps the least contrast with the sheet and on its soft form. Nearness is CIELAB distance with a change of hue and a loss of chroma each
     /// counted twice, so an orange is made darker or lighter before it turns red or grey. The
     /// search is over the sRGB cube in steps of 3.
-    public static func nearestPassing(to seed: RGB, sheet: RGB, dark: Bool, apart refs: [RGB]) -> RGB? {
+    public static func nearestPassing(to seed: RGB, sheet: RGB, dark: Bool, apart refs: [RGB], use: Use = .strokeOrText) -> RGB? {
         let s = ColourVision.normal.lab(seed)
         let seedChroma = (s.a * s.a + s.b * s.b).squareRoot()
         var candidates: [(cost: Double, colour: RGB)] = []
@@ -80,8 +88,12 @@ public enum ColourChecks {
             for g in stride(from: 0, through: 255, by: 3) {
                 for b in stride(from: 0, through: 255, by: 3) {
                     let c = RGB(red: Double(r) / 255, green: Double(g) / 255, blue: Double(b) / 255)
-                    let k = contrasts(c, sheet: sheet, dark: dark)
-                    guard k.sheet >= minimumContrast, k.soft >= minimumContrast else { continue }
+                    if use == .fill {
+                        guard ColourVision.worst(c, sheet).distance >= minimumDistance else { continue }
+                    } else {
+                        let k = contrasts(c, sheet: sheet, dark: dark)
+                        guard k.sheet >= minimumContrast, k.soft >= minimumContrast else { continue }
+                    }
                     let l = ColourVision.normal.lab(c)
                     let chroma = (l.a * l.a + l.b * l.b).squareRoot()
                     var dc = chroma - seedChroma

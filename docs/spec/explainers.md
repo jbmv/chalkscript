@@ -133,8 +133,9 @@ A document may declare the appearances it is made for, light, dark or both, and 
 **Acceptance:**
 - An unknown profile is an error that names it, so that a player does not draw a document under another profile.
 - Every coloured mark has a second cue that does not depend on colour. An explainer reads correctly in greyscale. A colour of a document's own has a `cue` that says what the cue is; a missing one is reported as a warning.
-- Thin strokes and text keep at least 3:1 contrast with the sheet and on their own tint, in each appearance the document is made for.
+- Thin strokes and text keep at least 3:1 contrast with the sheet, and text on a tint of a colour keeps 3:1 on that tint, in each appearance the document is made for. A colour drawn only as a fill is held instead to being at least 20 apart from the sheet, as two colours drawn together are.
 - Any two colours drawn together, one of them a colour of the document's own, stay at least 20 apart (CIE76 in CIELAB, D65), with normal vision and under simulated protanopia, deuteranopia and tritanopia (Machado, Oliveira and Fernandes 2009), in each appearance the document is made for.
+- Two colours that are equal in every appearance the document is made for are reported as one colour under two names. A step that names a colour of the document's own and also draws an arithmetic operation's colour that the document does not change is reported, since the colour may stand for the operation.
 - The reader reports each failure as a warning that explains it in plain words and, for contrast, names the nearest colour that passes. The studio advises and does not refuse, and a warning does not stop a document playing.
 - The suggested colours of a profile keep the contrast of the first criterion with each sheet and are 20 apart from each other and from the neutral roles, in the same conditions; tests check them.
 - A document colour is drawn as given, in each appearance the document is made for, wherever a role is taken.
@@ -176,7 +177,7 @@ One change happens at a time. A piece moves only where the motion carries meanin
 status: draft
 governs: Sources/ChalkScript/Drawing/Camera.swift, Sources/ChalkScriptExplainers/Subtraction/SubtractionMotion.swift
 
-An explainer may show its drawing through a camera. Each step names a shot, and the view eases to it. A shot may follow a number that changes during a step, and is then framed at each moment on what that number's change draws. What is out of shot is dimmed, not cropped. A document's shot may turn the view with `up`, the direction in the drawing shown at the top of the picture, in degrees clockwise from twelve; text stays level, and the shot is framed and dimmed as the turned picture shows it. The statement of the problem stays fixed outside the camera. Only the explainer moves the camera.
+An explainer may show its drawing through a camera. Each step names a shot, and the view eases to it, or the step cuts to it instead. A shot may follow a number that changes during a step, and is then framed at each moment on what that number's change draws. What is out of shot is dimmed, not cropped. A document's shot may turn the view with `up`, the direction in the drawing shown at the top of the picture, in degrees clockwise from twelve; text stays level, and the shot is framed and dimmed as the turned picture shows it. The statement of the problem stays fixed outside the camera. Only the explainer moves the camera.
 
 **Why:** on a small screen, the pieces of a whole drawing are too small to mark. Narration given with the picture it describes is better understood than narration before or after it (Mayer and Anderson 1991; Ginns 2006), so the camera moves while the line that introduces a shot is said.
 
@@ -185,7 +186,8 @@ An explainer may show its drawing through a camera. Each step names a shot, and 
 - The centre of the view moves in a straight line, its size changes geometrically, and its angle turns the shorter way round, clockwise when the two shots face opposite ways.
 - A shot in a step in which a number changes is framed on its region over every checked value of the change, so that what grows stays in the picture.
 - A shot that follows a number is framed, at every moment of the change, on its region with the number at its value then; the camera holds when the number holds, and the step's still is framed at the number's end value. The camera follows only a region that grows or shrinks, steadily and by at least a quarter, in a change of at least the camera's move, and nothing else in the step runs while it does.
-- A shot of the whole drawing dims nothing. The problem is never dimmed.
+- A step that cuts to its shot has no lead: the camera is on the shot from the step's first frame, and the step's actions start at 0.
+- A shot of the whole drawing dims nothing. An element whose bounds contain the shot's region is not dimmed. The problem is never dimmed.
 - Touches are read through the camera, in the drawing's units.
 - Where the learner marks a piece, the piece and its margin are a target at least 44 points across at the moment of asking.
 - No mark is read until the camera has landed. A touch on the drawing holds any camera move until it lifts.

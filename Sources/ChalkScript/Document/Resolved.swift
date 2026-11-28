@@ -45,6 +45,8 @@ public struct ResolvedStep: Sendable {
     public var lines: [ResolvedLine]
     /// The times at which the clock waits until every line begun before has been heard.
     public var waits: [Double]
+    /// Whether the camera goes to the step's shot at once, where it would otherwise move (section 12.5).
+    public var cuts = false
 }
 
 /// One action of a step, or of an iteration of an `each`, resolved (sections 12 and 13).

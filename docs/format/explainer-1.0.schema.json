@@ -3053,6 +3053,9 @@
         "shot": {
           "$ref": "#/$defs/name"
         },
+        "camera": {
+          "const": "cut"
+        },
         "doShot": {
           "$ref": "#/$defs/name"
         },

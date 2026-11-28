@@ -80,10 +80,14 @@ struct OverrideReadingTests {
     }
 
     @Test func anOverrideInTheOpenProfileIsHeldToTheUsualColourChecks() throws {
-        let pale = read(try Self.document(profile: nil, ##"{"light": "#F3E9FF", "dark": "#A569E6"}"##))
+        // Drawn as text as well as a fill, it is held to 3:1 with the sheet.
+        let pale = read(try Self.document(profile: nil, ##"{"light": "#F3E9FF", "dark": "#A569E6"}"##).setting("/elements/label/ink", .string("subtract")))
         #expect(pale.conforms)
         has(pale, .warning, .colour, "/style/overrides/subtract", "very pale on the light sheet")
         #expect(!pale.findings.contains { $0.code == .override })
+        // Drawn only as a fill, it is held to its distance from the sheet.
+        let fill = read(try Self.document(profile: nil, ##"{"light": "#F3E9FF", "dark": "#A569E6"}"##))
+        has(fill, .warning, .colour, "/style/overrides/subtract", "drawn only as a fill")
         // The colours the maths profile compares with its operations' are not compared in open.
         let result = ExplainerStyle.standard.light.colors(.result).ink.hex
         let near = read(try Self.document(profile: nil, ##"{"light": "\##(result)", "dark": "#A569E6"}"##))
@@ -111,7 +115,7 @@ struct OverrideReadingTests {
 
     @Test func anOverrideIsHeldToTheChecksOfADocumentsOwnColour() throws {
         // Too pale to see on the light sheet.
-        let pale = read(try Self.document(##"{"light": "#F3E9FF", "dark": "#A569E6", "asked": "x"}"##))
+        let pale = read(try Self.document(##"{"light": "#F3E9FF", "dark": "#A569E6", "asked": "x"}"##).setting("/elements/label/ink", .string("subtract")))
         #expect(pale.conforms)
         has(pale, .warning, .colour, "/style/overrides/subtract", "very pale on the light sheet")
         // Like another colour drawn with it: the label's ink is the answer's colour.

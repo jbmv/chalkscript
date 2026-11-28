@@ -1099,7 +1099,7 @@ final class DocumentChecker {
         if let st = root["steps"], st.object == nil { error(.schema, "/steps", "steps is \(st.typeName), not an object") }
         for (name, v, p) in map(root["steps"], "/steps") {
             if seq != nil && !inSequence.contains(name) { error(.ref, p, "step '\(name)' is not in the sequence") }
-            guard let s = object(v, p, known: ["when", "shot", "doShot", "say", "actions", "duration", "hold", "counts", "like", "act", "why"])
+            guard let s = object(v, p, known: ["when", "shot", "camera", "doShot", "say", "actions", "duration", "hold", "counts", "like", "act", "why"])
             else { continue }
             if let like = string(s, "like", p) {
                 if steps[like] == nil {
@@ -1114,6 +1114,7 @@ final class DocumentChecker {
             slot(s["when"], p + "/when", .truth, scope)
             nameRef(s, "shot", p, in: shots, what: "shot")
             nameRef(s, "doShot", p, in: shots, what: "shot")
+            _ = oneOf(s, "camera", p, ["cut"])
             if eff["say"] == nil { error(.schema, p, "step \(name) has no 'say', here or through like") }
             entry(s, "say", p, part: .watch)
             slot(s["duration"], p + "/duration", .number, scope)
@@ -1750,24 +1751,39 @@ extension DocumentChecker {
         let checked = [false, true].filter { madeFor.contains($0 ? .dark : .light) }
         // The appearances in which a colour is too faint to see, which its other checks leave out.
         var faint: Set<String> = []
+        let tinted = namedInTints()
         for name in names {
             let c = given[name]!
             let path = pathOf(name)
+            // A colour drawn only as a fill is held to its distance from the sheet; any other is a stroke
+            // or text, held to 3:1 with the sheet, and to 3:1 on its own soft form where a tint puts text in
+            // it over that form (EXP-20).
+            let forms = used.filter { $0.base == name }.map(\.form)
+            let use: ColourChecks.Use = !forms.isEmpty && forms.allSatisfy { $0 == "fill" } ? .fill : tinted.contains(name) ? .tinted : .strokeOrText
             for dark in checked {
                 guard let ink = c.value(dark: dark) else { continue }
                 let sheet = ExplainerStyle.standard.palette(dark: dark).sheet
-                let k = ColourChecks.contrasts(ink, sheet: sheet, dark: dark)
-                guard k.sheet < ColourChecks.minimumContrast || k.soft < ColourChecks.minimumContrast else { continue }
+                var message: String
+                if use == .fill {
+                    let w = ColourVision.worst(ink, sheet)
+                    guard w.distance < ColourChecks.minimumDistance else { continue }
+                    message = "\(name) (\(ink.hex)) is drawn only as a fill, and is close to the \(appearance(dark)) sheet (\(ratio(w.distance)) apart with \(w.seenWith == .normal ? "normal vision" : w.seenWith.description); under 20), so what is drawn in it will be hard to see."
+                } else {
+                    let k = ColourChecks.contrasts(ink, sheet: sheet, dark: dark)
+                    let softFails = use == .tinted && k.soft < ColourChecks.minimumContrast
+                    guard k.sheet < ColourChecks.minimumContrast || softFails else { continue }
+                    if k.sheet < ColourChecks.minimumContrast {
+                        let how = dark ? "very dark" : "very pale"
+                        message = "\(name) (\(ink.hex)) is \(how) on the \(appearance(dark)) sheet (\(ratio(k.sheet)):1; thin lines and text need 3:1), so what is drawn in it will be hard to see."
+                    } else {
+                        message = "text in \(name) (\(ink.hex)) on its own tint is hard to read on the \(appearance(dark)) sheet (\(ratio(k.soft)):1, under 3:1)."
+                    }
+                }
                 faint.insert(name + (dark ? "/dark" : "/light"))
                 let refs = used.compactMap { value($0, dark: dark) }.filter { $0 != ink }
-                let near = ColourChecks.nearestPassing(to: ink, sheet: sheet, dark: dark, apart: refs)
-                let remedy = near.map { " The nearest colour that is easy to see is \($0.hex)." } ?? " No colour near it shows beside the others in the document; choose another."
-                if k.sheet < ColourChecks.minimumContrast {
-                    let how = dark ? "very dark" : "very pale"
-                    warning(.colour, path, "\(name) (\(ink.hex)) is \(how) on the \(appearance(dark)) sheet (\(ratio(k.sheet)):1; thin lines and text need 3:1), so what is drawn in it will be hard to see.\(remedy)")
-                } else {
-                    warning(.colour, path, "text in \(name) (\(ink.hex)) on its own tint is hard to read on the \(appearance(dark)) sheet (\(ratio(k.soft)):1, under 3:1).\(remedy)")
-                }
+                let near = ColourChecks.nearestPassing(to: ink, sheet: sheet, dark: dark, apart: refs, use: use)
+                message += near.map { " The nearest colour that is easy to see is \($0.hex)." } ?? " No colour near it shows beside the others in the document; choose another."
+                warning(.colour, path, message)
             }
         }
 
@@ -1786,14 +1802,28 @@ extension DocumentChecker {
             for later in drawnNames[(k + 1)...] { candidates.append((later, [DrawnRole(base: later, form: "ink")])) }
             for other in candidates {
                 var worst: (distance: Double, dark: Bool, seenWith: ColourVision, a: RGB, b: RGB)?
+                var compared = 0
+                var same = 0
                 for dark in checked {
                     if faint.contains(name + (dark ? "/dark" : "/light")) || faint.contains(other.label + (dark ? "/dark" : "/light")) { continue }
                     guard let a = value(DrawnRole(base: name, form: "ink"), dark: dark) else { continue }
+                    // One colour has one value in an appearance, whichever form of the other it is compared with.
+                    var equal = true
+                    var found = false
                     for role in other.roles {
                         guard let b = value(role, dark: dark) else { continue }
+                        found = true
+                        if a != b { equal = false }
                         let w = ColourVision.worst(a, b)
                         if w.distance < (worst?.distance ?? .infinity) { worst = (w.distance, dark, w.seenWith, a, b) }
                     }
+                    if found { compared += 1 }
+                    if found, equal { same += 1 }
+                }
+                // Equal in every appearance checked: one colour with two names, whatever the viewer sees.
+                if compared > 0, same == compared {
+                    warning(.colour, path, sameColour(name, other.label, given: given))
+                    continue
                 }
                 guard let w = worst, w.distance < ColourChecks.minimumDistance else { continue }
                 let measured = "in \(appearance(w.dark)), \(name) \(w.a.hex) and \(other.label) \(w.b.hex) are \(ratio(w.distance)) apart with \(w.seenWith == .normal ? "normal vision" : w.seenWith.description); under 20"
@@ -1804,6 +1834,8 @@ extension DocumentChecker {
                 }
             }
         }
+
+        standInForOperations(ownColours.keys.sorted(), pathOf: pathOf)
 
         // In the maths profile, a colour near an operation's may be read as that operation.
         guard profileID == "maths" else { return }
@@ -1828,4 +1860,86 @@ extension DocumentChecker {
     }
 
     private func ratio(_ x: Double) -> String { String(format: "%.1f", x) }
+
+    /// What the format draws an operation's colour for, as far as a message about it needs.
+    private static let operationMeaning: [String: String] = [
+        "subtract": "taking away", "trade": "trading", "add": "adding", "multiply": "multiplying", "divide": "dividing",
+    ]
+
+    /// The message for two names that are one colour in every appearance, which says which of the two the
+    /// format also draws: an operation's colour that the document changes, or a colour of the style.
+    private func sameColour(_ name: String, _ other: String, given: [String: DocumentColour]) -> String {
+        let format = overridden[name] != nil || given[name] == nil ? name : overridden[other] != nil || given[other] == nil ? other : nil
+        guard let format else { return "\(name) and \(other) are the same colour under two names. If they mean the same thing, name one of them." }
+        let mine = format == name ? other : name
+        let draws = ExplainerOperation(rawValue: format) == .subtract ? " for the cross-outs" : ""
+        return "\(mine) and \(format) are the same colour under two names. If they mean the same thing, name one of them; \(format) is the one the format draws\(draws)."
+    }
+
+    /// The colours named as the ink of a `tint`, which draws text in them over their soft form.
+    func namedInTints() -> Set<String> {
+        var out = Set<String>()
+        for (_, s) in steps {
+            eachAction(of: s) { a in
+                if a["do"] == .string("tint"), let r = a["ink"]?.string, let base = r.split(separator: ".").first { out.insert(String(base)) }
+            }
+        }
+        return out
+    }
+
+    /// Calls `visit` with every action of step `s`, those of an `each`'s `then` and of an `act`'s too.
+    func eachAction(of s: JSONObject, _ visit: (JSONObject) -> Void) {
+        func walk(_ actions: JSONValue?) {
+            for (_, a) in actions?.object?.entries ?? [] {
+                if let o = a.object { visit(o) }
+                walk(a["then"])
+            }
+        }
+        walk(s["actions"])
+        walk(s["why"]?["actions"])
+        if case .object = s["act"]?["then"] { walk(s["act"]?["then"]) }
+    }
+
+    /// Warns of a step that names one of the document's own colours and also draws an arithmetic operation's
+    /// colour that the document does not change, since the colour is then likely to stand for the operation
+    /// while its other marks keep the operation's own (section 16.7).
+    func standInForOperations(_ own: [String], pathOf: (String) -> String) {
+        guard !own.isEmpty else { return }
+        let arithmetic = ["subtract", "trade", "add", "multiply", "divide"]
+        func base(_ s: String?) -> String? { s?.split(separator: ".").first.map(String.init) }
+        for (name, _, _) in map(root["steps"], "/steps") {
+            let step = effectiveStep(name)
+            var named = Set<String>()
+            var drawn = Set<String>()
+            func use(_ role: String?) {
+                guard let b = base(role) else { return }
+                if own.contains(b) { named.insert(b) }
+                if arithmetic.contains(b), overridden[b] == nil { drawn.insert(b) }
+            }
+            eachAction(of: step) { a in
+                switch a["do"]?.string {
+                case "tint": use(a["ink"]?.string)
+                case "tag": use(a["ink"]?.string)
+                case "cross": use("subtract")
+                case "look": if a["value"] == .string("traded") { use("trade") }
+                default: break
+                }
+            }
+            if let act = step["act"] {
+                use(act["ink"]?.string)
+                use(act["tally"]?.string)
+            }
+            guard !drawn.isEmpty else { continue }
+            let ops = arithmetic.filter { drawn.contains($0) }
+            for colour in named.sorted() {
+                let what = ops.map { $0 == "subtract" ? "subtract (the cross-outs and the tally)" : $0 }.joined(separator: " and ")
+                let first = ops[0]
+                let meaning = Self.operationMeaning[first] ?? first
+                let fix = profile?.profile?.overrides == .explained
+                    ? "name \(first) for it instead"
+                    : "change \(first)'s colour under style.overrides and name \(first) instead"
+                warning(.colour, pathOf(colour), "\(colour) is named in the step \(name), which also draws \(what) in its standard colour. If \(colour) stands for \(meaning), \(fix), so that every mark of \(meaning) has one colour.")
+            }
+        }
+    }
 }

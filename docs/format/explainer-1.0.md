@@ -470,6 +470,12 @@ was given says so to whoever gave it the area (section 18).
 At every declared shape, the layout section 8.1 chooses should be the one the entry names. A
 reader checks this (section 21, `areas`).
 
+A layout's `size` is the shape of its picture (section 10.3), which a player scales to fit the
+area, with margins where the two shapes differ. Each entry's range should therefore contain the
+ratio of its layout's `size`. A reader evaluates the `size` at the two ends of the range and at
+seven ratios between them, evenly spaced in the logarithm of the ratio, and accepts a ratio within
+one in a hundred of the range, since a `size` worked out from the area is rounded.
+
 ## 9. Elements
 
 ### 9.1 Keys every element may have
@@ -822,18 +828,28 @@ tag about its middle, so that it reads level. A fixed element does not turn.
 A group (section 9.6) is one element here: its bounds are the box round its members', and it is
 dimmed as one, by its middle. Elements whose middle lies outside the shot's region are *dimmed*: drawn toward the paper by the
 style's camera `dim` (0.45), in proportion to their distance outside, reaching the full amount 24
-units out. In a turned picture the distance is measured in the turned picture's frame. A shot whose region contains the extent dims nothing. A fixed element is drawn in
-the drawing's units, outside the camera, after every other element, and is never dimmed.
+units out. In a turned picture the distance is measured in the turned picture's frame. A shot whose region contains the extent dims nothing. An element whose bounds contain the shot's
+region is not dimmed, wherever its middle lies, so that a backdrop or a cover larger than the shot
+stays as drawn; in a turned picture the region is the box in the turned frame, and the bounds
+contain it when they contain its four corners as the drawing shows them. A fixed element is drawn
+in the drawing's units, outside the camera, after every other element whatever its `z`, and is
+never dimmed.
 
 ### 10.4 The camera's move
 
 When a step's shot frames differently from the shot the camera holds, the step begins with the
-camera's move (section 12.5). Two shots frame differently when their views differ, the regions
+camera's move (section 12.5), unless the step cuts (below). Two shots frame differently when their views differ, the regions
 outside which they dim differ (section 10.3), or their `up` differ other than by whole turns; shots with different names may frame the same. The view's middle moves in a straight line, its size changes
 geometrically, its angle turns from the one shot's `up` to the other's the shorter way round (clockwise
 when they are exactly opposite), and the dimming fades between the two shots, all by the eased
 progress of the move. The direction of the turn carries no meaning, so the numbers do not choose it,
 unlike a `turn` (section 13.14).
+
+*A cut.* A step with `"camera": "cut"` goes to its shot at once instead of moving: it has no lead, its
+first frame is framed on its shot as section 10.3 frames it for the step, and its actions start from
+0 (section 12.5). The dimming is the shot's from that frame. A cut in a step whose shot frames as the
+shot the camera holds does nothing, and a player that cuts for every step, as one does with Reduce
+Motion, plays it as it plays the others. The next step's move begins from the shot the cut went to.
 
 *A shot that follows a value.* A shot with `follow` naming a `vars` value, in a step that plays in the
 shot and has a `set` of that value, is framed at each moment of the step with the value as it is then:
@@ -877,6 +893,7 @@ A step is one change to the picture with one line.
 |---|---|
 | `when` | A truth value: whether this problem has the step. By default `true`. |
 | `shot` | The shot the step plays in. Without it, the camera keeps its shot. |
+| `camera` | `"cut"`: the camera goes to the step's shot at once, with no lead (section 10.4). By default the camera moves. |
 | `doShot` | The shot the viewer acts in, where that differs (section 15). |
 | `say` | The step's line: an entry said and shown as the step begins. Required, here or through `like`. |
 | `actions` | Action name to action (section 12). |
@@ -944,7 +961,8 @@ When the camera moves on a step (section 10.4), the step's own timeline starts a
 the style's camera `at` plus its camera `duration`. The move runs from the camera's `at` for its
 `duration`, eased by its `easing`. The step's line is said at time 0, before the lead; every other
 time in the step is moved later by the lead. The step's length is the lead plus its own length.
-The move is to the shot as section 10.3 frames it for the step: over the change where a `set` changes
+A step that cuts (section 10.4) has no lead: its length is its own length, and every time in it is as
+written. The move is to the shot as section 10.3 frames it for the step: over the change where a `set` changes
 a value, and, for a shot that follows the value (section 10.4), with the value as the change begins.
 
 ### 12.6 Waiting for the voice
@@ -1440,10 +1458,21 @@ document is made for (section 16.6), and in no other. Colours compared are those
 draws: the roles it names and the roles the format gives by default. A colour that already has a
 contrast warning in one appearance is not also compared there.
 
+A colour is held to a check by how it is drawn. It is drawn as a *stroke or text* where it is the
+ink of a text element or one of its runs, a line, an arrow, an outline or a shape's `ink`, a `tag`
+or a `tint`, or an `act`'s `ink` or `tally`, or where it is taken in a form other than `fill`; as a
+*tint* where a `tint` names it, which draws the run's text in it over its soft form; and *only as a
+fill* where every use of it is a shape's `fill`, or `fill` form. A colour drawn nowhere is held as a
+stroke.
+
 | Check | Warning |
 |---|---|
-| An ink keeps less than 3:1 contrast with the sheet, or on its own soft form, in an appearance the document is made for | The message names the contrast and the nearest colour that passes. |
+| A colour drawn as a stroke or text keeps less than 3:1 contrast with the sheet, in an appearance the document is made for | The message names the contrast and the nearest colour that passes. |
+| A colour named in a `tint` keeps less than 3:1 contrast on its own soft form | The same, naming the soft form. |
+| A colour drawn only as a fill is under 20 from the sheet in CIELAB, with normal vision or a simulated deficiency (below) | The message says that it is drawn only as a fill and is close to the sheet, with the measurement and the nearest colour that stands apart. |
 | Two colours drawn, one of them the document's own, are under 20 apart in CIELAB (D65, CIE76), with normal vision or a simulated protanopia, deuteranopia or tritanopia (Machado, Oliveira and Fernandes 2009) | One warning for the pair, naming both, the appearance and the condition. |
+| Two colours drawn are the same value in every appearance the document is made for | One warning, saying that they are one colour under two names, and naming the one the format also draws, which is an operation's colour or a role of the style, when there is one. |
+| A step names a colour of the document's own and also draws an arithmetic operation's colour (`subtract`, `trade`, `add`, `multiply` or `divide`, named or by default) that the document does not change | One warning for each colour and step, at the colour's path, which says that the colour may stand for the operation while its other marks keep the standard one (section 16.7). |
 | In the `maths` profile, a colour is under 20 from an operation colour with normal vision | The colour may be read as that operation. |
 | A colour has no `cue` | The message says what a cue is. |
 
@@ -1499,7 +1528,10 @@ colours are the same in every explainer of the profile, so that a learner who kn
 can rely on it, and they are chosen and checked so that people with a colour-vision deficiency can
 tell them apart. `asked` records that request, so that a later author finds the reason beside the
 change. An author does not use an override to colour something that is not an operation; that is a
-colour of the document's own (section 16.5).
+colour of the document's own (section 16.5). Nor does an author use a colour of the document's own
+to change an operation's: a cross-out, a tally or a box that the format draws by default keeps the
+operation's colour, so the marks of one operation would have two. The reader warns of a step that
+does this (section 16.5).
 
 The reader reports each entry as an `override` warning (section 21) at its path, which names the
 operation and says why its colour is normally fixed, so that every check of the document tells
@@ -1627,8 +1659,8 @@ A reader and a validator report *findings*. Each has:
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording. |
 | `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. |
 | `range` | A problem outside the parameters' ranges. |
-| `areas` | A declared shape at which another layout is chosen, a layout no entry names, or a `suits` that depends on the area's size (warnings). |
-| `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, or that has no `cue` (warnings; section 16.5). |
+| `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
+| `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |
 | `override` | An operation's colour that the document changes, in a profile whose `overrides` is `explained` (a warning; section 16.7). |
 | `patch` | A patch refused: a stale base, a protected path, or an operation that failed. |
 

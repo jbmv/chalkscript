@@ -246,7 +246,7 @@ The drawing's units start at the top left, *y* down. The layout `stage` is `[100
 `group`. There are three capabilities: `components.arithmetic`, whose pieces are the last row of
 the table, `drawing.turn` (below) and `drawing.follow` (topic `steps`); draw anything else from the core kinds. Every element has `kind`, and may have `repeat` (count of
 instances; `i` is the index in other keys), `let` (below), `when`, `z`, `fixed` (outside the
-camera, never dimmed) and `start` (`opacity`, and `progress` for a stroked kind).
+camera, never dimmed, and drawn above every other element whatever its `z`) and `start` (`opacity`, and `progress` for a stroked kind).
 
 | Kind | Keys |
 |---|---|
@@ -340,7 +340,7 @@ For a colour that is not an operation's, give the document its own, under `colou
 }
 ```
 
-A colour has a value under `light` and under `dark` for each appearance the document is made for (below), or `suggested` with `orange`, `green` or `purple` (the `open` profile's own values, which differ a little from the table's), and a `cue`: what tells its marks apart without colour, such as length, width or place. A `tag` beside a colour of the document's takes that colour as its `ink`, since `result`, its default, may be too near it. `colour` warnings follow (topic `findings`).
+A colour has a value under `light` and under `dark` for each appearance the document is made for (below), or `suggested` with `orange`, `green` or `purple` (the `open` profile's own values, which differ a little from the table's), and a `cue`: what tells its marks apart without colour, such as length, width or place. A `tag` beside a colour of the document's takes that colour as its `ink`, since `result`, its default, may be too near it. `colour` warnings follow (topic `findings`). What a colour is held to depends on how it is drawn: as a stroke or text (a line, a text element or a run, an outline, a shape's `ink`, a `tag`) it keeps 3:1 with the sheet, and named in a `tint` it keeps 3:1 on its own soft form as well; drawn only as a fill (a shape's `fill`) it is held instead to 20 apart from the sheet, with normal vision and each simulated deficiency, since a large pale fill is seen without the contrast a thin line needs, and the warning then says it is drawn only as a fill. Two names for one colour are not wanted: if the person means the same thing by both, use one name, and the warning says which of the two the format also draws.
 
 Colours that keep 3:1 contrast with each sheet and with their own tint, and are 20 apart from `text`, `pencil` and `line`:
 
@@ -373,7 +373,7 @@ Name the operation by what it means: taking away (`subtract`), trading or regrou
 }
 ```
 
-`asked` is required in `maths` and holds the person's request, in their words. Give a value for each appearance the document is made for: the table's row for a colour named in words, or the person's own values. Every `check` and `edit` then returns an `override` warning for the operation, which is expected and stays; do not try to clear it. Report any `colour` warning on the new colour in plain words, as for a colour of the document's own, and offer the nearest colour that shows or a colour that stays apart; the person's choice stands. The studio's window shows a notice with a button, "Use the Standard Colour", which removes the override. To restore the colour yourself, remove the operation's entry, and `overrides` when it is left empty. In `open` nothing is fixed: when the person asks for an operation's colour to change, write the same `style.overrides` entry with `light` and `dark` and no `asked`, make the edit without explaining or asking, and expect no `override` warning and no notice. It changes that operation's colour wherever it is drawn, the components' crosses, tallies and boxes included, and `colour` warnings apply as usual. A colour for anything else is still under `colours`.
+`asked` is required in `maths` and holds the person's request, in their words. Give a value for each appearance the document is made for: the table's row for a colour named in words, or the person's own values. Every `check` and `edit` then returns an `override` warning for the operation, which is expected and stays; do not try to clear it. Report any `colour` warning on the new colour in plain words, as for a colour of the document's own, and offer the nearest colour that shows or a colour that stays apart; the person's choice stands. The studio's window shows a notice with a button, "Use the Standard Colour", which removes the override. To restore the colour yourself, remove the operation's entry, and `overrides` when it is left empty. In `open` nothing is fixed: when the person asks for an operation's colour to change, write the same `style.overrides` entry with `light` and `dark` and no `asked`, make the edit without explaining or asking, and expect no `override` warning and no notice. It changes that operation's colour wherever it is drawn, the components' crosses, tallies and boxes included, and `colour` warnings apply as usual. A colour for anything else is still under `colours`. Change an operation's colour with `style.overrides`, not by giving the digits or marks that mean the operation a colour of your own: the cross-outs, tallies and boxes that the format draws by default keep the operation's colour, so a step that names your colour and also crosses out gets a `colour` warning saying that your colour is named beside the operation's standard one. Name the operation (`"ink": "subtract"`) after the override instead, so that every mark of the operation has one colour.
 
 ### Appearances
 
@@ -382,7 +382,7 @@ A document is made for both appearances, light and dark, unless `appearances` sa
 ## steps: steps, actions, timing and the verbs
 
 A step is one change to the picture with one line. Keys: `say` (the step's line, an entry name),
-`actions` (name to action), `when`, `shot`, `duration` (replaces the end of the last action),
+`actions` (name to action), `when`, `shot`, `camera` (`"cut"`, topic `camera`), `duration` (replaces the end of the last action),
 `hold` (seconds after), `counts` (the step counts aloud), `like` (copy another step's keys,
 replacing those given), and `act` and `why` (not played; see `document`).
 
@@ -394,7 +394,7 @@ is the latest end, plus `hold`. An action with no `at` starts at 0, with the ste
 with `"at": "end(name)"`. Default durations: appear 0.3, draw 0.4, fade 0.35, travel 1.2
 seconds. `wait: "voice"` holds the step's clock at that action's start until the lines said before
 it have been heard (on an `each`, at each instance): use it on an action that should follow the
-line, not seconds guessed for it. The studio plays with a stand-in voice that says nothing and takes the time a line would take to say: 0.3 seconds and a third of a second for each word of its spoken form, at the player's pace. `wait: "voice"` therefore holds in the studio for about as long as it would with a spoken line, which is an estimate and not the time of any particular voice.
+line, not seconds guessed for it. The studio plays with a stand-in voice that says nothing and takes the time a line would take to say: 0.3 seconds and a third of a second for each word of its spoken form, at the player's pace. `wait: "voice"` therefore holds in the studio for about as long as it would with a spoken line, which is an estimate and not the time of any particular voice. Every action that starts at or after a wait is delayed by its hold; to keep an action with the line, start it before the wait. `show` lists such an action's row with the time it was written for and the action whose wait moved it (`written for 0.5 s, after the hold at turn`), and the hold's row names the action.
 
 | Verb | Kind | Does |
 |---|---|---|
@@ -480,12 +480,18 @@ To change what a step says, edit its entry in the wording being played: for exam
 ## camera: parts, shots and layouts
 
 `parts` names selections (`"tens": "ten"`). A shot frames parts and an optional `region`, with a
-`margin`: `"trade": {"frame": ["tradedTen", "arrow", "ones"]}`. A step's `shot` is used only in a
+`margin`: `"trade": {"frame": ["tradedTen", "arrow", "ones"]}`. A `region` is a rectangle
+`[x, y, width, height]` in the drawing's units, with `x` and `y` its top left corner and *y* down:
+`"sky": {"region": [0, 0, 1000, 200], "margin": 20}` frames the top fifth of the stage. A step's `shot` is used only in a
 layout with `camera: true`. A step with no `shot` keeps the shot of the step before it, the first
 the `opening` shot, and with neither frames the whole drawing. When a step's shot frames
 differently from the one before, the camera moves first (0.9 seconds in the standard style) and the
 step's actions start after the move, so an action at 0 starts at 0.9, as `show` lists it; the
-step's line still begins at 0. In a step where a `set` changes a value, the shot is framed round what its parts cover at
+step's line still begins at 0. To go to a different view at once, as from a diagram to what is
+seen standing on a planet, give the step `"camera": "cut"`: the camera is on the step's shot from its
+first frame, there is no lead, and its actions start at their own times; only a step whose shot
+differs from the one before it changes. Cut when the new shot is a different place, not a nearer or
+farther look at the same one; a cover faded over the drawing to hide a move is not needed. In a step where a `set` changes a value, the shot is framed round what its parts cover at
 every value of the change, and the camera holds that frame throughout: a plant that grows during the step is
 inside the picture from the start, and the seed it grows from is drawn small. Write the shot to frame the
 plant as it will be; the step that follows is framed at the value the change left. To have the camera in close
@@ -506,7 +512,10 @@ another shape the player scales that picture to fit inside, with margins, and ne
 `show` says how much of the area the picture covers as `fills` in its `camera`, which is the layout's
 ratio over the area's, or the area's over the layout's, whichever is smaller: an 880 by 800 layout shown
 in the Wide preview, at ratio 1.78, fills 0.62 of the area, so it is shown with wide margins at the
-sides. To fill a Wide area, give a layout whose `size` is that shape (this topic, below). What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
+sides. To fill a Wide area, give a layout whose `size` is that shape (this topic, below). What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. An element whose bounds
+contain the shot's region, such as a backdrop, a sky or a cover that spans it, is not dimmed, wherever its middle
+lies; one that does not reach the whole region is dimmed by its middle as any other. `fixed: true` also stops the
+dimming, but draws the element outside the camera, above everything. A shot's `up`
 turns the picture so that a direction in the drawing, in degrees clockwise from twelve, points to
 the top, with text kept level: to look along a sight line drawn at angle `a`, write
 `"fromEarth": {"frame": ["home", "chosen"], "up": "a"}`. The camera turns the shorter way during its
@@ -566,7 +575,10 @@ removes one and the fifth removes the declaration. Removing the last entry with 
 leaves an empty `areas`, which is a `schema` error; remove `/areas` instead. A range that
 disagrees with the layouts is accepted with an `areas` warning, which means a declared range and
 a layout's `suits` disagree; when you change a range, change the `suits` of the layouts on each
-side of it in the same patch.
+side of it in the same patch. A range that does not contain the shape of its layout's `size` (the
+width over the height) has an `areas` warning too, which says that the layout is shown with margins in
+that range: the picture keeps the layout's shape, so give the layout a `size` of the range's shape, or
+declare the shape the `size` has.
 
 The rule for `areas`: the person ticks a shape that an existing layout serves, which writes
 `areas` only. When you add a layout for a shape, because the person asked for a different
@@ -612,8 +624,8 @@ the problem's values, a time, then the message.
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number. |
 | `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. |
 | `range` | A problem outside the parameters. |
-| `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, or that `suits` depends on the area's size; change the range or the layout's `suits`, or add the missing entry. |
+| `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |
-| `colour` | A warning, made in each appearance the document is made for: a colour that is hard to see (on the light or dark background, or on its own tint), two colours drawn together that may look alike to some colour-blind viewers, in `maths` a colour near an operation's, or a colour with no `cue`. The message gives the measurement and, for contrast, the nearest colour that shows. |
+| `colour` | A warning, made in each appearance the document is made for: a colour that is hard to see (a stroke or text on the light or dark background, text on its own tint, or a colour drawn only as a fill and close to the background), two colours drawn together that may look alike to some colour-blind viewers, two names for one colour (use one), a colour of your own named in a step that also draws an operation's standard colour (topic `colour`), in `maths` a colour near an operation's, or a colour with no `cue`. The message gives the measurement and, for contrast, the nearest colour that shows. |
 | `override` | A warning that the document changes an operation's colour in `maths` (topic `colour`). It stays while the override does; it is the person's choice, made after the explanation. `open` has none. |
 | `capability` | A kind, verb or key used without its capability in `requires` (`components.arithmetic`, `drawing.turn` or `drawing.follow`), or one this studio does not draw. |
