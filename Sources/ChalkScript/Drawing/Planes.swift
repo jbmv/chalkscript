@@ -249,10 +249,15 @@ extension Camera {
     }
 
     /// The camera's pose among `space`'s planes.
-    public func pose(in space: PlaneSpace) -> CameraPose {
+    public func pose(in space: PlaneSpace) -> CameraPose { fitted(in: space).pose }
+
+    /// The pose, the share of the viewport that what the camera frames covers once it is fitted
+    /// through the perspective (1 for a flat shot, less where the region is foreshortened), and whether
+    /// some of what it frames lies behind the eye, so that nothing could be fitted.
+    public func fitted(in space: PlaneSpace) -> (pose: CameraPose, coverage: Double, behind: Bool) {
         if let blend {
             let tilting = blend.a.tilt != blend.b.tilt || blend.a.plane != blend.b.plane
-            return CameraPose.between(blend.a.pose(in: space), blend.b.pose(in: space), blend.p, tilting: tilting)
+            return (CameraPose.between(blend.a.pose(in: space), blend.b.pose(in: space), blend.p, tilting: tilting), 1, false)
         }
         let plane = space.placement(self.plane)
         let mid = CGPoint(x: view.midX, y: view.midY)
@@ -265,6 +270,8 @@ extension Camera {
         // the camera zooms out until the box round it as the picture shows it fits the viewport as a
         // flat shot's region does, and the picture is moved so that box is centred. The move is a
         // shift of the lens, not a turn, so the perspective does not change.
+        var coverage = 1.0
+        var behind = false
         if tilt != 0 {
             let box = focus ?? view
             let fitted = corners(of: box) + [CGPoint(x: box.midX, y: box.midY)]
@@ -274,6 +281,13 @@ extension Camera {
                 let ys = shown.map { Double($0.y) }
                 let (x0, x1, y0, y1) = (xs.min()!, xs.max()!, ys.min()!, ys.max()!)
                 let over = max((x1 - x0) / Double(viewport.width), (y1 - y0) / Double(viewport.height))
+                // The area the region's four corners enclose in the picture, after the fit scales it by 1 / over.
+                var area = 0.0
+                for k in 0..<4 {
+                    let (a, b) = (shown[k], shown[(k + 1) % 4])
+                    area += Double(a.x * b.y - b.x * a.y)
+                }
+                coverage = abs(area) / 2 / (over * over) / Double(viewport.width * viewport.height)
                 if over > 0 {
                     pose.k /= over
                     let c = pose.centre
@@ -281,9 +295,11 @@ extension Camera {
                     let my = Double(c.y) + ((y0 + y1) / 2 - Double(c.y)) / over
                     pose.centre = CGPoint(x: 2 * Double(c.x) - mx, y: 2 * Double(c.y) - my)
                 }
+            } else {
+                behind = true
             }
         }
-        return pose
+        return (pose, coverage, behind)
     }
 }
 
@@ -457,16 +473,22 @@ struct PlaneStage {
     /// Text or a tag drawn level, facing the picture, at its anchor's place in it, at the size the
     /// picture shows its plane there (EXP-18).
     private func level(_ kind: SceneElement.Kind, anchor: CGPoint, _ t: CGAffineTransform, _ plane: PlanePlacement, _ element: SceneElement, in context: inout GraphicsContext) {
-        let at = anchor.applying(t)
-        guard let s0 = pose.project(plane.world(at)), let s = scale(at: at, on: plane) else { return }
-        let grown = Double(sqrt(abs(t.a * t.d - t.b * t.c)))
-        let k = CGFloat(s * (grown > 0 ? grown : 1))
+        guard let (s0, k) = levelPlace(anchor, t, plane) else { return }
         let map = CGAffineTransform(translationX: -anchor.x, y: -anchor.y)
             .concatenating(CGAffineTransform(scaleX: k, y: k))
             .concatenating(CGAffineTransform(translationX: s0.x, y: s0.y))
         var layer = context
         layer.concatenate(map)
         drawing.draw(kind, strokeWidth: element.strokeWidth, in: &layer)
+    }
+
+    /// Where text anchored at `anchor` stands in the picture, and by how much it is scaled there: the
+    /// scale of its plane at that point and of the element's own transform.
+    func levelPlace(_ anchor: CGPoint, _ t: CGAffineTransform, _ plane: PlanePlacement) -> (CGPoint, CGFloat)? {
+        let at = anchor.applying(t)
+        guard let s0 = pose.project(plane.world(at)), let s = scale(at: at, on: plane) else { return nil }
+        let grown = Double(sqrt(abs(t.a * t.d - t.b * t.c)))
+        return (s0, CGFloat(s * (grown > 0 ? grown : 1)))
     }
 
     private func polyline(_ points: [CGPoint]) -> Path {
@@ -563,5 +585,166 @@ struct PlaneStage {
             }
         }
         return out.isEmpty ? nil : out
+    }
+}
+
+// MARK: What a camera in space shows
+
+/// Where a camera in space stands and what it sees, in the drawing's units (EXP-18).
+public struct SpaceCamera: Equatable, Sendable {
+    public var tilt: Double
+    /// The direction it faces, in degrees clockwise from twelve.
+    public var facing: Double
+    /// The plane the shot is on; nil for the ground.
+    public var plane: String?
+    public var eye: Vec3
+    public var looksAt: Vec3
+    /// The vertical angle of view, in degrees.
+    public var lens: Double
+}
+
+extension Camera {
+    /// Where the camera stands, and what it looks at, among `space`'s planes.
+    public func spaceCamera(in space: PlaneSpace) -> SpaceCamera {
+        let pose = pose(in: space)
+        return SpaceCamera(tilt: pose.tilt, facing: pose.heading, plane: plane, eye: pose.eye, looksAt: pose.look, lens: space.lens)
+    }
+}
+
+/// What a still of a scene seen in space shows: the size each text is drawn at, and each element
+/// that cannot be seen, with why.
+public struct SpaceReport: Equatable, Sendable {
+    public struct Text: Equatable, Sendable {
+        public var id: String
+        /// The size it is drawn at, in the scene's units, at its anchor.
+        public var size: Double
+        /// How strongly it is dimmed, 0 to 1.
+        public var dimming: Double
+    }
+
+    public struct Hidden: Equatable, Sendable {
+        public enum Why: Equatable, Sendable {
+            /// Its middle lies inside the filled shape `by`, of the plane `plane` (nil for the ground), which is drawn after its own.
+            case behindPlane(plane: String?, by: String)
+            case outsideThePicture
+            case behindTheCamera
+        }
+
+        public var id: String
+        public var why: Why
+        /// How strongly it is dimmed, 0 to 1: an element out of shot is not meant to be seen.
+        public var dimming: Double
+        /// Whether it is only a line, which may run behind a plane without a fault, as a grid does.
+        public var isLine: Bool
+    }
+
+    public var texts: [Text] = []
+    public var hidden: [Hidden] = []
+}
+
+extension SpaceReport {
+    /// The smallest a text is drawn at before a document is warned of it: two thirds of the body size.
+    public static var smallestText: Double { (DocumentFilm.textDefaults["body"]?.0 ?? 26) * 2 / 3 }
+}
+
+extension PlaneStage {
+    /// What `scene`, drawn through this stage's camera, shows of each text and each element.
+    func report(_ scene: Scene) -> SpaceReport {
+        var report = SpaceReport()
+        let moving = scene.elements.filter { $0.isVisible && !$0.fixed }
+        let planes = order(moving)
+        let viewport = camera.viewport
+        for element in moving {
+            let own = space.plane(ofElement: element.id)
+            let placement = space.placement(own)
+            for (text, anchor, size, transform) in texts(of: element, transform: element.transform) {
+                guard let (_, k) = levelPlace(anchor, transform, placement) else { continue }
+                report.texts.append(.init(id: text, size: size * Double(k), dimming: dimming(of: element)))
+            }
+            guard let c = element.centre else { continue }
+            let dimming = dimming(of: element)
+            let depth = pose.camera(placement.world(c)).z
+            let why: SpaceReport.Hidden.Why?
+            if depth <= pose.near {
+                why = .behindTheCamera
+            } else if let s = pose.project(placement.world(c)), !viewport.contains(s) {
+                why = .outsideThePicture
+            } else if let s = pose.project(placement.world(c)), let covered = covering(s, after: own, in: planes, moving) {
+                why = covered
+            } else {
+                why = nil
+            }
+            if let why {
+                var line = false
+                switch element.kind {
+                case .rule, .divider: line = true
+                case let .shape(_, paint): line = paint.fill == nil
+                default: break
+                }
+                report.hidden.append(.init(id: element.id, why: why, dimming: dimming, isLine: line))
+            }
+        }
+        return report
+    }
+
+    /// The filled shape, on a plane drawn after `own`, that the picture point `s` lies inside.
+    private func covering(_ s: CGPoint, after own: String?, in planes: [String?], _ elements: [SceneElement]) -> SpaceReport.Hidden.Why? {
+        guard let k = planes.firstIndex(where: { $0 == own }) else { return nil }
+        for later in planes[(k + 1)...] {
+            let placement = space.placement(later)
+            for element in elements where space.plane(ofElement: element.id) == later {
+                for (id, path, transform, opacity) in fills(of: element, transform: element.transform) where opacity >= 0.5 {
+                    if let shown = project(path, transform, placement, closing: true), shown.contains(s) {
+                        return .behindPlane(plane: later, by: id)
+                    }
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The filled shapes of `element`, or of its group's members, with their paths and transforms.
+    private func fills(of element: SceneElement, transform t: CGAffineTransform) -> [(String, Path, CGAffineTransform, Double)] {
+        switch element.kind {
+        case let .shape(outline, paint) where paint.fill != nil:
+            return [(element.id, StageDrawing.path(outline), t, element.opacity)]
+        case let .group(children):
+            return children.filter(\.isVisible).flatMap { fills(of: $0, transform: $0.transform.concatenating(t)).map { ($0.0, $0.1, $0.2, $0.3 * element.opacity) } }
+        default:
+            return []
+        }
+    }
+
+    /// The text of `element`, or of its group's members: the id, the anchor, the size it is set at
+    /// and the transform it is drawn through.
+    private func texts(of element: SceneElement, transform t: CGAffineTransform) -> [(String, CGPoint, Double, CGAffineTransform)] {
+        switch element.kind {
+        case let .words(text, set) where !text.isEmpty: return [(element.id, set.at, set.size, t)]
+        case let .label(text, at) where !text.isEmpty: return [(element.id, at, Components.labelSize, t)]
+        case let .text(text, at, style) where !text.isEmpty:
+            let size: Double =
+                switch style {
+                case .label: Components.labelSize
+                case .heading: Components.headingSize
+                case .worked: Components.workedSize
+                case .problem: Components.problemSize
+                case .note: Components.noteSize
+                }
+            return [(element.id, at, size, t)]
+        case let .group(children):
+            return children.filter(\.isVisible).flatMap { texts(of: $0, transform: $0.transform.concatenating(t)) }
+        default:
+            return []
+        }
+    }
+}
+
+extension Scene {
+    /// What this scene shows of its texts and elements, when it is seen in space; nil otherwise.
+    public var spaceReport: SpaceReport? {
+        guard PlaneStage.draws(self), let space, let camera else { return nil }
+        let stage = PlaneStage(
+            pose: camera.pose(in: space), space: space, drawing: StageDrawing(colour: { _ in RGB(red: 0, green: 0, blue: 0) }, fonts: .system), camera: camera)
+        return stage.report(self)
     }
 }

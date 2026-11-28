@@ -238,6 +238,87 @@ struct PlanesTests {
         #expect(try refusal(arrow).first?.message.contains("pointer lies on the plane sky and earth on the ground") == true)
     }
 
+    // MARK: checking a tilted shot without watching it
+
+    /// The warnings the player gives `json`, which it plays without an error.
+    func warnings(_ json: JSONValue) throws -> [DocumentFinding] {
+        let reading = reading(json)
+        let doc = try #require(reading.document)
+        #expect(reading.findings.errors.isEmpty, "\(reading.findings)")
+        return try DocumentExplainer(document: doc, problem: [:]).resolved.findings
+    }
+
+    func matching(_ found: [DocumentFinding], _ path: String, _ text: String...) -> Bool {
+        found.contains { $0.path == path && text.allSatisfy($0.message.contains) }
+    }
+
+    @Test func aDocumentWhoseTiltedShotsAreSoundGivesNoFinding() throws {
+        #expect(try warnings(Self.json).isEmpty)
+    }
+
+    @Test func aRegionThatLiesPartlyBehindTheCameraIsRefused() throws {
+        // A wide lens, looking level along the ground at a region that is deeper than the camera is far from it.
+        let wide = Self.json.setting("/style", try JSONValue.parse(#"{ "motion": { "camera": { "lens": 120 } } }"#))
+            .setting("/shots/level", try JSONValue.parse(#"{ "frame": ["top"], "margin": 20, "tilt": 90 }"#))
+            .setting("/steps/back/shot", .string("level"))
+        let found = try refusal(wide)
+        #expect(matching(found, "/shots/level", "step back", "partly behind the camera", "lower its tilt"), "\(found)")
+    }
+
+    @Test func aRegionForeshortenedToASliverIsWarnedOf() throws {
+        let steep = Self.json.setting("/shots/overview/tilt", .number(80))
+        let found = try warnings(steep)
+        #expect(matching(found, "/shots/overview", "covers 17 percent of the picture at tilt 80", "foreshortened", "lower the tilt"), "\(found)")
+        #expect(try warnings(Self.json.setting("/shots/overview/tilt", .number(55))).isEmpty)
+    }
+
+    @Test func anEyeBelowTheGroundIsRefused() throws {
+        // A panel stood in a pit: its region lies below the ground, and so does a camera that looks level at it.
+        let pit = Self.json.setting("/planes/sky/height", .number(-400))
+        let found = try refusal(pit)
+        #expect(matching(found, "/shots/sky", "below the ground", "raise the plane"), "\(found)")
+    }
+
+    @Test func anEyeBehindThePlaneAShotFramesIsRefusedAndTheMessageSaysHowToTurnIt() throws {
+        // Facing east, the camera stands west of a panel that faces west, and sees its back.
+        let behind = Self.json.setting("/shots/sky/up", .number(90))
+        let found = try refusal(behind)
+        #expect(matching(found, "/shots/sky", "behind the plane sky", "would see its back", "a toward of 90"), "\(found)")
+    }
+
+    @Test func aStillThatShowsTheBackOfAPlaneIsWarnedOf() throws {
+        // Facing east from beyond the Earth, the camera stands west of the panel, which faces west.
+        let from = Self.json.setting("/shots/overview/up", .number(90)).setting("/planes/sky/at", try JSONValue.parse("[500, 260]"))
+        let found = try warnings(from)
+        #expect(matching(found, "/planes/sky", "step back", "the back of the plane sky", "toward"), "\(found)")
+    }
+
+    @Test func anElementInShotThatAPlaneHidesIsNamedAndOneOutOfShotIsNot() throws {
+        // A label on the ground just beyond the panel, in the overview that frames it, is covered by the panel.
+        let behind = Self.json
+            .setting("/elements/labelFar", try JSONValue.parse(#"{ "kind": "text", "at": [210, 200], "anchor": "middle", "style": "body", "text": "label" }"#))
+            .setting("/parts/top", .string("earth + orbit + labelEarth + labelFar"))
+        let found = try warnings(behind)
+        #expect(matching(found, "/elements/labelFar", "step back", "labelFar is behind the plane sky", "under card", "not dimmed"), "\(found)")
+        // What the panel hides while the camera looks at it is out of shot and dimmed, and is not named.
+        #expect(!found.contains { $0.path == "/elements/labelEarth" || $0.path == "/elements/earth" }, "\(found)")
+        // The same label, seen in the shot, is on the picture's report of the step with what hides it.
+        let e = try explainer(behind)
+        let report = try #require(e.cameraReport(step: 3, at: .infinity, areaRatio: 1.775).seen)
+        let hidden = try #require(report.hidden.first { $0.id == "labelFar" })
+        #expect(hidden.why == .behindPlane(plane: "sky", by: "card") && hidden.dimming < 0.05)
+    }
+
+    @Test func textDrawnSmallOnARecedingPlaneIsWarnedOf() throws {
+        let tiny = Self.json
+            .setting("/elements/fine", try JSONValue.parse(#"{ "kind": "text", "at": [790, 150], "anchor": "middle", "style": "body", "size": 5, "text": "label" }"#))
+            .setting("/parts/top", .string("earth + orbit + labelEarth + fine"))
+        let found = try warnings(tiny)
+        #expect(matching(found, "/elements/fine", "step back", "the text fine is drawn at 14.7", "two thirds of the body size", "larger size"), "\(found)")
+        // A text of the body size at the sky panel's own scale is not warned of.
+        #expect(!matching(try warnings(Self.json), "/elements/seeLabel", "the text"))
+    }
+
     // MARK: the camera
 
     @Test func aFlatShotInADocumentWithPlanesIsSeenAsTheFlatCameraSeesIt() throws {

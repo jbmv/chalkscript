@@ -12,8 +12,9 @@ import Foundation
 public struct DocumentExplainer: Explainer {
     public let document: ExplainerDocument
     public let problem: [String: DocumentValue]
-    /// The document resolved for the problem and the layout it is drawn in.
-    public let resolved: ResolvedExplainer
+    /// The document resolved for the problem and the layout it is drawn in, with the warnings that
+    /// the camera's tilted shots give (EXP-18).
+    public private(set) var resolved: ResolvedExplainer
     let area: CGSize?
     /// The area the document was laid out for and the one it was given; nil when no area was given.
     public let areaUse: AreaUse?
@@ -47,6 +48,11 @@ public struct DocumentExplainer: Explainer {
         self.resolved = resolved
         self.area = laidOutFor
         self.areaUse = use
+        if film.painter.space != nil, resolved.camera {
+            let found = checkSpace()
+            if !found.errors.isEmpty { throw DocumentRefusal(findings: found.errors) }
+            self.resolved.findings += found.warnings
+        }
     }
 
     public var playback: DocumentPlayback { resolved.playback }
@@ -129,6 +135,10 @@ public struct DocumentExplainer: Explainer {
         /// The share of the drawing area that the layout's picture covers: 1 when the layout has the area's shape,
         /// and less where it is scaled to fit inside with margins, which is whenever the shapes differ.
         public var fills: Double
+        /// For a shot seen in space (`drawing.planes`): where the camera stands and looks, the plane it is on, and its tilt.
+        public var space: SpaceCamera?
+        /// For a shot seen in space: what each text is drawn at and what cannot be seen, at that moment.
+        public var seen: SpaceReport?
     }
 
     /// The camera `t` seconds into step `step` on its own clock, or at its end for a `t` past it, as a
@@ -141,9 +151,21 @@ public struct DocumentExplainer: Explainer {
         let c = t >= s.duration ? film.endCamera(step: step, shot: s.shot) : camera(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.holds))
         // Once a `frame` has begun, the shot is the one it moves to, which follows nothing.
         let frame = t >= s.duration ? film.frameMoves[step].last : film.frameMoves[step].last { $0.start <= t + 1e-9 }
-        return CameraReport(
+        var report = CameraReport(
             shot: frame?.shot ?? s.shot, follows: frame == nil ? film.followCameras[step]?.value : nil, view: c?.view, scale: c.map { Double($0.scale) },
             up: c?.up ?? 0, fills: fills)
+        if let c, c.isSpatial, let space = film.painter.space {
+            report.space = c.spaceCamera(in: space)
+            report.seen = (t >= s.duration ? still(after: step) : scene(step: step, at: t)).spaceReport
+        }
+        return report
+    }
+
+    /// Where the camera stands and looks `t` seconds into step `step` on its own clock, when it is seen in space.
+    public func spaceCamera(step: Int, at t: Double) -> SpaceCamera? {
+        guard film.cameraOn, step >= 0, step < resolved.steps.count, let space = film.painter.space,
+              let c = camera(step, at: t, holdingAt: nil), c.isSpatial else { return nil }
+        return c.spaceCamera(in: space)
     }
 
     /// When, on step `step`'s own clock, the camera moves (EXP-18): its lead, where it has one, and each
@@ -226,5 +248,92 @@ public struct DocumentExplainer: Explainer {
         }
         guard s.lead > 0, let a = from, let b = to else { return to }
         return Camera.between(a, b, film.cameraMove.fraction(at: Motion.settled(t, toEnd: film.cameraMove.end, heldAt: wait)))
+    }
+}
+
+// MARK: checking a tilted shot without watching it
+
+extension DocumentExplainer {
+    /// The least share of the picture that the region a tilted shot frames may cover, once fitted, before
+    /// the document is warned that it frames something tiny.
+    static let smallestCoverage = 0.3
+
+    /// What is wrong with the shots seen in space, at each step's still and at the start, middle and end
+    /// of each camera move: errors for a region behind the camera, an eye below the ground or behind the
+    /// plane a shot frames, and warnings for a region foreshortened to a small part of the picture, the back of a plane,
+    /// an element in shot that is hidden, and text drawn too small (EXP-18).
+    func checkSpace() -> [DocumentFinding] {
+        guard let space = film.painter.space else { return [] }
+        var out: [DocumentFinding] = []
+        var seen = Set<String>()
+        func add(_ severity: DocumentFinding.Severity, _ path: String, _ message: String, time: Double? = nil) {
+            guard seen.insert(path + message).inserted else { return }
+            var f = DocumentFinding(severity, .eval, path, values: problem, message)
+            f.time = time
+            out.append(f)
+        }
+        func n(_ x: Double) -> String { Canonical.number((x * 10).rounded() / 10) }
+        func place(_ v: Vec3) -> String { "\(n(v.x)), \(n(v.y)), \(n(v.z)) high" }
+        func name(_ plane: String?) -> String { plane.map { "the plane \($0)" } ?? "the ground" }
+
+        func checkCamera(_ c: Camera, step: String, t: Double) {
+            guard c.isSpatial else { return }
+            let (pose, coverage, behind) = c.fitted(in: space)
+            let shot = c.shot ?? "the whole drawing"
+            let path = c.shot.map { DocumentPath.join("/shots", $0) } ?? DocumentPath.join("/steps", step)
+            if behind {
+                add(.error, path, "step \(step): shot \(shot) frames a region that lies partly behind the camera, which stands at \(place(pose.eye)); lower its tilt, frame less of \(name(c.plane)), or move the plane further from the camera's side", time: t)
+            }
+            if coverage < Self.smallestCoverage {
+                add(.warning, path, "step \(step): the region shot \(shot) frames covers \(Canonical.number((coverage * 100).rounded())) percent of the picture at tilt \(n(c.tilt)), because \(name(c.plane)) is foreshortened; lower the tilt or frame a smaller region", time: t)
+            }
+            if pose.eye.z < -1e-6 {
+                add(.error, path, "step \(step): the camera's eye is below the ground, at \(place(pose.eye)), in shot \(shot), so it would look up through the ground; raise the plane it frames (its height) or frame a part of it that is above the ground", time: t)
+            }
+            if c.blend == nil, let plane = c.plane, let placement = space.planes[plane],
+               placement.normal.dot(pose.eye - placement.base) < -1e-6 {
+                add(.error, path, "step \(step): the camera is behind the plane \(plane) that shot \(shot) frames, at \(place(pose.eye)), so it would see its back; give \(plane) a toward of \(n(c.up)), the direction the shot faces, so that it is read the right way up", time: t)
+            }
+        }
+
+        func checkStill(_ scene: Scene, step: String) {
+            guard let c = scene.camera, c.isSpatial, let report = scene.spaceReport else { return }
+            let eye = c.pose(in: space).eye
+            for text in report.texts where text.dimming < 0.5 && text.size < SpaceReport.smallestText {
+                let element = String(text.id.split(separator: ".", maxSplits: 1).first ?? "")
+                add(.warning, DocumentPath.join("/elements", element), "step \(step): the text \(text.id) is drawn at \(n(text.size)) in the still, less than \(n(SpaceReport.smallestText)), two thirds of the body size, because its plane recedes; move it nearer the camera, give it a larger size, or frame less of the plane")
+            }
+            for h in report.hidden where h.dimming < 0.05 && !h.isLine {
+                let element = String(h.id.split(separator: ".", maxSplits: 1).first ?? "")
+                let why: String =
+                    switch h.why {
+                    case let .behindPlane(plane, by): "behind \(name(plane)), under \(by)"
+                    case .outsideThePicture: "outside the picture"
+                    case .behindTheCamera: "behind the camera"
+                    }
+                add(.warning, DocumentPath.join("/elements", element), "step \(step): \(element) is \(why) in the still and is not dimmed, so it cannot be seen; move it, put it on the plane that is drawn over it, or frame a region that leaves it out")
+            }
+            let shown = Set(scene.elements.filter { $0.isVisible && !$0.fixed }.compactMap { space.plane(ofElement: $0.id) })
+            for plane in shown.sorted() where plane != c.plane {
+                guard let placement = space.planes[plane], placement.normal.dot(eye - placement.base) < -1e-6 else { continue }
+                add(.warning, DocumentPath.join("/planes", plane), "step \(step): the still shows the back of the plane \(plane), so its drawing reads mirrored; give it a toward that faces the camera, which looks toward \(n(c.up))")
+            }
+        }
+
+        for (k, step) in resolved.steps.enumerated() {
+            var moments: [Double] = []
+            if step.lead > 0 {
+                let move = film.cameraMove
+                moments += [move.at, move.at + move.duration / 2, move.end]
+            }
+            for f in film.frameMoves[k] where f.duration > 0 { moments += [f.start, f.start + f.duration / 2, f.end] }
+            for t in moments {
+                if let c = camera(k, at: t, holdingAt: nil) { checkCamera(c, step: step.name, t: t) }
+            }
+            let still = self.still(after: k)
+            if let c = still.camera { checkCamera(c, step: step.name, t: step.duration) }
+            checkStill(still, step: step.name)
+        }
+        return out
     }
 }
