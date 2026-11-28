@@ -42,6 +42,9 @@ public struct DocumentFinding: Equatable, Hashable, Sendable, CustomStringConver
         /// A colour a person may not see, or tell from another colour drawn with it, or no
         /// statement of what tells its marks apart without colour. Always a warning (EXP-20).
         case colour
+        /// An instance the camera does not dim lies at an edge of the picture, or is cut by it by a sliver.
+        /// Always a warning (EXP-18).
+        case camera
         /// An operation's colour changed in a document of the maths profile. Always a warning
         /// (EXP-6).
         case override

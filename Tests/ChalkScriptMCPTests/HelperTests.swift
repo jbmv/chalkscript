@@ -611,6 +611,69 @@ struct ShowResultTextTests {
             == "showing grow (2 of 2); timeline and picture as Reduce Motion shows the step; the picture is at ratio 1.1; values g 1")
     }
 
+    @Test func whatLiesAtThePicturesEdgeIsListedAndNothingIsSaidSo() throws {
+        func edge(_ id: String, _ side: String, _ distance: String) -> JSONValue {
+            .object(["id": .string(id), "side": .string(side), "distance": .number(distance)])
+        }
+        var result: JSONObject = ["step": .string("pick"), "index": .int(4), "count": .int(8),
+                                  "edges": .array([edge("moonLit[6]", "top", "0"), edge("orbDark[6]", "top", "-5.2")])]
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing pick (4 of 8)\nat the picture's edge, in units inside it, negative where cut: moonLit[6] top 0; orbDark[6] top -5.2")
+        result["edges"] = .array([])
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing pick (4 of 8)\nnothing is at the picture's edge")
+        // The slide is part of the camera's line.
+        result["image"] = .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")])
+        result["camera"] = .object(["shot": .string("disc"), "scale": .number("1.5"), "slid": .array([.number("30"), .number("0")]),
+                                    "fills": .number("1")])
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string?.contains(
+            "camera disc, scale 1.5, slid 30, 0 off the middle of its region, fills 1 of the area") == true)
+    }
+
+    @Test func showSendsSeveralMomentsAndTheBoundsAskedFor() throws {
+        let moments = JSONValue.array([.number("0"), .number("1.5"), .number("3")])
+        let prepared = try HelperTools.prepare("show", ["doc": .string("sprout"), "at": moments, "bounds": .array([.string("plant")])]).get()
+        #expect(prepared.params["at"] == moments && prepared.params["bounds"] == .array([.string("plant")]))
+        #expect(try HelperTools.prepare("show", ["doc": .string("sprout"), "bounds": .bool(true)]).get().params["bounds"] == .bool(true))
+        for bad: JSONValue in [.array([]), .array((0..<10).map { .number("\($0)") }), .array([.string("1")]), .array([.number("-1")])] {
+            let refused = HelperTools.prepare("show", ["doc": .string("sprout"), "at": bad])
+            guard case .failure(let problem) = refused else { Issue.record("\(bad) was accepted"); continue }
+            #expect(problem.message.hasPrefix("The argument at must list from one to nine moments"), "\(problem.message)")
+        }
+        for bad: JSONValue in [.string("all"), .array([]), .array([.number("1")]), .array([.string("")])] {
+            let refused = HelperTools.prepare("show", ["doc": .string("sprout"), "bounds": bad])
+            guard case .failure(let problem) = refused else { Issue.record("\(bad) was accepted"); continue }
+            #expect(problem.message.hasPrefix("The argument bounds must be true"), "\(problem.message)")
+        }
+    }
+
+    @Test func eachMomentOfASheetHasItsLineAndTheBoundsAreListedInTheirUnits() throws {
+        func moment(_ at: String, _ g: String, _ edges: [JSONValue], bounds: [JSONValue]? = nil) -> JSONValue {
+            var m: JSONObject = ["at": .number(at), "values": .object(["g": .number(g)]), "edges": .array(edges),
+                                 "camera": .object(["shot": .string("close"), "scale": .number("2"), "fills": .number("1")])]
+            if let bounds { m["bounds"] = .array(bounds) }
+            return .object(m)
+        }
+        let stem: JSONValue = .object(["id": .string("stem"), "box": .array([.number("398"), .number("217"), .number("6"), .number("203")])])
+        let result: JSONValue = .object([
+            "step": .string("grow"), "index": .int(2), "count": .int(2),
+            "image": .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")]), "ratio": .number("1.1"), "layout": .string("stage"),
+            "moments": .array([moment("0", "0", [], bounds: [stem]),
+                               moment("2", "0.5", [.object(["id": .string("soil"), "side": .string("bottom"), "distance": .number("6")])])])])
+        let text = try #require(HelperTools.render("show", result)).content[0]["text"]?.string
+        #expect(text == "showing grow (2 of 2); the picture is one sheet of 2 moments, each labelled in seconds of the step, at ratio 1.1 in the layout stage\n"
+            + "at 0 s: values g 0; camera close, scale 2, fills 1 of the area; nothing is at the picture's edge; "
+            + "bounds in the drawing's units, x y width height: stem 398 217 6 203\n"
+            + "at 2 s: values g 0.5; camera close, scale 2, fills 1 of the area; "
+            + "at the picture's edge, in units inside it, negative where cut: soil bottom 6", "\(String(describing: text))")
+        // The bounds of a single moment follow the edges, and a list with nothing in it says so.
+        let single: JSONValue = .object(["step": .string("grow"), "edges": .array([]), "bounds": .array([stem])])
+        #expect(try #require(HelperTools.render("show", single)).content[0]["text"]?.string
+            == "showing grow\nnothing is at the picture's edge\nbounds in the drawing's units, x y width height: stem 398 217 6 203")
+        let none: JSONValue = .object(["step": .string("grow"), "bounds": .array([])])
+        #expect(try #require(HelperTools.render("show", none)).content[0]["text"]?.string == "showing grow\nno instance is drawn there")
+    }
+
     @Test func showSendsTheAppearanceAsked() throws {
         let prepared = try HelperTools.prepare("show", ["doc": .string("subtraction"), "appearance": .string("dark"), "image": .bool(true)]).get()
         #expect(prepared.params["appearance"] == .string("dark"))

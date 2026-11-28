@@ -47,15 +47,15 @@ public enum HelperTools {
     [
     {"name":"list","description":"List the documents in the project open in ChalkScript Studio, with each one's hash and counts of errors and warnings.",
      "inputSchema":{"type":"object","additionalProperties":false}},
-    {"name":"read","description":"Read the part of a document to change, at a JSON Pointer such as /steps/trade, not the whole document. The first line of the result is the document's hash, which edit takes as its base.",
+    {"name":"read","description":"Read the part of a document to change, at a JSON Pointer such as /steps/trade, not the whole document. The first line is its hash, which edit takes as its base.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
     {"name":"edit","description":"Change a document by JSON Patch (RFC 6902) made against its current hash. Every operation applies or none does. Returns the new hash and counts of findings, or why the patch was refused.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"show","description":"Play a step in the window: by default the first, for the current problem. Returns its timeline. With image, a picture at second at or of its end, values, camera. reduceMotion: as Reduce Motion shows it.",
-     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":"number","minimum":0},"image":{"type":"boolean"},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"create","description":"Make a new explainer from a title and show it in the window. Its name comes from the title; name sets one, from copies a document. Returns the document to patch; read guide topic new first.",
+    {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
+    {"name":"create","description":"Make a new explainer from a title and show it in the window. name names it, from copies one. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
     {"name":"guide","description":"Read the authoring guide to the explainer format and how to edit it. Without a topic, its list of topics.",
      "inputSchema":{"type":"object","properties":{"topic":{"type":"string"}},"additionalProperties":false}}
@@ -157,10 +157,22 @@ public enum HelperTools {
                     params["appearance"] = appearance
                 }
                 if let at = arguments["at"] {
-                    guard let t = at.double, t >= 0, t.isFinite else {
-                        throw ArgumentProblem(message: "The argument at must be a number of seconds from the step's start, 0 or more, as its timeline gives them.")
+                    if let list = at.array {
+                        guard (1...9).contains(list.count), list.allSatisfy({ ($0.double ?? -1) >= 0 && $0.double?.isFinite == true }) else {
+                            throw ArgumentProblem(message: "The argument at must list from one to nine moments, each a number of seconds from the step's start, 0 or more.")
+                        }
+                    } else {
+                        guard let t = at.double, t >= 0, t.isFinite else {
+                            throw ArgumentProblem(message: "The argument at must be a number of seconds from the step's start, 0 or more, as its timeline gives them.")
+                        }
                     }
                     params["at"] = at
+                }
+                if let bounds = arguments["bounds"] {
+                    guard bounds.bool != nil || bounds.array.map({ !$0.isEmpty && $0.allSatisfy { $0.string?.isEmpty == false } }) == true else {
+                        throw ArgumentProblem(message: "The argument bounds must be true, or an array of names of parts, elements or instances such as leaf[3].")
+                    }
+                    params["bounds"] = bounds
                 }
                 if let image = arguments["image"] {
                     guard image.bool != nil else { throw ArgumentProblem(message: "The argument image must be true or false.") }
@@ -221,8 +233,13 @@ public enum HelperTools {
             let still = result["reduceMotion"]?.bool == true
             if still { text += result["image"] != nil ? "; timeline and picture as Reduce Motion shows the step" : "; timeline as Reduce Motion shows the step" }
             if result["image"] != nil, case .number(let ratio)? = result["ratio"] {
-                text += "; the picture is at "
-                if case .number(let at)? = result["at"] { text += "\(at) s of the step, at " }
+                text += "; the picture is "
+                if let moments = result["moments"]?.array {
+                    text += "one sheet of \(moments.count) moments, each labelled in seconds of the step, at "
+                } else {
+                    text += "at "
+                    if case .number(let at)? = result["at"] { text += "\(at) s of the step, at " }
+                }
                 text += "ratio \(ratio)"
                 if let layout = result["layout"]?.string { text += " in the layout \(layout)" }
                 if let appearance = result["appearance"]?.string { text += ", drawn \(appearance)" }
@@ -231,33 +248,9 @@ public enum HelperTools {
                     text += "; \(ratio) is not a shape the document is made for; drawn at \(drawn) inside it"
                 }
             }
-            if result["image"] != nil, let values = result["values"]?.object, !values.isEmpty {
-                text += "; values " + values.members.compactMap { m -> String? in
-                    if case .number(let n) = m.value { return "\(m.key) \(n)" }
-                    return nil
-                }.joined(separator: ", ")
-            }
+            if result["image"] != nil, let values = valuesText(result["values"]?.object) { text += "; " + values }
             if result["image"] != nil, let camera = result["camera"]?.object {
-                var parts: [String] = []
-                if let shot = camera["shot"]?.string { parts.append(shot + (camera["follows"]?.string.map { " following \($0)" } ?? "")) }
-                if let view = camera["view"]?.array {
-                    let numbers = view.compactMap { v -> String? in if case .number(let n) = v { return n } else { return nil } }
-                    if numbers.count == 4 { parts.append("view \(numbers[0]) \(numbers[1]) \(numbers[2]) by \(numbers[3])") }
-                }
-                if case .number(let scale)? = camera["scale"] { parts.append("scale \(scale)") }
-                if case .number(let fills)? = camera["fills"] { parts.append("fills \(fills) of the area") }
-                // A shot seen in space: the tilt, where the camera stands and looks, and the lens.
-                func point(_ key: String) -> String? {
-                    guard let a = camera[key]?.array else { return nil }
-                    let numbers = a.compactMap { v -> String? in if case .number(let n) = v { return n } else { return nil } }
-                    return numbers.count == 3 ? "\(numbers[0]), \(numbers[1]), \(numbers[2]) high" : nil
-                }
-                if case .number(let tilt)? = camera["tilt"] {
-                    parts.append("tilt \(tilt)" + (camera["plane"]?.string.map { " on the plane \($0)" } ?? ""))
-                    if case .number(let up)? = camera["up"] { parts.append("facing \(up)") }
-                    if let eye = point("eye"), let look = point("looksAt") { parts.append("eye at \(eye), looking at \(look)") }
-                    if case .number(let lens)? = camera["lens"] { parts.append("lens \(lens)") }
-                }
+                let parts = cameraParts(camera)
                 if !parts.isEmpty { text += "; camera " + parts.joined(separator: ", ") }
                 if let texts = camera["texts"]?.array, !texts.isEmpty {
                     let each = texts.prefix(12).compactMap { t -> String? in
@@ -274,6 +267,21 @@ public enum HelperTools {
                     text += "\nnot seen: " + each.joined(separator: "; ") + (hidden.count > 12 ? "; and \(hidden.count - 12) more" : "")
                 }
             }
+            if let edges = result["edges"]?.array { text += "\n" + edgesText(edges) }
+            if let bounds = result["bounds"]?.array { text += "\n" + boundsText(bounds) }
+            // Each moment of a sheet, in the order asked.
+            for moment in result["moments"]?.array ?? [] {
+                guard case .number(let at)? = moment["at"] else { continue }
+                var parts: [String] = []
+                if let values = valuesText(moment["values"]?.object) { parts.append(values) }
+                if let camera = moment["camera"]?.object {
+                    let each = cameraParts(camera)
+                    if !each.isEmpty { parts.append("camera " + each.joined(separator: ", ")) }
+                }
+                if let edges = moment["edges"]?.array { parts.append(edgesText(edges)) }
+                if let bounds = moment["bounds"]?.array { parts.append(boundsText(bounds)) }
+                text += "\nat \(at) s: " + parts.joined(separator: "; ")
+            }
             if let timeline = result["timeline"]?.string, !timeline.isEmpty { text += "\n" + timeline }
             var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]
             if let image = result["image"] {
@@ -286,6 +294,67 @@ public enum HelperTools {
             guard let text = result["text"]?.string else { return nil }
             return .text(text)
         }
+    }
+
+    /// The numbers of an array of values, as written.
+    private static func numbers(_ values: [JSONValue]?) -> [String] {
+        (values ?? []).compactMap { v -> String? in if case .number(let n) = v { return n } else { return nil } }
+    }
+
+    /// `values g 0.5`, for the values a step changes; nil when there are none.
+    static func valuesText(_ values: JSONObject?) -> String? {
+        guard let values, !values.isEmpty else { return nil }
+        return "values " + values.members.compactMap { m -> String? in
+            if case .number(let n) = m.value { return "\(m.key) \(n)" }
+            return nil
+        }.joined(separator: ", ")
+    }
+
+    /// The parts of a camera's line: the shot, its view, scale and slide, how much of the area the picture fills, and
+    /// for a shot seen in space the tilt, where the camera stands and looks, and the lens.
+    static func cameraParts(_ camera: JSONObject) -> [String] {
+        var parts: [String] = []
+        if let shot = camera["shot"]?.string { parts.append(shot + (camera["follows"]?.string.map { " following \($0)" } ?? "")) }
+        let view = numbers(camera["view"]?.array)
+        if view.count == 4 { parts.append("view \(view[0]) \(view[1]) \(view[2]) by \(view[3])") }
+        if case .number(let scale)? = camera["scale"] { parts.append("scale \(scale)") }
+        let slid = numbers(camera["slid"]?.array)
+        if slid.count == 2 { parts.append("slid \(slid[0]), \(slid[1]) off the middle of its region") }
+        if case .number(let fills)? = camera["fills"] { parts.append("fills \(fills) of the area") }
+        func point(_ key: String) -> String? {
+            let n = numbers(camera[key]?.array)
+            return n.count == 3 ? "\(n[0]), \(n[1]), \(n[2]) high" : nil
+        }
+        if case .number(let tilt)? = camera["tilt"] {
+            parts.append("tilt \(tilt)" + (camera["plane"]?.string.map { " on the plane \($0)" } ?? ""))
+            if case .number(let up)? = camera["up"] { parts.append("facing \(up)") }
+            if let eye = point("eye"), let look = point("looksAt") { parts.append("eye at \(eye), looking at \(look)") }
+            if case .number(let lens)? = camera["lens"] { parts.append("lens \(lens)") }
+        }
+        return parts
+    }
+
+    /// What lies at the picture's edge: each instance, the edge and how far inside it, or that nothing does.
+    static func edgesText(_ edges: [JSONValue]) -> String {
+        guard !edges.isEmpty else { return "nothing is at the picture's edge" }
+        let each = edges.prefix(12).compactMap { e -> String? in
+            guard let id = e["id"]?.string, let side = e["side"]?.string, case .number(let distance)? = e["distance"] else { return nil }
+            return "\(id) \(side) \(distance)"
+        }
+        return "at the picture's edge, in units inside it, negative where cut: " + each.joined(separator: "; ")
+            + (edges.count > 12 ? "; and \(edges.count - 12) more" : "")
+    }
+
+    /// The box each instance is drawn in, in the drawing's units.
+    static func boundsText(_ bounds: [JSONValue]) -> String {
+        guard !bounds.isEmpty else { return "no instance is drawn there" }
+        let each = bounds.prefix(60).compactMap { b -> String? in
+            let box = numbers(b["box"]?.array)
+            guard let id = b["id"]?.string, box.count == 4 else { return nil }
+            return "\(id) \(box.joined(separator: " "))"
+        }
+        return "bounds in the drawing's units, x y width height: " + each.joined(separator: "; ")
+            + (bounds.count > 60 ? "; and \(bounds.count - 60) more" : "")
     }
 
     static func counts(_ errors: Int?, _ warnings: Int?) -> String {

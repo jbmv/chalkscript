@@ -939,10 +939,10 @@ one plane, or on a plane other than its own, is an `eval` finding that names the
 still shows every other plane that is in view.
 
 A shot's region is the box round its parts' regions and its `region`, grown by its margin. A shot
-with no region frames the drawing's extent (section 10.3). A shot with `up` turns the picture so
+with no region frames the drawing's extent grown by its margin (section 10.3). A shot with `up` turns the picture so
 that the direction `up` points to its top: to look along a line drawn at angle `a`, the shot's
 `up` is `a`. A player that ignores `up` shows the view unturned, so `up` needs no capability. `opening` names the shot before the
-first step; without it the camera starts on the drawing's extent.
+first step; without it the camera starts on the drawing's extent grown by the style's camera margin.
 
 ### 10.2 When the camera is used
 
@@ -957,6 +957,17 @@ past it; the drawing's *extent* is the box round the bounds of every instance th
 its place. To frame a shot, the player grows the shot's region about its middle to the viewport's
 shape, then slides it, where it fits, to lie inside the box round the extent and the region, and
 centres it on that box where it does not fit. It maps the view uniformly onto the viewport.
+
+A shot with no region is framed round the drawing's extent grown by the shot's margin, and so is the camera where
+a step has neither a shot nor an `opening` before it to hold, with the style's camera margin (12), as a shot is
+framed round its region grown by its margin, so that no instance lies on the edge of the picture. Such a view is
+twice the margin wider and taller than the extent before it is grown to the viewport's shape. A document that wants the extent flush on an edge gives the shot a
+`region` round it and a `margin` of 0. A player that framed the extent without the margin would show the same
+drawing a few percent larger, so the margin needs no capability.
+
+The slide moves the view's middle off the middle of the shot's region grown by its margin, as a close shot near the
+edge of the drawing is kept full of drawing. A region widened on the side the view slid from centres it. A tool
+that reports the camera gives the slide as the distance from the middle of that region to the middle of the view.
 
 A step in which a `set` changes a value is framed over the change, unless its shot follows the value
 (section 10.4). Its shot's region is the box
@@ -1008,6 +1019,17 @@ the picture shows it, lies outside the box round the shot's region as the pictur
 the feather (24 units) as the picture shows it at the region's middle. In the oblique view of a diagram, the panel
 standing beyond it, outside the shot, is dimmed. An element on the shot's plane whose bounds contain the region is not dimmed.
 During a move the dimming fades between the two shots'. A shot of the whole drawing frames the extent of the ground.
+
+A validator may find an instance at the edge of the picture. An instance the camera does not dim, drawn at least
+5 percent opaque, that is smaller than the picture along an axis, *is at an edge* of the picture, in the units of the
+picture, when the box it is drawn in (round its outline and half its stroke, its text as set, or its arrow with
+its head, carried through the camera) lies within 1 percent of the picture's shorter side of that edge on the
+inside, or is cut by that edge by from 2 to 50 percent of the box's size along that axis. A cut of less is a stroke running off the picture, and one of more is an instance entering or leaving it. It is judged at each
+step's still, at each checked value of each change (section 10.1) at which the camera is not moving, and at each
+tenth of a second of the step's clock at which the camera is not moving, leaving out the instances an action of the
+step is acting on at that moment, other than a `set` of a value. The finding is a warning of code `camera`
+(section 21) for the step, naming the instances, the edges, the distances in the drawing's units and the moments. A shot seen in space is not
+judged here, since what it hides is found by the checks of section 9.8.
 
 ### 10.4 The camera's move
 
@@ -1964,6 +1986,7 @@ A reader and a validator report *findings*. Each has:
 | `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that changes more than once in the step, or frames no part or region, or in which a `frame` runs while the camera follows, names the step (section 10.4). A `frame` that starts with another or overlaps another, or starts before the change a following shot follows ends (section 13.15), names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. |
 | `motion` | A motion a learner may not follow (sections 10.4 and 13.15): a `frame` with another action running during it, or a wait for the voice inside it; a followed change with another action running, or shorter than the camera's move; a followed region that does not change steadily by a quarter, or whose share of the view does not (section 10.4). An error in a profile whose `motion` is `rules`, and a warning in one whose `motion` is `advice`, which gives the reason and says that the `maths` profile refuses it. It has the problem's `values`. |
 | `range` | A problem outside the parameters' ranges. |
+| `camera` | A warning for a step in which an instance that the camera does not dim lies at an edge of the picture, or is cut by it by a sliver (section 10.3). Its path is the step's, and its `time` is the step's clock at the moment of the instance that lies nearest the edge, or absent where that is the still. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |
 | `override` | An operation's colour that the document changes, in a profile whose `overrides` is `explained` (a warning; section 16.7). |

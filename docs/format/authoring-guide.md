@@ -26,7 +26,7 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   each sample, so an edit can be accepted and still report an error for some sample.
 - `create {title, name?, from?}`: makes a new document in the project and shows it in the window
   (topic `new`). The result gives the document, so it need not be read.
-- `show {doc, step?, problem?, ratio?, appearance?, at?, image?, reduceMotion?}`: plays a step in the window and
+- `show {doc, step?, problem?, ratio?, appearance?, at?, image?, bounds?, reduceMotion?}`: plays a step in the window and
   returns the step's timeline (below). `problem` is an object of parameter values, such as
   `{"a": 54, "b": 26}`; without it the window's current problem is played. Ask for `image` only
   when the person cannot see the window. `ratio`, the drawing area's width over its height, is the shape the
@@ -34,8 +34,9 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   `appearance` is `light` or `dark`; without it, the appearance the window is previewing. A
   document that is not made for the appearance asked for is drawn in the one it is made for, and
   the result says so.
-  `at` is a moment of the step in the timeline's seconds; with `image`, the picture is of that
-  moment and not of the step's end.
+  `at` is a moment of the step in the timeline's seconds, or an array of up to nine; with `image`, the picture is of that
+  moment and not of the step's end, or one picture of all of them. `bounds` is `true`, or names of parts, elements and
+  instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
 - `guide {topic?}`: this guide.
@@ -69,6 +70,17 @@ as `[x, y, width, height]`, the region of the drawing in the picture, the `scale
 `fills`, the share of the area the layout's picture covers. To answer whether the whole plant is in the
 picture half way through its growth, ask for that moment and compare the `view` with the plant's bounds at
 the `values` it gives, in place of judging it from the picture alone.
+
+To check something through a change, as that a plant stays in the picture while it grows, ask for several moments in
+one call: `at` an array of up to nine, such as `[0, 1, 2, 3, 4]`, spread across the span of the change in the timeline.
+The result has `moments`, an entry for each in the order given, `{at, values, camera, edges}` as one moment alone
+gives them, and with `image` one picture of all of them, in a grid with each moment written under it, which costs
+about what one moment's does and shows each at a third of the width at nine: look at it for where things are, and ask for one
+moment when small text matters. `edges` says whether anything lies at the picture's edge at each (topic `camera`). `bounds`
+(`true`, or a list such as `["plant", "leaf[3]"]` of parts, elements and instances) gives each drawn instance's box in the
+drawing's units, `{"id": "leaf[3]", "box": [x, y, width, height]}`, whole units, with or without `image`, for where a thing
+is or whether two overlap, in place of judging them from the picture; it costs about forty characters for each instance, so
+name what is asked about.
 
 When the question is what a learner with Reduce Motion on gets, ask `show` with `reduceMotion: true`.
 That learner sees each step's finished picture from its start, with the camera already on the view the
@@ -446,7 +458,7 @@ To start an action at a point inside a line, mark the point in the line and wait
 "moonIn": {"do": "appear", "target": "moon", "at": "end(earthIn)", "wait": "@moon"}
 ```
 
-The mark is in one line of the step, the step's own or a `say`'s, in every wording of the source locale, or the wait is a `ref` error. A translation puts the mark at the phrase that corresponds, and one that lacks it is a `wording` warning, where the action waits for the whole line. A `frame` is not stopped part way by a wait (topic `camera`); wait before it or after it. `show` gives each mark a row at its estimated time and each hold the mark it waits for.
+The mark is in one line of the step, the step's own or a `say`'s, in every wording of the source locale, or the wait is a `ref` error. A translation puts the mark at the phrase that corresponds, and one that lacks it is a `wording` warning, where the action waits for the whole line. A `frame` is not stopped part way by a wait (topic `camera`); wait before it or after it. `show` gives each mark a row at its estimated time and each hold the mark it waits for. The row of an action or a `frame` that waits for a mark ends `, waits for @first`, and, where it starts a tenth of a second or more after the voice reaches the mark, `, 1.7 s after it`: a wait for a mark does not shorten what the action is chained after (`at`), so an action at `end(zoom)` that waits for `@look` starts when `zoom` has ended or the voice reaches `@look`, whichever is later, and a gap in the row is the time before it, the chain, takes beyond the mark. To have the action start as the voice reaches the mark, give it no `at` that chains it after a longer action, or shorten what it is chained after.
 
 | Verb | Kind | Does |
 |---|---|---|
@@ -555,7 +567,7 @@ give it a part, which may have the element's own name, `"parts": {"stem": "stem"
 `[x, y, width, height]` in the drawing's units, with `x` and `y` its top left corner and *y* down:
 `"sky": {"region": [0, 0, 1000, 200], "margin": 20}` frames the top fifth of the stage. A step's `shot` is used only in a
 layout with `camera: true`. A step with no `shot` keeps the shot of the step before it, the first
-the `opening` shot, and with neither frames the whole drawing. When a step's shot frames
+the `opening` shot, and with neither frames the whole drawing, grown by the style's margin (12 units) as a shot's region is, so nothing lies on the picture's edge. When a step's shot frames
 differently from the one before, the camera moves first (0.9 seconds in the standard style) and the
 step's actions start after the move, so an action at 0 starts at 0.9, as `show` lists it; the
 step's line still begins at 0. To go to a different view at once, as from a diagram to what is
@@ -602,6 +614,18 @@ moves to earth (zoom)`. To see where the camera
 
 is at a moment without watching, ask `show` for `image` and `at`: its `camera` gives the `view` in the
 drawing's units and the `follows` value, with `values` giving the number then.
+
+To find out whether anything touches the edge of the picture, read `show`'s `edges`, which it gives with or
+without `image`: the instances the camera does not dim that lie within 1 percent of the picture's shorter side
+of an edge, or that the edge cuts by a sliver (2 to 50 percent of the instance), each with its `side` and its
+`distance` inside that edge in the drawing's units, negative where it is cut. An empty list says nothing is at
+an edge; a step that is judged at its still has the same instances as the `camera` warning of `check` (topic
+`findings`). A shot with a `region` and a `margin` of 0 has the region's edge on the picture's edge, so an
+instance at the region's edge is at the picture's; give the shot the margin, widen the region, or move the
+instance. A shot with no `region` frames the whole drawing with the margin, so it has none of these. `camera.slid`
+is how far the camera moved the view off the middle of the shot's region, in the drawing's units, where it did: a
+close shot near the edge of the drawing is moved to keep the picture full of drawing, and a `region` widened on the
+side it moved from centres it. A shot that is tilted or on a plane has no `edges`; its `camera` lists what it hides.
 
 ### Planes and a tilted shot
 
@@ -784,6 +808,7 @@ the problem's values, a time, then the message.
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. |
 | `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says that the value is changed twice in the step or that the shot frames no part or region (give it a part, or remove `follow`). One that names a `frame` says that two `frame`s start together or overlap, that a `frame` comes before a change the camera follows, or that a `frame` runs while the camera follows. The motion a learner may not follow is the code `motion`. One that names a plane, a group, a shot or a step of a document with `drawing.planes` (topic `camera`) says that two planes cross, that a group's members are on different planes, that a shot frames parts on several planes or on a plane other than its own, that a region lies partly behind the camera or the eye is below the ground or behind the plane the shot frames (the message says the `toward` to give it), and, as a warning, that an element in shot is behind a plane, that a text is drawn too small, that a region is foreshortened to a sliver, or that a still shows the back of a plane. |
+| `camera` | A warning that an instance the camera does not dim is at the edge of the picture, or is cut by it by a sliver, in the step it names: the message gives the instance, the edge, how far it is from the edge or cut in the drawing's units, and the moment (the still, or seconds into the step). The usual causes are a shot with a `margin` of 0, a `region` that ends at the instance, or an instance placed at the edge of the drawing; give the shot a margin or a `region` that leaves room, or move the instance. An instance dimmed by the shot, or being moved by an action, is not named. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |

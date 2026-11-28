@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "chalkscript-studio",
   "display_name": "ChalkScript Studio",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Make and edit step-by-step explainers in ChalkScript Studio, which must be open on the same Mac.",
   "long_description": "Lets Claude read, edit, check and play the explainer documents of the project open in ChalkScript Studio. The extension holds no documents itself: each call is forwarded to the running studio, which saves every edit and shows it in its window.",
   "author": {
@@ -37,7 +37,7 @@
     },
     {
       "name": "show",
-      "description": "Play a step in the window: by default the first, for the current problem. Returns its timeline. With image, a picture at second at or of its end, values, camera. reduceMotion: as Reduce Motion shows it."
+      "description": "Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows."
     },
     {
       "name": "create",

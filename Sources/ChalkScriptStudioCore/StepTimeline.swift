@@ -126,9 +126,12 @@ enum StepTimeline {
                 add(s.start, lineText(s, who: name(of: path)))
             }
         }
+        // When the voice reaches each mark; a mark in two lines is the later line's, as a wait for it is.
+        var markTimes: [String: Double] = [:]
         for (_, s) in said {
             for m in s.line.marks {
                 let at = s.start + ReadingTime.seconds(to: m, in: s.line)
+                markTimes[m.name] = at
                 add(at, "\(f(at)) mark @\(m.name) (estimated)")
             }
         }
@@ -192,11 +195,12 @@ enum StepTimeline {
             let end = played.played(a.end, starting: false)
             // A `frame` is a camera move within the step, given a row as the lead is.
             if a.verb == "frame" {
-                add(start, frameText(a, start: start, end: end, camera: explainer.resolved.camera, changes, space: spaceMove(explainer, step: k, from: a.start, to: a.end)) + moved(a))
+                add(start, frameText(a, start: start, end: end, camera: explainer.resolved.camera, changes, space: spaceMove(explainer, step: k, from: a.start, to: a.end))
+                    + waitText(a, start: start, marks: markTimes) + moved(a))
                 continue
             }
             guard a.verb == "each" else {
-                add(start, actionText(a, played, changes) + moved(a))
+                add(start, actionText(a, played, changes, marks: markTimes) + moved(a))
                 if let following, a.value == following.value, abs(a.start - following.start) < 1e-9 {
                     add(start, cameraText(following, start: start, end: end))
                 }
@@ -220,7 +224,7 @@ enum StepTimeline {
                     counted[x.path]?.removeFirst()
                     return countText(s, who: x.name)
                 }
-                let parts = it.actions.filter { $0.verb != "say" }.map { actionText($0, played, changes) }
+                let parts = it.actions.filter { $0.verb != "say" }.map { actionText($0, played, changes, marks: markTimes) }
                 if it.actions.isEmpty {
                     empty.append(it.index)
                     continue
@@ -292,7 +296,7 @@ enum StepTimeline {
         return Result(text: ([head] + rows).joined(separator: "\n"), length: played.length)
     }
 
-    private static func actionText(_ a: ResolvedAction, _ played: Played, _ changes: [ValueChange]) -> String {
+    private static func actionText(_ a: ResolvedAction, _ played: Played, _ changes: [ValueChange], marks: [String: Double]) -> String {
         let start = played.played(a.start, starting: true)
         let end = played.played(a.end, starting: false)
         var row = "\(f(start))" + (end > start ? "-\(f(end))" : "") + " \(a.name) \(a.verb)"
@@ -305,10 +309,18 @@ enum StepTimeline {
         if !a.targets.isEmpty { row += " " + targets(a.targets) }
         if a.stagger > 0 { row += ", one every \(f(a.stagger))" }
         if let text = a.text, ["tag", "set", "appear"].contains(a.verb) { row += " " + quoted(text.shown) }
-        if let mark = a.waitsForMark {
-            row += a.waitsForVoice ? ", waits for the voice, as no line has @\(mark)" : ", waits for @\(mark)"
-        }
-        return row
+        return row + waitText(a, start: start, marks: marks)
+    }
+
+    /// The end of the row of an action that waits for a mark: the mark, and how long after the voice reaches it the
+    /// action starts where that is a tenth of a second or more, since a wait for a mark does not shorten what the
+    /// action is chained after. Empty for an action that waits for no mark.
+    private static func waitText(_ a: ResolvedAction, start: Double, marks: [String: Double]) -> String {
+        guard let mark = a.waitsForMark else { return "" }
+        if a.waitsForVoice { return ", waits for the voice, as no line has @\(mark)" }
+        var text = ", waits for @\(mark)"
+        if let reached = marks[mark], start - reached >= 0.05 { text += ", \(f(start - reached)) s after it" }
+        return text
     }
 
     /// The row of a `frame`: the camera moving, or cutting, to its shot, with the action's name, and the

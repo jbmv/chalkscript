@@ -140,6 +140,9 @@ public struct DocumentExplainer: Explainer {
         public var space: SpaceCamera?
         /// For a shot seen in space: what each text is drawn at and what cannot be seen, at that moment.
         public var seen: SpaceReport?
+        /// How far the camera slid the view off the middle of the shot's region to keep the picture inside the
+        /// drawing (section 10.3), in the drawing's units; nil where it did not, or the shot is seen in space.
+        public var slid: CGVector?
     }
 
     /// The camera `t` seconds into step `step` on its own clock, or at its end for a `t` past it, as a
@@ -158,8 +161,88 @@ public struct DocumentExplainer: Explainer {
         if let c, c.isSpatial, let space = film.painter.space {
             report.space = c.spaceCamera(in: space)
             report.seen = (t >= s.duration ? still(after: step) : scene(step: step, at: t)).spaceReport
+        } else if let c {
+            if let focus = c.focus {
+                let slid = CGVector(dx: c.view.midX - focus.midX, dy: c.view.midY - focus.midY)
+                if abs(slid.dx) >= 0.05 || abs(slid.dy) >= 0.05 { report.slid = slid }
+            }
         }
         return report
+    }
+
+    /// The instances at an edge of the picture `t` seconds into step `step` on its own clock, or at its end for a
+    /// `t` past it, other than those an action of the step is moving then. Nil where the picture is not judged.
+    public func pictureEdges(step: Int, at t: Double) -> [PictureEdge]? {
+        guard film.cameraOn, step >= 0, step < resolved.steps.count else { return nil }
+        let s = resolved.steps[step]
+        if t >= s.duration { return PictureEdges.edges(in: still(after: step)) }
+        return PictureEdges.edges(in: scene(step: step, at: t), excluding: Self.moving(s.actions, at: t))
+    }
+
+    /// The box an instance is drawn in, in the drawing's units.
+    public struct DrawnBox: Equatable, Sendable {
+        /// The instance as a document names it, such as `leaf[3]`.
+        public var id: String
+        public var box: CGRect
+    }
+
+    /// The box each visible instance that is not fixed is drawn in `t` seconds into step `step` on its own clock,
+    /// or at its end for a `t` past it, before the camera; a group's members one by one. With `names`, only
+    /// those of the parts, elements and instances (`leaf[3]`) it lists.
+    public func drawnBoxes(step: Int, at t: Double, of names: [String]? = nil) -> [DrawnBox] {
+        guard step >= 0, step < resolved.steps.count else { return [] }
+        let scene = t >= resolved.steps[step].duration ? still(after: step) : self.scene(step: step, at: t)
+        let boxes = PictureEdges.bounds(in: scene).map { DrawnBox(id: $0.id, box: $0.box) }
+        guard let names else { return boxes }
+        let keep = instances(named: names)
+        return boxes.filter { keep($0.id) }
+    }
+
+    /// Whether `name` is a part, an element or an instance such as `leaf[3]` of the document.
+    public func names(_ name: String) -> Bool {
+        let element = name.split(separator: "[").first.map(String.init) ?? name
+        return document.json["parts"]?[name] != nil || document.json["elements"]?[element] != nil
+    }
+
+    /// Whether an instance, as `drawnBoxes` names it, is one of `names`: a part's instances, an element's, or the
+    /// instance itself, with its sub-parts.
+    private func instances(named names: [String]) -> (String) -> Bool {
+        var elements = Set<String>()
+        var instances = Set<String>()
+        var resolver: Resolver?
+        for name in names {
+            if document.json["parts"]?[name] != nil {
+                let r = resolver ?? Resolver(
+                    document, problem: problem, layout: resolved.layout, area: area, wording: resolved.wording, locale: resolved.locale,
+                    playback: resolved.playback)
+                resolver = r
+                for i in (try? r.selection(DocumentPath.join("/parts", name)).instances) ?? [] {
+                    if let index = i.index { instances.insert("\(i.element)[\(index)]") } else { elements.insert(i.element) }
+                }
+            } else if name.contains("[") {
+                instances.insert(name)
+            } else {
+                elements.insert(name)
+            }
+        }
+        return { id in
+            let element = id.prefix { $0 != "[" && $0 != "." }
+            let indexed = id.hasPrefix(element + "[") ? String(id.prefix { $0 != "]" }) + "]" : ""
+            return elements.contains(String(element)) || instances.contains(indexed)
+        }
+    }
+
+    /// The elements an action of `actions` is moving at `t`: one that draws, shows, hides, turns or moves
+    /// what it targets, and not a `set` of a value, whose change is what the picture is checked over.
+    static func moving(_ actions: [ResolvedAction], at t: Double) -> Set<String> {
+        var out = Set<String>()
+        for a in actions {
+            if a.start <= t + 1e-9, a.end >= t - 1e-9, a.verb != "say", a.verb != "set" || a.value == nil {
+                for i in a.targets { out.insert(i.element) }
+            }
+            for it in a.iterations { out.formUnion(moving(it.actions, at: t)) }
+        }
+        return out
     }
 
     /// Where the camera stands and looks `t` seconds into step `step` on its own clock, in a document that has planes.
@@ -334,6 +417,66 @@ extension DocumentExplainer {
             let still = self.still(after: k)
             if let c = still.camera { checkCamera(c, step: step.name, t: step.duration) }
             checkStill(still, step: step.name)
+        }
+        return out
+    }
+}
+
+// MARK: checking the edge of the picture without watching it
+
+extension DocumentExplainer {
+    /// The moments at which the camera is at rest that are checked, in seconds of the step's clock.
+    static let edgeSampleStep = 0.1
+
+    /// A warning for each step in which an instance that the camera does not dim lies at an edge of the
+    /// picture or is cut by it by a sliver (EXP-18): at the step's still, at each checked value of each
+    /// change (section 6.6), and every tenth of a second at which the camera has landed, leaving out an
+    /// instance while an action of the step moves it. A shot seen in space is left out, as its own checks
+    /// cover what it hides.
+    public func edgeFindings() -> [DocumentFinding] {
+        guard film.cameraOn else { return [] }
+        var out: [DocumentFinding] = []
+        for (k, step) in resolved.steps.enumerated() {
+            var found: [(edge: PictureEdge, time: Double?)] = []
+            func judge(_ scene: Scene, time: Double?, excluding: Set<String> = []) {
+                for e in PictureEdges.edges(in: scene, excluding: excluding) ?? [] {
+                    if let i = found.firstIndex(where: { $0.edge.id == e.id }) {
+                        if e.distance < found[i].edge.distance { found[i] = (e, time) }
+                    } else {
+                        found.append((e, time))
+                    }
+                }
+            }
+            let moves = cameraMoves(step: k)
+            func landed(_ t: Double) -> Bool { !moves.contains { t >= $0.lowerBound - 1e-9 && t <= $0.upperBound + 1e-9 } }
+            judge(still(after: k), time: nil)
+            for change in valueChanges(step: k) {
+                let n = DocumentFilm.checkedValues
+                for j in 0..<n {
+                    let t = change.start + (change.end - change.start) * Double(j) / Double(n - 1)
+                    if landed(t) { judge(scene(step: k, at: min(t, step.duration - 1e-6)), time: t) }
+                }
+            }
+            var t = 0.0
+            while t < step.duration {
+                if landed(t) { judge(scene(step: k, at: t), time: t, excluding: Self.moving(step.actions, at: t)) }
+                t += Self.edgeSampleStep
+            }
+            guard !found.isEmpty else { continue }
+            func n(_ x: Double) -> String { Canonical.number((abs(x) * 10).rounded() / 10) }
+            let shown = found.sorted { $0.edge.distance < $1.edge.distance }.prefix(4).map { f -> String in
+                let at = f.time.map { "at \(Canonical.number(($0 * 10).rounded() / 10)) s" } ?? "in the still"
+                let side = "the \(f.edge.side.rawValue) of the picture"
+                if f.edge.distance < -0.05 { return "\(f.edge.id) is cut by \(n(f.edge.distance)) units at \(side) \(at)" }
+                if f.edge.distance < 0.05 { return "\(f.edge.id) touches \(side) \(at)" }
+                return "\(f.edge.id) lies \(n(f.edge.distance)) units from \(side) \(at)"
+            }
+            let more = found.count > 4 ? "; and \(found.count - 4) more" : ""
+            let worst = found.min { $0.edge.distance < $1.edge.distance }
+            out.append(DocumentFinding(
+                .warning, .camera, DocumentPath.join("/steps", step.name), values: problem, time: worst?.time,
+                "step \(step.name): " + shown.joined(separator: "; ") + more
+                    + "; the shot does not dim what is at the edge, so give it a margin or a region that leaves room, or move it"))
         }
         return out
     }
