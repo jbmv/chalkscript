@@ -622,6 +622,32 @@ public final class StudioModel {
         return (made, true)
     }
 
+    /// Opens several `.explainer` files at once, as Finder asks for them: each as
+    /// `openDocument(at:)` opens one, in the order given, so the last that opens is the one shown.
+    /// A file given twice is opened once. A file that cannot be opened does not stop the others.
+    /// When more than one copy is made, the status line names them all.
+    ///
+    /// - Returns: The documents opened, in order, and each file that was not opened with the reason.
+    @discardableResult
+    public func openDocuments(at files: [URL]) -> (opened: [(document: StudioDocument, copied: Bool)], failures: [(file: URL, reason: String)]) {
+        var opened: [(document: StudioDocument, copied: Bool)] = []
+        var failures: [(file: URL, reason: String)] = []
+        var seen: Set<String> = []
+        for file in files where seen.insert(file.standardizedFileURL.resolvingSymlinksInPath().path).inserted {
+            do {
+                opened.append(try openDocument(at: file))
+            } catch {
+                failures.append((file, error.localizedDescription))
+            }
+        }
+        let copies = opened.filter(\.copied).map(\.document.name)
+        if copies.count > 1, let shown = selected {
+            let names = copies.dropLast().joined(separator: ", ") + " and " + copies[copies.count - 1]
+            added = (shown.name, shown.hash, "Opened \(copies.count) copies, named \(names); the originals are not changed.")
+        }
+        return (opened, failures)
+    }
+
     // MARK: renaming, duplicating and removing a document
 
     /// Moves a file to the Trash. The system's Trash by default, from which Finder can put the

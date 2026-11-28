@@ -31,6 +31,23 @@ targets:
       - path: ../docs/format/examples
         type: folder
         buildPhase: resources
+    # The keys a build setting cannot give. Xcode merges this file, which XcodeGen writes, with
+    # the property list it generates from the INFOPLIST_KEY settings below.
+    info:
+      path: build/Info.plist
+      properties:
+        # The `.explainer` document type, so that Finder offers the app for such a file.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ChalkScript Explainer
+            CFBundleTypeRole: Editor
+            LSHandlerRank: Owner
+            LSItemContentTypes: [org.chalkscript.explainer]
+        UTExportedTypeDeclarations:
+          - UTTypeIdentifier: org.chalkscript.explainer
+            UTTypeDescription: ChalkScript Explainer
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [explainer]
     settings:
       base:
         PRODUCT_NAME: ChalkScript Studio

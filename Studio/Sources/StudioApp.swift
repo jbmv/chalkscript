@@ -33,6 +33,9 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
     let model: StudioModel
     let newDocument = NewDocumentRequest()
     let exportVideo = VideoExportRun()
+    /// The files Finder asked for before the project folder was open, which is the case for the
+    /// files the app is launched with.
+    private var filesToOpen: [URL] = []
 
     override init() {
         let guide = Bundle.main.url(forResource: "authoring-guide", withExtension: "md")
@@ -46,6 +49,10 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         openProject(at: Self.savedFolder)
+        if !filesToOpen.isEmpty {
+            openDocuments(at: filesToOpen)
+            filesToOpen = []
+        }
         let socket = UserDefaults.standard.string(forKey: Self.socketKey)
         try? model.startListening(path: socket ?? StudioSocket.defaultPath)
         #if DEBUG
@@ -197,6 +204,27 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
             alert.informativeText = error.localizedDescription
             alert.runModal()
         }
+    }
+
+    /// Finder's Open With, a double click on a `.explainer` file, and a file dropped on the app's
+    /// icon arrive here. Each file is opened as File > Open Document opens one, in the one window.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        let files = urls.filter(\.isFileURL)
+        guard !files.isEmpty else { return }
+        // At launch the files arrive before the project folder is open.
+        guard model.folder != nil else { return filesToOpen += files }
+        openDocuments(at: files)
+    }
+
+    private func openDocuments(at files: [URL]) {
+        let failures = model.openDocuments(at: files).failures
+        // A window in the Dock comes back, so the document opened is seen.
+        NSApp.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        guard !failures.isEmpty else { return }
+        let alert = NSAlert()
+        alert.messageText = failures.count == 1 ? "The explainer was not opened." : "\(failures.count) files were not opened."
+        alert.informativeText = failures.map(\.reason).joined(separator: "\n")
+        alert.runModal()
     }
 
     func addExamples() {
