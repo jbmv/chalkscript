@@ -26,7 +26,7 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   each sample, so an edit can be accepted and still report an error for some sample.
 - `create {title, name?, from?}`: makes a new document in the project and shows it in the window
   (topic `new`). The result gives the document, so it need not be read.
-- `show {doc, step?, problem?, ratio?, appearance?, at?, image?}`: plays a step in the window and
+- `show {doc, step?, problem?, ratio?, appearance?, at?, image?, reduceMotion?}`: plays a step in the window and
   returns the step's timeline (below). `problem` is an object of parameter values, such as
   `{"a": 54, "b": 26}`; without it the window's current problem is played. Ask for `image` only
   when the person cannot see the window. `ratio`, the drawing area's width over its height, is the shape the
@@ -36,6 +36,8 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   the result says so.
   `at` is a moment of the step in the timeline's seconds; with `image`, the picture is of that
   moment and not of the step's end.
+  `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
+  Reduce Motion on gets the step (below); the window is not changed by it.
 - `guide {topic?}`: this guide.
 
 The timeline is the text that comes after `show`'s first line, for the step and problem shown. Its
@@ -67,6 +69,17 @@ as `[x, y, width, height]`, the region of the drawing in the picture, the `scale
 `fills`, the share of the area the layout's picture covers. To answer whether the whole plant is in the
 picture half way through its growth, ask for that moment and compare the `view` with the plant's bounds at
 the `values` it gives, in place of judging it from the picture alone.
+
+When the question is what a learner with Reduce Motion on gets, ask `show` with `reduceMotion: true`.
+That learner sees each step's finished picture from its start, with the camera already on the view the
+step ends on, and only the lines take time. The timeline then has a header that begins
+`with Reduce Motion`, the lines one after another, a row `0 shown finished: soil, seed` for the actions
+whose end is shown, a row `0 grow set g at 1, the end of its change; follows: stem, leaf` for each number
+the step changes, and `0 camera is on close, framed at g 1: view 490 by 306, with no move` for the view.
+With `image` the picture, its `values` and its `camera` are that finished picture's at any `at`. Check
+there that the step still makes sense without its motion: that nothing the line speaks of has been and
+gone, and that the last view holds what the line is about. The person can see the same in the window by
+ticking Reduce Motion beside Playback; `show` does not tick it.
 
 An `at`, a `dur`, `hold` or `duration` in a document is on the step's own clock, which stops
 while the clock is held for the voice. The timeline's times are the played ones, so a second read

@@ -90,6 +90,17 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   holds and a step lasts about as long as it would spoken. The estimate was fitted to the system
   voice at its default rate and is not the time of any particular voice. The voice is chosen in
   one place, `StudioModel.makeVoice`.
+- **Reduce Motion.** The tick labelled "Reduce Motion", beside Playback, shows each step as a
+  player shows it to a learner whose device has Reduce Motion on (EXP-11): the step's finished
+  picture at once, with the camera on the view the step ends on, while its lines are shown and
+  said as before. It is off when the studio opens and is not kept; taking it off plays motion again
+  from the next step played, without the document being opened again. When Reduce Motion is on in
+  the Mac's Accessibility settings the player is still whatever the tick says, so the tick is shown
+  on and cannot be taken off. The tick is `StudioModel.reduceMotion`, which the window passes to
+  `ExplainerView` as `forceStill`. It changes the window only: an agent asks `show` for
+  `reduceMotion` to get the timeline and the picture of a step as Reduce Motion shows it, whatever
+  the tick is (the helper protocol, section 6.6). In a debug build the launch argument
+  `-StudioReduceMotion YES` starts with it ticked.
 - **Speak lines.** The tick labelled "Speak lines", beside Playback, makes the window say each
   line aloud while its step plays. It is off when the studio is first used, and is kept from one
   launch to the next in the app's settings, not in any document. With it on, the window plays

@@ -74,6 +74,18 @@ public final class StudioModel {
         rebuild(keepStep: true)
     }
 
+    /// Whether the window shows each step as Reduce Motion shows it, whatever the Mac's setting
+    /// is (EXP-11). The window's view adds the Mac's own setting, which is not held here.
+    public private(set) var reduceMotion = false
+
+    /// Shows the still pictures, or plays motion again, on the player shown: a step that is
+    /// playing shows its finished picture at once, and nothing is played again. It changes the
+    /// window only: `step.show` gives what Reduce Motion shows when it is asked to.
+    public func setReduceMotion(_ on: Bool) {
+        reduceMotion = on
+        player?.reduceMotion = on
+    }
+
     /// The voice the window plays with. The stand-in says nothing and takes the time a line
     /// would take to say, so that `wait: "voice"` holds and a step lasts as it would spoken.
     func makeVoice(locale: String) -> any ExplainerVoice {
@@ -397,7 +409,8 @@ public final class StudioModel {
                 playback: DocumentPlayback(control: control))
             var ratio: Double?
             if case let .ratio(r) = preview { ratio = r }
-            let p = ExplainerPlayer(explainer: ShapedExplainer(e, ratio: ratio), voice: makeVoice(locale: e.resolved.locale), drivesItself: drivesPlayer)
+            let p = ExplainerPlayer(explainer: ShapedExplainer(e, ratio: ratio), voice: makeVoice(locale: e.resolved.locale),
+                reduceMotion: reduceMotion, drivesItself: drivesPlayer)
             if let area { p.layOut(for: area) }
             if let stepName, let k = e.resolved.stepNames.firstIndex(of: stepName) { p.show(step: k) }
             player = p

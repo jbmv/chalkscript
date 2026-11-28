@@ -260,6 +260,7 @@ struct ToolCallTests {
         ("create", ["title": .string("A"), "name": .int(1)] as JSONObject, "The argument name must be a string."),
         ("create", ["title": .string("A"), "from": .bool(true)] as JSONObject, "The argument from must be a string."),
         ("show", ["doc": .string("subtraction"), "image": .string("yes")] as JSONObject, "The argument image must be true or false."),
+        ("show", ["doc": .string("subtraction"), "reduceMotion": .string("on")] as JSONObject, "The argument reduceMotion must be true or false."),
         ("show", ["doc": .string("subtraction"), "ratio": .number("0")] as JSONObject,
          "The argument ratio must be a number greater than 0, the area's width over its height."),
         ("show", ["doc": .string("subtraction"), "appearance": .string("sepia")] as JSONObject,
@@ -574,6 +575,22 @@ struct ShowResultTextTests {
                                          "ratio": .number("1.1"), "layout": .string("stage"), "appearance": .string("light"), "at": .number("9.8")])
         #expect(try #require(HelperTools.render("show", result)).content[0]["text"]?.string
             == "showing minutes (10 of 12); the picture is at 9.8 s of the step, at ratio 1.1 in the layout stage, drawn light")
+    }
+
+    @Test func showSendsReduceMotionAndSaysTheTimelineAndPictureAreAsItShowsThem() throws {
+        let prepared = try HelperTools.prepare("show", ["doc": .string("sprout"), "reduceMotion": .bool(true)]).get()
+        #expect(prepared.params["reduceMotion"] == .bool(true))
+        #expect(try HelperTools.prepare("show", ["doc": .string("sprout")]).get().params["reduceMotion"] == nil)
+        var result: JSONObject = ["step": .string("grow"), "index": .int(2), "count": .int(2), "reduceMotion": .bool(true),
+                                  "timeline": .string("step grow (2 of 2): with Reduce Motion, 4.3 s")]
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing grow (2 of 2); timeline as Reduce Motion shows the step\nstep grow (2 of 2): with Reduce Motion, 4.3 s")
+        result["timeline"] = nil
+        result["image"] = .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")])
+        result["ratio"] = .number("1.1")
+        result["values"] = .object(["g": .number("1")])
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing grow (2 of 2); timeline and picture as Reduce Motion shows the step; the picture is at ratio 1.1; values g 1")
     }
 
     @Test func showSendsTheAppearanceAsked() throws {

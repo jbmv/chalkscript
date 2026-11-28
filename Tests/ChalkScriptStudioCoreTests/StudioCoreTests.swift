@@ -1035,8 +1035,8 @@ struct StepTimelineTests {
 
     /// The seconds the engine's player takes to play step `k` with the stand-in voice, advanced a
     /// millisecond at a time so that a line's end is found to a thousandth.
-    private func played(_ e: DocumentExplainer, step k: Int) -> Double {
-        let player = ExplainerPlayer(explainer: e, voice: EstimatedVoice(), drivesItself: false)
+    private func played(_ e: DocumentExplainer, step k: Int, reduceMotion: Bool = false) -> Double {
+        let player = ExplainerPlayer(explainer: e, voice: EstimatedVoice(), reduceMotion: reduceMotion, drivesItself: false)
         player.show(step: k)
         var clock = 0.0
         while case .playing = player.phase, clock < 600 {
@@ -1061,6 +1061,23 @@ struct StepTimelineTests {
             }
         }
         #expect(steps > 40)
+    }
+
+    @Test func withReduceMotionTheTimelinesLengthIsTheTimeThePlayerTakesWithItOn() throws {
+        var steps = 0
+        for file in examples + [clock] {
+            let doc = try #require(ExplainerDocument.read(contentsOf: file).document)
+            let e = try DocumentExplainer(document: doc, problem: try #require(doc.samples.first))
+            for k in 0..<e.stepCount {
+                let timeline = StepTimeline.make(e, step: k, reduceMotion: true)
+                let took = played(e, step: k, reduceMotion: true)
+                #expect(abs(timeline.length - took) <= 1.0 / 60, "\(file.lastPathComponent) \(e.resolved.steps[k].name): \(timeline.length) s against \(took) s")
+                #expect(timeline.length <= StepTimeline.make(e, step: k).length + 1e-9)
+                #expect(timeline.text.contains(": with Reduce Motion, "))
+                steps += 1
+            }
+        }
+        #expect(steps > 10)
     }
 }
 
@@ -1426,6 +1443,38 @@ struct ChangingValueShowTests {
         let r = try show(plain, #"{"doc":"subtraction","image":true}"#)
         #expect(r["image"] != nil && r["values"] == nil)
     }
+
+    @Test func showWithReduceMotionGivesTheValueAtItsEndAtEveryMomentAndSaysSoInTheTimeline() throws {
+        let model = try openModel(try project())
+        let step = #""doc":"sweep","step":"nextNight","problem":{"phase":3},"reduceMotion":true"#
+        let r = try show(model, "{\(step),\"image\":true,\"at\":0}")
+        #expect(r["reduceMotion"] == .bool(true))
+        #expect(r["values"] == .object(["p": .number("4")]), "\(String(describing: r["values"]))")
+        // The picture at the start is the step's still, where with motion it is not.
+        func pixels(_ v: ChalkScriptMCP.JSONValue) throws -> Pixels {
+            try #require(v["image"]?["data"]?.string.flatMap { Data(base64Encoded: $0) }.flatMap(Pixels.init(png:)))
+        }
+        let moving = #"{"doc":"sweep","step":"nextNight","problem":{"phase":3},"image":true"#
+        let still = try pixels(try show(model, moving + "}"))
+        #expect(try pixels(r).differing(from: still) == 0)
+        #expect(try pixels(try show(model, "{\(step),\"image\":true}")).differing(from: still) == 0)
+        #expect(try pixels(try show(model, moving + #","at":0}"#)).differing(from: still) > 100)
+        // Only the line takes time: "The next night." is three words, 1.3 s.
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows[0] == "step nextNight (1 of 2), phase 3: with Reduce Motion, 1.3 s, the time its lines take; "
+            + "the finished picture is shown from the start and nothing moves; ends of lines estimated", "\(rows)")
+        #expect(rows.contains(#"0-1.3 line says "The next night.""#), "\(rows)")
+        #expect(rows.contains("0 sweep set p at 4, the end of its change; follows: box, day, hand, view, lit, ring, sight"), "\(rows)")
+        // A moment is in the seconds of that timeline.
+        let late = model.respond(to: Studio.Method.show, params: try params("{\(step),\"at\":3}"), client: nil)
+        #expect(late.errorCode == Studio.ErrorCode.failed)
+        #expect(late.errorMessage?.contains("which lasts 1.3 s with Reduce Motion") == true, "\(String(describing: late.errorMessage))")
+        // Without the option, or with false, the timeline is the one with motion.
+        let plain = try show(model, #"{"doc":"sweep","step":"nextNight","problem":{"phase":3},"reduceMotion":false}"#)
+        #expect(plain["reduceMotion"] == nil && plain["timeline"]?.string?.contains("as played") == true)
+        let bad = model.respond(to: Studio.Method.show, params: try params(#"{"doc":"sweep","reduceMotion":"yes"}"#), client: nil)
+        #expect(bad.errorCode == Studio.RPCError.invalidParams)
+    }
 }
 
 /// The step's timeline has a row for the camera's lead and one for a camera that follows a value, and
@@ -1521,6 +1570,52 @@ struct CameraShowTests {
         #expect(end == [154.8, 151.6, 490.3, 306.4], "\(end)")
         let start = try numbers(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"at":0.9}"#)["camera"]?["view"])
         #expect(start == [337.6, 380, 124.8, 78], "\(start)")
+    }
+
+    @Test func showWithReduceMotionGivesAFollowingShotsEndFramingFromTheStart() throws {
+        let model = try openModel(try project(source()))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"at":0,"reduceMotion":true}"#)
+        #expect(r["values"] == .object(["g": .number("1")]), "\(String(describing: r["values"]))")
+        let camera = try #require(r["camera"]?.object)
+        #expect(camera["shot"] == .string("close") && camera["follows"] == .string("g"))
+        #expect(try numbers(camera["view"]) == [154.8, 151.6, 490.3, 306.4])
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows[0].hasPrefix("step grow (2 of 2), height 220: with Reduce Motion, "), "\(rows)")
+        #expect(rows.contains("0 camera is on close, framed at g 1: view 490 by 306, with no move"), "\(rows)")
+        #expect(rows.contains { $0.hasPrefix("0 grow set g at 1, the end of its change; follows: ") }, "\(rows)")
+        #expect(!rows.contains { $0.contains("camera moves") || $0.contains("camera follows") }, "\(rows)")
+        // The first step draws and shows without a value: its actions are named as finished.
+        let seed = try show(model, #"{"doc":"sprout","step":"seed","problem":{"height":220},"reduceMotion":true}"#)
+        #expect(try #require(seed["timeline"]?.string).split(separator: "\n").contains("0 shown finished: soil, seed"))
+        // The window is not changed by the option.
+        #expect(model.reduceMotion == false && model.player?.reduceMotion == false)
+    }
+
+    @Test func theModelsReduceMotionShowsEachStepsStillAndPlaysMotionAgainWhenTurnedOff() throws {
+        let model = try openModel(try project(source()))
+        #expect(model.reduceMotion == false)
+        _ = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)
+        let player = try #require(model.player)
+        let still = player.explainer.still(after: 1)
+        #expect(player.phase == .playing(1) && player.scene != still)
+
+        // Turned on while the step plays: its finished picture at once, on the shot's end framing.
+        model.setReduceMotion(true)
+        #expect(player.reduceMotion && player.phase == .playing(1))
+        #expect(player.scene == still)
+        // A player made afterwards, for another playback or another step, is still too.
+        model.setControl(.skippable)
+        #expect(model.player !== player && model.player?.reduceMotion == true)
+        _ = try show(model, #"{"doc":"sprout","step":"seed","problem":{"height":220}}"#)
+        #expect(model.player?.scene == model.player?.explainer.still(after: 0))
+
+        // Turned off, the same player plays motion again.
+        let shown = try #require(model.player)
+        model.setReduceMotion(false)
+        #expect(model.player === shown && shown.reduceMotion == false)
+        _ = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)
+        let again = try #require(model.player)
+        #expect(again.phase == .playing(1) && again.scene != again.explainer.still(after: 1))
     }
 
     @Test func aNearSquareLayoutInAWidePreviewFillsLessThanSevenTenthsOfTheArea() throws {

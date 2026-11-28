@@ -38,9 +38,10 @@ enum StepPicture {
     /// voice, which are the seconds of the step's timeline: the step is played, without being
     /// shown, by a player whose clock is moved to the moment, so that the clock is held for the
     /// voice as it is in the window and a moment inside a hold is the picture before the wait.
+    /// With `reduceMotion` the player has Reduce Motion on, as the window's has (EXP-11).
     @MainActor
-    static func scene(_ shaped: ShapedExplainer, area: CGSize, step: Int, atPlayed moment: Double) -> Scene {
-        let player = ExplainerPlayer(explainer: shaped, voice: EstimatedVoice(), drivesItself: false)
+    static func scene(_ shaped: ShapedExplainer, area: CGSize, step: Int, atPlayed moment: Double, reduceMotion: Bool = false) -> Scene {
+        let player = ExplainerPlayer(explainer: shaped, voice: EstimatedVoice(), reduceMotion: reduceMotion, drivesItself: false)
         player.layOut(for: area)
         player.show(step: step)
         var clock = 0.0
@@ -53,15 +54,22 @@ enum StepPicture {
     }
 
     /// The picture of step `step`: its still, or, with `moment`, the picture that many seconds
-    /// into it as played.
+    /// into it as played. With `reduceMotion` it is the picture a player with Reduce Motion on
+    /// shows while the step plays, at `moment` or at the step's start.
     @MainActor
-    static func png(_ explainer: DocumentExplainer, step: Int, at moment: Double? = nil, ratio: Double, appearance asked: Appearance) -> Picture? {
+    static func png(
+        _ explainer: DocumentExplainer, step: Int, at moment: Double? = nil, reduceMotion: Bool = false, ratio: Double,
+        appearance asked: Appearance
+    ) -> Picture? {
         let area = Shapes.area(ratio: ratio, longerSide: longerSide)
         // As the window shows a preview: the area is the shape asked for, and a drawing laid out
         // for another shape is scaled, centred and framed in it.
         guard let laid = ShapedExplainer(explainer, ratio: ratio).laidOutExplainer(for: area) as? ShapedExplainer else { return nil }
         let used = laid.use?.used ?? area
-        let scene = moment.map { scene(ShapedExplainer(explainer, ratio: ratio), area: area, step: step, atPlayed: $0) } ?? laid.still(after: step)
+        let played = reduceMotion ? moment ?? 0 : moment
+        let scene = played.map {
+            scene(ShapedExplainer(explainer, ratio: ratio), area: area, step: step, atPlayed: $0, reduceMotion: reduceMotion)
+        } ?? laid.still(after: step)
         let drawn = Shapes.ratio(used)
         let appearance = Appearance.use(asked: asked, madeFor: explainer.appearances)
         let palette = ExplainerStyle.standard.palette(dark: appearance.used.isDark)
@@ -78,7 +86,8 @@ enum StepPicture {
         CGImageDestinationAddImage(out, image, nil)
         guard CGImageDestinationFinalize(out) else { return nil }
         let differs = drawn.map { abs($0 - ratio) >= 0.005 } ?? false
-        let clock = moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
+        // With Reduce Motion the camera is on the step's end at every moment.
+        let clock = reduceMotion ? .infinity : moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
         let camera = laid.shown.cameraReport(step: step, at: clock, areaRatio: ratio)
         return Picture(
             png: data as Data, ratio: ratio, drawn: differs ? drawn : nil, layout: laid.shown.resolved.layout, appearance: appearance, camera: camera)

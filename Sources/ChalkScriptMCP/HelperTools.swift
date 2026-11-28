@@ -53,8 +53,8 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"show","description":"Play a step in the window: the first without step, the current problem without problem. Returns its timeline. With image, also a picture at second at or of its end (ratio, appearance), its values and the camera.",
-     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":"number","minimum":0},"image":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
+    {"name":"show","description":"Play a step in the window: by default the first, for the current problem. Returns its timeline. With image, a picture at second at or of its end, values, camera. reduceMotion: as Reduce Motion shows it.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":"number","minimum":0},"image":{"type":"boolean"},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. Its name comes from the title; name sets one, from copies a document. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
     {"name":"guide","description":"Read the authoring guide to the explainer format and how to edit it. Without a topic, its list of topics.",
@@ -166,6 +166,10 @@ public enum HelperTools {
                     guard image.bool != nil else { throw ArgumentProblem(message: "The argument image must be true or false.") }
                     params["image"] = image
                 }
+                if let reduceMotion = arguments["reduceMotion"] {
+                    guard reduceMotion.bool != nil else { throw ArgumentProblem(message: "The argument reduceMotion must be true or false.") }
+                    params["reduceMotion"] = reduceMotion
+                }
                 return .success((Studio.Method.show, params))
             default:
                 params["topic"] = try string("topic", required: false)
@@ -214,6 +218,8 @@ public enum HelperTools {
             guard let step = result["step"]?.string else { return nil }
             var text = "showing \(step)"
             if let index = result["index"]?.int, let count = result["count"]?.int { text += " (\(index) of \(count))" }
+            let still = result["reduceMotion"]?.bool == true
+            if still { text += result["image"] != nil ? "; timeline and picture as Reduce Motion shows the step" : "; timeline as Reduce Motion shows the step" }
             if result["image"] != nil, case .number(let ratio)? = result["ratio"] {
                 text += "; the picture is at "
                 if case .number(let at)? = result["at"] { text += "\(at) s of the step, at " }

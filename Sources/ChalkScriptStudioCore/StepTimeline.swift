@@ -30,11 +30,14 @@ enum StepTimeline {
         var said: [Said] = []
         var length = 0.0
 
-        init(_ script: StepScript) {
+        /// - Parameter still: Reduce Motion is on, so the clock runs straight to each wait and only
+        ///   the lines take time (EXP-11).
+        init(_ script: StepScript, still: Bool = false) {
             var offset = 0.0
             var free = 0.0
             for event in script.events {
-                let now = event.time + offset
+                let at = still ? 0 : event.time
+                let now = at + offset
                 switch event.action {
                 case let .say(line, caption):
                     let start = max(now, free)
@@ -42,7 +45,7 @@ enum StepTimeline {
                     said.append(Said(start: start, end: free, line: line, caption: caption))
                 case .waitForVoice:
                     if free > now + 1e-9 {
-                        holds.append((event.time, free - now, nil))
+                        holds.append((at, free - now, nil))
                         offset += free - now
                     }
                 case let .waitForMark(name):
@@ -52,12 +55,12 @@ enum StepTimeline {
                     else { continue }
                     let reached = s.start + ReadingTime.seconds(to: mark, in: s.line)
                     if reached > now + 1e-9 {
-                        holds.append((event.time, reached - now, name))
+                        holds.append((at, reached - now, name))
                         offset += reached - now
                     }
                 }
             }
-            length = max(script.duration + offset, free)
+            length = max((still ? 0 : script.duration) + offset, free)
         }
 
         /// The step-clock time whose picture is shown `moment` seconds into the step as played: inside a
@@ -88,7 +91,9 @@ enum StepTimeline {
         Played(explainer.script(for: k)).clock(atPlayed: moment, before: DocumentExplainer.heldBeforeWait)
     }
 
-    static func make(_ explainer: DocumentExplainer, step k: Int) -> Result {
+    /// With `reduceMotion`, the step as a player with Reduce Motion on plays it (EXP-11).
+    static func make(_ explainer: DocumentExplainer, step k: Int, reduceMotion: Bool = false) -> Result {
+        if reduceMotion { return still(explainer, step: k) }
         let step = explainer.resolved.steps[k]
         let played = Played(explainer.script(for: k))
         let changes = explainer.valueChanges(step: k)
@@ -239,6 +244,45 @@ enum StepTimeline {
         }
         head += "; ends of lines estimated"
         return Result(text: ([head] + ordered).joined(separator: "\n"), length: played.length)
+    }
+
+    /// The step with Reduce Motion on: its finished picture is shown from the start, so the rows
+    /// are the lines, which alone take time, then what the picture holds instead of each motion.
+    private static func still(_ explainer: DocumentExplainer, step k: Int) -> Result {
+        let step = explainer.resolved.steps[k]
+        let played = Played(explainer.script(for: k), still: true)
+        var rows: [String] = []
+        let lines = step.lines.filter { $0.spoken || $0.caption }
+        for (line, s) in zip(lines, played.said) where line.entry.entry == s.line.key {
+            rows.append(lineText(s, who: line.action.map(name(of:)) ?? "line"))
+        }
+        let shown = step.actions.filter { $0.verb != "say" && $0.verb != "frame" && $0.value == nil }.map(\.name)
+        if !shown.isEmpty { rows.append("0 shown finished: " + shown.joined(separator: ", ")) }
+        // A value changed more than once is drawn at the end of its last change.
+        var last: [ValueChange] = []
+        for c in explainer.valueChanges(step: k) {
+            last.removeAll { $0.name == c.name }
+            last.append(c)
+        }
+        for c in last {
+            rows.append("0 \(name(of: c.path)) set \(c.name) at \(Canonical.number(c.to)), the end of its change; "
+                + (c.follows.isEmpty ? "follows nothing" : "follows: " + c.follows.joined(separator: ", ")))
+        }
+        // The camera cuts to where the step ends: its shot, or the shot of its last `frame`.
+        let camera = explainer.cameraReport(step: k, at: .infinity, areaRatio: 1)
+        if let view = camera.view {
+            var row = "0 camera is on " + (camera.shot ?? "the whole drawing")
+            if let value = camera.follows, let following = explainer.cameraFollowing(step: k) {
+                row += ", framed at \(value) \(Canonical.number(following.to))"
+            }
+            rows.append(row + ": view \(Int(view.width.rounded())) by \(Int(view.height.rounded())), with no move")
+        }
+        var head = "step \(step.name) (\(k + 1) of \(explainer.stepCount))"
+        let problem = explainer.problem.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
+        if !problem.isEmpty { head += ", " + problem }
+        head += ": with Reduce Motion, \(f(played.length)) s, the time its lines take; "
+            + "the finished picture is shown from the start and nothing moves; ends of lines estimated"
+        return Result(text: ([head] + rows).joined(separator: "\n"), length: played.length)
     }
 
     private static func actionText(_ a: ResolvedAction, _ played: Played, _ changes: [ValueChange]) -> String {
