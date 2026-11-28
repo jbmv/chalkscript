@@ -117,10 +117,10 @@ enum StepTimeline {
         }
 
         // The camera's lead, which moves the camera to the step's shot before the step's own timeline
-        // (section 12.5), and where the shot follows a value, what it follows.
+        // (section 12.5), or the cut that replaces it, and where the shot follows a value, what it follows.
         let following = explainer.cameraFollowing(step: k)
-        if step.lead > 0 {
-            var row = "0-\(f(step.lead)) camera moves to " + (step.shot ?? "the whole drawing")
+        if step.lead > 0 || step.cuts {
+            var row = (step.cuts ? "0 camera cuts to " : "0-\(f(step.lead)) camera moves to ") + (step.shot ?? "the whole drawing")
             if let following {
                 row += ", framed at \(following.value) \(Canonical.number(following.from))"
             } else if explainer.resolved.camera, !changes.isEmpty {

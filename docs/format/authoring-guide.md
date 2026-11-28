@@ -246,7 +246,7 @@ The drawing's units start at the top left, *y* down. The layout `stage` is `[100
 `group`. There are three capabilities: `components.arithmetic`, whose pieces are the last row of
 the table, `drawing.turn` (below) and `drawing.follow` (topic `steps`); draw anything else from the core kinds. Every element has `kind`, and may have `repeat` (count of
 instances; `i` is the index in other keys), `let` (below), `when`, `z`, `fixed` (outside the
-camera, never dimmed) and `start` (`opacity`, and `progress` for a stroked kind).
+camera, never dimmed, and drawn above every other element whatever its `z`) and `start` (`opacity`, and `progress` for a stroked kind).
 
 | Kind | Keys |
 |---|---|
@@ -382,7 +382,7 @@ A document is made for both appearances, light and dark, unless `appearances` sa
 ## steps: steps, actions, timing and the verbs
 
 A step is one change to the picture with one line. Keys: `say` (the step's line, an entry name),
-`actions` (name to action), `when`, `shot`, `duration` (replaces the end of the last action),
+`actions` (name to action), `when`, `shot`, `camera` (`"cut"`, topic `camera`), `duration` (replaces the end of the last action),
 `hold` (seconds after), `counts` (the step counts aloud), `like` (copy another step's keys,
 replacing those given), and `act` and `why` (not played; see `document`).
 
@@ -480,12 +480,18 @@ To change what a step says, edit its entry in the wording being played: for exam
 ## camera: parts, shots and layouts
 
 `parts` names selections (`"tens": "ten"`). A shot frames parts and an optional `region`, with a
-`margin`: `"trade": {"frame": ["tradedTen", "arrow", "ones"]}`. A step's `shot` is used only in a
+`margin`: `"trade": {"frame": ["tradedTen", "arrow", "ones"]}`. A `region` is a rectangle
+`[x, y, width, height]` in the drawing's units, with `x` and `y` its top left corner and *y* down:
+`"sky": {"region": [0, 0, 1000, 200], "margin": 20}` frames the top fifth of the stage. A step's `shot` is used only in a
 layout with `camera: true`. A step with no `shot` keeps the shot of the step before it, the first
 the `opening` shot, and with neither frames the whole drawing. When a step's shot frames
 differently from the one before, the camera moves first (0.9 seconds in the standard style) and the
 step's actions start after the move, so an action at 0 starts at 0.9, as `show` lists it; the
-step's line still begins at 0. In a step where a `set` changes a value, the shot is framed round what its parts cover at
+step's line still begins at 0. To go to a different view at once, as from a diagram to what is
+seen standing on a planet, give the step `"camera": "cut"`: the camera is on the step's shot from its
+first frame, there is no lead, and its actions start at their own times; only a step whose shot
+differs from the one before it changes. Cut when the new shot is a different place, not a nearer or
+farther look at the same one; a cover faded over the drawing to hide a move is not needed. In a step where a `set` changes a value, the shot is framed round what its parts cover at
 every value of the change, and the camera holds that frame throughout: a plant that grows during the step is
 inside the picture from the start, and the seed it grows from is drawn small. Write the shot to frame the
 plant as it will be; the step that follows is framed at the value the change left. To have the camera in close
@@ -506,7 +512,10 @@ another shape the player scales that picture to fit inside, with margins, and ne
 `show` says how much of the area the picture covers as `fills` in its `camera`, which is the layout's
 ratio over the area's, or the area's over the layout's, whichever is smaller: an 880 by 800 layout shown
 in the Wide preview, at ratio 1.78, fills 0.62 of the area, so it is shown with wide margins at the
-sides. To fill a Wide area, give a layout whose `size` is that shape (this topic, below). What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
+sides. To fill a Wide area, give a layout whose `size` is that shape (this topic, below). What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. An element whose bounds
+contain the shot's region, such as a backdrop, a sky or a cover that spans it, is not dimmed, wherever its middle
+lies; one that does not reach the whole region is dimmed by its middle as any other. `fixed: true` also stops the
+dimming, but draws the element outside the camera, above everything. A shot's `up`
 turns the picture so that a direction in the drawing, in degrees clockwise from twelve, points to
 the top, with text kept level: to look along a sight line drawn at angle `a`, write
 `"fromEarth": {"frame": ["home", "chosen"], "up": "a"}`. The camera turns the shorter way during its
@@ -566,7 +575,10 @@ removes one and the fifth removes the declaration. Removing the last entry with 
 leaves an empty `areas`, which is a `schema` error; remove `/areas` instead. A range that
 disagrees with the layouts is accepted with an `areas` warning, which means a declared range and
 a layout's `suits` disagree; when you change a range, change the `suits` of the layouts on each
-side of it in the same patch.
+side of it in the same patch. A range that does not contain the shape of its layout's `size` (the
+width over the height) has an `areas` warning too, which says that the layout is shown with margins in
+that range: the picture keeps the layout's shape, so give the layout a `size` of the range's shape, or
+declare the shape the `size` has.
 
 The rule for `areas`: the person ticks a shape that an existing layout serves, which writes
 `areas` only. When you add a layout for a shape, because the person asked for a different
@@ -612,7 +624,7 @@ the problem's values, a time, then the message.
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number. |
 | `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. |
 | `range` | A problem outside the parameters. |
-| `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, or that `suits` depends on the area's size; change the range or the layout's `suits`, or add the missing entry. |
+| `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |
 | `colour` | A warning, made in each appearance the document is made for: a colour that is hard to see (on the light or dark background, or on its own tint), two colours drawn together that may look alike to some colour-blind viewers, in `maths` a colour near an operation's, or a colour with no `cue`. The message gives the measurement and, for contrast, the nearest colour that shows. |
 | `override` | A warning that the document changes an operation's colour in `maths` (topic `colour`). It stays while the override does; it is the person's choice, made after the explanation. `open` has none. |

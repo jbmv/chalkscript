@@ -658,3 +658,149 @@ struct FollowingCameraTests {
         #expect(e.scene(step: 1, at: e.resolved.steps[1].lead).camera?.view != follow.scene(step: 1, at: follow.resolved.steps[1].lead).camera?.view)
     }
 }
+
+// A step that cuts to its shot, and what the camera dims (sections 10.3 and 12.5 of the format's
+// reference, EXP-18): a step with `"camera": "cut"` has no lead, and an element whose bounds
+// contain the shot's region is not dimmed.
+
+@MainActor
+struct CutCameraTests {
+    /// Two dots far apart, a rectangle over the whole drawing, and one over its left part. Step
+    /// `go` cuts to the shot on the right dot, `back` moves to the left, and `again` is `like` `go`.
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "cut", "title": "Cut", "sourceLocale": "en-US",
+          "params": { "a": { "type": "int", "min": 1, "max": 1 } }, "samples": [{ "a": 1 }],
+          "layouts": { "stage": { "size": [600, 400], "camera": true } },
+          "elements": {
+            "cover": { "kind": "shape", "rect": [-100, -100, 900, 700], "fill": "text", "z": 0 },
+            "half": { "kind": "shape", "rect": [0, 0, 300, 400], "fill": "text", "z": 1 },
+            "west": { "kind": "shape", "ellipse": [90, 90, 20, 20], "fill": "text", "z": 2 },
+            "east": { "kind": "shape", "ellipse": [490, 290, 20, 20], "fill": "text", "z": 2 }
+          },
+          "parts": { "west": "west", "east": "east" },
+          "shots": {
+            "onLeft": { "frame": ["west"], "margin": 40 },
+            "onRight": { "frame": ["east"], "margin": 40 },
+            "turned": { "frame": ["east"], "margin": 40, "up": 30 }
+          },
+          "opening": "onLeft",
+          "sequence": ["first", "go", "back", "again", "stay"],
+          "steps": {
+            "first": { "say": "line", "shot": "onLeft", "actions": { "ping": { "do": "pulse", "target": "west" } } },
+            "go": { "say": "line", "shot": "onRight", "camera": "cut", "actions": { "ping": { "do": "pulse", "target": "east" } } },
+            "back": { "say": "line", "shot": "onLeft", "actions": { "ping": { "do": "pulse", "target": "west" } } },
+            "again": { "like": "go" },
+            "stay": { "say": "line", "camera": "cut", "actions": { "ping": { "do": "pulse", "target": "east" } } }
+          },
+          "wording": { "en-US": { "plain": { "line": "Look." } } }
+        }
+        """#
+
+    static func explainer(_ edits: [(String, String)] = []) throws -> DocumentExplainer {
+        var text = source
+        for (old, new) in edits {
+            #expect(text.contains(old), "\(old)")
+            text = text.replacingOccurrences(of: old, with: new)
+        }
+        let r = ExplainerDocument.read(Data(text.utf8))
+        let d = try #require(r.document)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+        return try DocumentExplainer(document: d, problem: DocumentFixture.values(("a", 1)))
+    }
+
+    @Test func aStepThatCutsHasNoLeadAndItsActionsStartAtZero() throws {
+        let e = try Self.explainer()
+        let go = e.resolved.steps[1]
+        #expect(go.lead == 0 && go.cuts)
+        #expect(go.actions.first?.start == 0)
+        #expect(go.duration == go.timeline + go.hold)
+        // The same step without the key moves, so its actions start after the lead.
+        let moving = try Self.explainer([(#""shot": "onRight", "camera": "cut""#, #""shot": "onRight""#)]).resolved.steps[1]
+        #expect(moving.lead > 0 && !moving.cuts)
+        #expect(moving.actions.first?.start == moving.lead)
+        #expect(moving.duration == go.duration + moving.lead)
+        // A step that moves back is unchanged, whatever the step before did.
+        let back = e.resolved.steps[2]
+        #expect(back.lead > 0 && !back.cuts)
+    }
+
+    @Test func aCutsFirstFrameIsFramedOnItsShotAndAMovesIsNot() throws {
+        let e = try Self.explainer()
+        let onRight = try #require(e.film.camera("onRight"))
+        let onLeft = try #require(e.film.camera("onLeft"))
+        #expect(onRight.view != onLeft.view)
+        #expect(try #require(e.scene(step: 1, at: 0).camera) == onRight, "the first frame of the cut")
+        #expect(try #require(e.scene(step: 1, at: 0.4).camera) == onRight)
+        #expect(try #require(e.scene(step: 1, at: e.resolved.steps[1].duration).camera) == onRight)
+        // The step that moves back starts on the shot before it, and reaches its own after its lead.
+        let back = e.resolved.steps[2]
+        #expect(try #require(e.scene(step: 2, at: 0).camera) == onRight)
+        #expect(try #require(e.scene(step: 2, at: back.lead).camera) == onLeft)
+        // The step after it, a `like` of the cut, cuts back to the right.
+        #expect(e.resolved.steps[3].lead == 0 && e.resolved.steps[3].cuts)
+        #expect(try #require(e.scene(step: 3, at: 0).camera) == onRight)
+    }
+
+    @Test func aCutInAStepWhoseShotDoesNotChangeChangesNothing() throws {
+        let e = try Self.explainer()
+        let stay = e.resolved.steps[4]
+        #expect(stay.lead == 0 && !stay.cuts, "the camera was already there, so nothing is cut")
+        #expect(try #require(e.scene(step: 4, at: 0).camera) == e.film.camera("onRight"))
+    }
+
+    @Test func aDocumentWithoutTheKeyIsNotChanged() throws {
+        let plain = try Self.explainer([(#", "camera": "cut""#, "")])
+        #expect(plain.resolved.steps.allSatisfy { !$0.cuts })
+        #expect(plain.resolved.steps[1].lead == plain.resolved.steps[2].lead && plain.resolved.steps[1].lead > 0)
+    }
+
+    @Test func theCameraKeyIsCutAndNothingElse() throws {
+        let source = Self.source.replacingOccurrences(of: #""camera": "cut", "actions": { "ping": { "do": "pulse", "target": "east" } } },"#, with: #""camera": "fade", "actions": { "ping": { "do": "pulse", "target": "east" } } },"#)
+        let r = read(source)
+        has(r, .error, .schema, "/steps/go/camera", "not one of cut")
+        let number = read(Self.source.replacingOccurrences(of: #""camera": "cut", "actions": { "ping": { "do": "pulse", "target": "east" } } },"#, with: #""camera": 3, "actions": { "ping": { "do": "pulse", "target": "east" } } },"#))
+        has(number, .error, .schema, "/steps/go/camera", "not a string")
+    }
+
+    @Test func aRectangleCoveringTheDrawingIsNotDimmedInAnOffCentreShot() throws {
+        let e = try Self.explainer()
+        let scene = e.still(after: 1)
+        let camera = try #require(scene.camera)
+        let focus = try #require(camera.focus)
+        #expect(camera.dim > 0 && focus.midX > 400 && focus.midY > 250, "the shot is off-centre")
+        func dimming(_ id: String) throws -> Double { camera.dimming(of: try #require(scene.element(id))) }
+        #expect(try dimming("cover") == 0, "its bounds contain the shot's region")
+        #expect(try dimming("half") == camera.dim, "a rectangle that does not reach the shot is dimmed by its middle, as before")
+        #expect(try dimming("west") == camera.dim)
+        #expect(try dimming("east") == 0)
+    }
+
+    @Test func aCoverIsNotDimmedInATurnedShotEither() throws {
+        let e = try Self.explainer()
+        let turned = try #require(e.film.camera("turned"))
+        #expect(turned.up == 30 && turned.dim > 0)
+        let scene = e.still(after: 1)
+        func dimming(_ id: String) throws -> Double { turned.dimming(of: try #require(scene.element(id))) }
+        #expect(try dimming("cover") == 0)
+        #expect(try dimming("half") == turned.dim)
+        // A rectangle that holds the focus's middle but not its corners, in the turned frame, is dimmed by its middle: not at all.
+        let focus = try #require(turned.focus)
+        let small = CGRect(x: focus.midX - 2, y: focus.midY - 2, width: 4, height: 4)
+        #expect(turned.dimming(of: SceneElement("small", .target(small))) == 0)
+        // Its middle outside the focus keeps the dimming, as before.
+        let out = CGRect(x: focus.midX + 300, y: focus.midY + 300, width: 4, height: 4)
+        #expect(turned.dimming(of: SceneElement("out", .target(out))) == turned.dim)
+    }
+
+    @Test func aRectangleThatEdgesTheShotsRegionExactlyCoversIt() throws {
+        let e = try Self.explainer()
+        let camera = try #require(e.film.camera("onRight"))
+        let focus = try #require(camera.focus)
+        let near = CGRect(x: focus.minX, y: focus.minY, width: focus.width, height: focus.height)
+        #expect(camera.dimming(of: SceneElement("exact", .target(near))) == 0)
+        // A point-like element never contains a region, and keeps its dimming.
+        let far = SceneElement("far", .label("far", at: CGPoint(x: 0, y: 0)))
+        #expect(camera.dimming(of: far) == camera.dim)
+    }
+}

@@ -1099,7 +1099,7 @@ final class DocumentChecker {
         if let st = root["steps"], st.object == nil { error(.schema, "/steps", "steps is \(st.typeName), not an object") }
         for (name, v, p) in map(root["steps"], "/steps") {
             if seq != nil && !inSequence.contains(name) { error(.ref, p, "step '\(name)' is not in the sequence") }
-            guard let s = object(v, p, known: ["when", "shot", "doShot", "say", "actions", "duration", "hold", "counts", "like", "act", "why"])
+            guard let s = object(v, p, known: ["when", "shot", "camera", "doShot", "say", "actions", "duration", "hold", "counts", "like", "act", "why"])
             else { continue }
             if let like = string(s, "like", p) {
                 if steps[like] == nil {
@@ -1114,6 +1114,7 @@ final class DocumentChecker {
             slot(s["when"], p + "/when", .truth, scope)
             nameRef(s, "shot", p, in: shots, what: "shot")
             nameRef(s, "doShot", p, in: shots, what: "shot")
+            _ = oneOf(s, "camera", p, ["cut"])
             if eff["say"] == nil { error(.schema, p, "step \(name) has no 'say', here or through like") }
             entry(s, "say", p, part: .watch)
             slot(s["duration"], p + "/duration", .number, scope)

@@ -1434,6 +1434,17 @@ struct CameraShowTests {
         #expect(try #require(seed["timeline"]?.string).contains("camera") == false)
     }
 
+    @Test func aStepThatCutsHasARowForTheCutAndItsActionsStartAtZero() throws {
+        let text = source().replacingOccurrences(of: #""grow":{"say":"grow","shot":"close","#, with: #""grow":{"say":"grow","shot":"close","camera":"cut","#)
+        let model = try openModel(try project(text))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows[0].hasPrefix("step grow (2 of 2), height 220: 5 s as played"), "\(rows)")
+        #expect(rows.contains("0 camera cuts to close, framed at g 0"), "\(rows)")
+        #expect(rows.contains { $0.hasPrefix("0-5 grow set g 0 to 1, easeOut; follows: ") }, "\(rows)")
+        #expect(!rows.contains { $0.contains("camera moves") })
+    }
+
     @Test func aShotThatDoesNotFollowIsFramedOverTheChangeAndSaysSo() throws {
         let model = try openModel(try project(source(follow: false)))
         let rows = try #require(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)["timeline"]?.string).split(separator: "\n").map(String.init)

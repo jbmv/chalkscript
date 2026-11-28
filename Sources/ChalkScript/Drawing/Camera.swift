@@ -163,9 +163,11 @@ public struct Camera: Equatable, Sendable {
     }
 
     /// How strongly `element` is dimmed, 0 to `dim`: by how far its middle lies out of focus, as
-    /// measured in the frame of the picture, turned or not.
+    /// measured in the frame of the picture, turned or not. An element whose bounds contain the
+    /// focus, such as a backdrop or a cover, is not dimmed (EXP-18).
     public func dimming(of element: SceneElement) -> Double {
         guard dim > 0, let focus, !element.fixed, let c = element.centre else { return 0 }
+        if let bounds = element.bounds, covers(bounds, focus) { return 0 }
         let dx: CGFloat
         let dy: CGFloat
         if up == 0 {
@@ -178,6 +180,19 @@ public struct Camera: Equatable, Sendable {
         }
         let out = hypot(dx, dy)
         return dim * Double(min(1, out / Self.feather))
+    }
+
+    /// Whether `bounds`, a rectangle of the drawing, contains every corner of `focus`, which in a
+    /// turned picture is a box in the turned frame about a point of the drawing (see `Camera`).
+    private func covers(_ bounds: CGRect, _ focus: CGRect) -> Bool {
+        let w = focus.width / 2
+        let h = focus.height / 2
+        return [(-w, -h), (w, -h), (w, h), (-w, h)].allSatisfy { dx, dy in
+            let q = Self.outOfFrame(CGPoint(x: dx, y: dy), up: up)
+            let x = focus.midX + q.x
+            let y = focus.midY + q.y
+            return bounds.minX <= x && x <= bounds.maxX && bounds.minY <= y && y <= bounds.maxY
+        }
     }
 }
 

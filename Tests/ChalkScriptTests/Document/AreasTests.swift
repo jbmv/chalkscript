@@ -117,6 +117,36 @@ struct AreasTests {
         #expect(areaFindings(r).first { $0.path == "/layouts/tall/suits" }?.values == DocumentFixture.values(("a", 1)))
     }
 
+    @Test func aLayoutWhoseShapeIsOutsideItsRangeIsAWarningThatSaysItIsShownWithMargins() {
+        // A layout 1.1 wide for each unit high, declared for areas of 1.35 to 2.2.
+        let layouts = #"{"stage": {"size": [880, 800]}}"#
+        let r = read(doc(layouts: layouts, areas: #"[{"layout": "stage", "ratio": [1.35, 2.2]}]"#))
+        #expect(r.conforms)
+        let f = areaFindings(r)
+        #expect(f.count == 1, "\(r.findings)")
+        #expect(f.first?.severity == .warning && f.first?.path == "/areas/0")
+        #expect(f.first?.values == DocumentFixture.values(("a", 1)))
+        #expect(f.first?.message == "the layout stage is 1.10 wide for each unit high; at ratios 1.35 to 2.2 it is shown with margins")
+        // The range that holds its shape says nothing, at either end of it.
+        for range in ["[0.9, 1.35]", "[1.1, 1.1]", "[1, 2]"] {
+            let ok = read(doc(layouts: layouts, areas: #"[{"layout": "stage", "ratio": \#(range)}]"#))
+            #expect(areaFindings(ok).isEmpty, "\(range): \(ok.findings)")
+        }
+        // A layout other than the stage is read in its own right, and only the entry that names it.
+        let two = #"{"stage": {"size": [1000, 540]}, "tall": {"suits": "areaW <= areaH * 1.35", "size": [640, 1200]}}"#
+        let both = read(doc(layouts: two, areas: Self.both))
+        let g = areaFindings(both)
+        #expect(g.count == 1 && g.first?.path == "/areas/0" && g.first?.message.contains("layout tall is 0.53") == true, "\(both.findings)")
+    }
+
+    @Test func aSizeWorkedOutFromTheAreaIsNotReportedForRounding() {
+        // The shape of `tall` follows the area's, rounded to whole units, so it is the range's own at each end.
+        for areas in [Self.both, #"[{"layout": "tall", "ratio": [0.6, 0.6]}, {"layout": "stage", "ratio": [1.8, 1.9]}]"#] {
+            let r = read(doc(layouts: Self.tall, areas: areas))
+            #expect(areaFindings(r).isEmpty, "\(r.findings)")
+        }
+    }
+
     @Test func findingsAreNotMadeForADocumentWithAnError() {
         let r = read(doc(layouts: Self.tall, areas: #"[{"layout": "tall", "ratio": [0.6, 1.5]}]"#).setting("/title", nil))
         #expect(areaFindings(r).isEmpty)

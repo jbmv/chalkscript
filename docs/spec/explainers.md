@@ -176,7 +176,7 @@ One change happens at a time. A piece moves only where the motion carries meanin
 status: draft
 governs: Sources/ChalkScript/Drawing/Camera.swift, Sources/ChalkScriptExplainers/Subtraction/SubtractionMotion.swift
 
-An explainer may show its drawing through a camera. Each step names a shot, and the view eases to it. A shot may follow a number that changes during a step, and is then framed at each moment on what that number's change draws. What is out of shot is dimmed, not cropped. A document's shot may turn the view with `up`, the direction in the drawing shown at the top of the picture, in degrees clockwise from twelve; text stays level, and the shot is framed and dimmed as the turned picture shows it. The statement of the problem stays fixed outside the camera. Only the explainer moves the camera.
+An explainer may show its drawing through a camera. Each step names a shot, and the view eases to it, or the step cuts to it instead. A shot may follow a number that changes during a step, and is then framed at each moment on what that number's change draws. What is out of shot is dimmed, not cropped. A document's shot may turn the view with `up`, the direction in the drawing shown at the top of the picture, in degrees clockwise from twelve; text stays level, and the shot is framed and dimmed as the turned picture shows it. The statement of the problem stays fixed outside the camera. Only the explainer moves the camera.
 
 **Why:** on a small screen, the pieces of a whole drawing are too small to mark. Narration given with the picture it describes is better understood than narration before or after it (Mayer and Anderson 1991; Ginns 2006), so the camera moves while the line that introduces a shot is said.
 
@@ -185,7 +185,8 @@ An explainer may show its drawing through a camera. Each step names a shot, and 
 - The centre of the view moves in a straight line, its size changes geometrically, and its angle turns the shorter way round, clockwise when the two shots face opposite ways.
 - A shot in a step in which a number changes is framed on its region over every checked value of the change, so that what grows stays in the picture.
 - A shot that follows a number is framed, at every moment of the change, on its region with the number at its value then; the camera holds when the number holds, and the step's still is framed at the number's end value. The camera follows only a region that grows or shrinks, steadily and by at least a quarter, in a change of at least the camera's move, and nothing else in the step runs while it does.
-- A shot of the whole drawing dims nothing. The problem is never dimmed.
+- A step that cuts to its shot has no lead: the camera is on the shot from the step's first frame, and the step's actions start at 0.
+- A shot of the whole drawing dims nothing. An element whose bounds contain the shot's region is not dimmed. The problem is never dimmed.
 - Touches are read through the camera, in the drawing's units.
 - Where the learner marks a piece, the piece and its margin are a target at least 44 points across at the moment of asking.
 - No mark is read until the camera has landed. A touch on the drawing holds any camera move until it lifts.

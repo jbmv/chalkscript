@@ -70,6 +70,25 @@ extension ExplainerDocument {
             }
         }
 
+        // A layout whose picture has a shape outside the range declared for it, which is scaled to fit
+        // with margins there. A size worked out from the area is rounded, so the range is widened a
+        // little at each end.
+        for (k, e) in entries.enumerated() {
+            report: for values in samples.isEmpty ? [[:]] : samples {
+                for r in Self.checkedRatios(e) {
+                    let area = Self.area(ratio: r, longerSide: 1000)
+                    let resolver = Resolver(self, problem: values, layout: e.layout, area: area, wording: wordings.first ?? "", locale: sourceLocale, playback: DocumentPlayback())
+                    guard let size = try? resolver.drawingSize() else { continue }
+                    let shape = Double(size.width / size.height)
+                    if shape < e.min * 0.99 || shape > e.max * 1.01 {
+                        out.append(DocumentFinding(.warning, .areas, "/areas/\(k)", values: values,
+                            "the layout \(e.layout) is \(text(shape)) wide for each unit high; at ratios \(Canonical.number(e.min)) to \(Canonical.number(e.max)) it is shown with margins"))
+                        break report
+                    }
+                }
+            }
+        }
+
         // A `suits` that depends on the area's size.
         var reported = Set<String>()
         for name in (root["layouts"]?.object?.keys ?? []).sorted() where name != "stage" {

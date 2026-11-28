@@ -453,6 +453,7 @@ final class Resolver: EvaluationScope {
             // at the value as it begins, and the camera then holds it framed at the value as it ends
             // (section 10.4).
             var lead = 0.0
+            var cuts = false
             if let frames {
                 let carried = currentValues()
                 let to: CameraFraming.Frame
@@ -467,7 +468,10 @@ final class Resolver: EvaluationScope {
                 }
                 let held: CameraFraming.Frame
                 if let heldFrame { held = heldFrame } else { held = try frames.frame(holding) }
-                if held != to { lead = cameraAt + cameraDuration }
+                if held != to {
+                    // A step that cuts goes to its shot at once, so its actions start at 0 (section 12.5).
+                    if value("camera") == .string("cut") { cuts = true } else { lead = cameraAt + cameraDuration }
+                }
                 heldFrame = next
             }
             holding = shot
@@ -520,7 +524,7 @@ final class Resolver: EvaluationScope {
             let h = pace * hold
             steps.append(ResolvedStep(
                 name: name, shot: shot, lead: lead, timeline: t, hold: h, duration: lead + t + h, counts: counted, line: line,
-                actions: retimed, lines: lines, waits: waits))
+                actions: retimed, lines: lines, waits: waits, cuts: cuts))
         }
         let intro = try root["intro"]?["watch"]?.string.map { name throws(EvalFailure) in try fill(name, at: "/intro/watch") }
         // Do it with me's line may be absent from a wording that plays only the watched part.

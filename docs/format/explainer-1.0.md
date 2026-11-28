@@ -470,6 +470,12 @@ was given says so to whoever gave it the area (section 18).
 At every declared shape, the layout section 8.1 chooses should be the one the entry names. A
 reader checks this (section 21, `areas`).
 
+A layout's `size` is the shape of its picture (section 10.3), which a player scales to fit the
+area, with margins where the two shapes differ. Each entry's range should therefore contain the
+ratio of its layout's `size`. A reader evaluates the `size` at the two ends of the range and at
+seven ratios between them, evenly spaced in the logarithm of the ratio, and accepts a ratio within
+one in a hundred of the range, since a `size` worked out from the area is rounded.
+
 ## 9. Elements
 
 ### 9.1 Keys every element may have
@@ -822,18 +828,28 @@ tag about its middle, so that it reads level. A fixed element does not turn.
 A group (section 9.6) is one element here: its bounds are the box round its members', and it is
 dimmed as one, by its middle. Elements whose middle lies outside the shot's region are *dimmed*: drawn toward the paper by the
 style's camera `dim` (0.45), in proportion to their distance outside, reaching the full amount 24
-units out. In a turned picture the distance is measured in the turned picture's frame. A shot whose region contains the extent dims nothing. A fixed element is drawn in
-the drawing's units, outside the camera, after every other element, and is never dimmed.
+units out. In a turned picture the distance is measured in the turned picture's frame. A shot whose region contains the extent dims nothing. An element whose bounds contain the shot's
+region is not dimmed, wherever its middle lies, so that a backdrop or a cover larger than the shot
+stays as drawn; in a turned picture the region is the box in the turned frame, and the bounds
+contain it when they contain its four corners as the drawing shows them. A fixed element is drawn
+in the drawing's units, outside the camera, after every other element whatever its `z`, and is
+never dimmed.
 
 ### 10.4 The camera's move
 
 When a step's shot frames differently from the shot the camera holds, the step begins with the
-camera's move (section 12.5). Two shots frame differently when their views differ, the regions
+camera's move (section 12.5), unless the step cuts (below). Two shots frame differently when their views differ, the regions
 outside which they dim differ (section 10.3), or their `up` differ other than by whole turns; shots with different names may frame the same. The view's middle moves in a straight line, its size changes
 geometrically, its angle turns from the one shot's `up` to the other's the shorter way round (clockwise
 when they are exactly opposite), and the dimming fades between the two shots, all by the eased
 progress of the move. The direction of the turn carries no meaning, so the numbers do not choose it,
 unlike a `turn` (section 13.14).
+
+*A cut.* A step with `"camera": "cut"` goes to its shot at once instead of moving: it has no lead, its
+first frame is framed on its shot as section 10.3 frames it for the step, and its actions start from
+0 (section 12.5). The dimming is the shot's from that frame. A cut in a step whose shot frames as the
+shot the camera holds does nothing, and a player that cuts for every step, as one does with Reduce
+Motion, plays it as it plays the others. The next step's move begins from the shot the cut went to.
 
 *A shot that follows a value.* A shot with `follow` naming a `vars` value, in a step that plays in the
 shot and has a `set` of that value, is framed at each moment of the step with the value as it is then:
@@ -877,6 +893,7 @@ A step is one change to the picture with one line.
 |---|---|
 | `when` | A truth value: whether this problem has the step. By default `true`. |
 | `shot` | The shot the step plays in. Without it, the camera keeps its shot. |
+| `camera` | `"cut"`: the camera goes to the step's shot at once, with no lead (section 10.4). By default the camera moves. |
 | `doShot` | The shot the viewer acts in, where that differs (section 15). |
 | `say` | The step's line: an entry said and shown as the step begins. Required, here or through `like`. |
 | `actions` | Action name to action (section 12). |
@@ -944,7 +961,8 @@ When the camera moves on a step (section 10.4), the step's own timeline starts a
 the style's camera `at` plus its camera `duration`. The move runs from the camera's `at` for its
 `duration`, eased by its `easing`. The step's line is said at time 0, before the lead; every other
 time in the step is moved later by the lead. The step's length is the lead plus its own length.
-The move is to the shot as section 10.3 frames it for the step: over the change where a `set` changes
+A step that cuts (section 10.4) has no lead: its length is its own length, and every time in it is as
+written. The move is to the shot as section 10.3 frames it for the step: over the change where a `set` changes
 a value, and, for a shot that follows the value (section 10.4), with the value as the change begins.
 
 ### 12.6 Waiting for the voice
@@ -1627,7 +1645,7 @@ A reader and a validator report *findings*. Each has:
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording. |
 | `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. |
 | `range` | A problem outside the parameters' ranges. |
-| `areas` | A declared shape at which another layout is chosen, a layout no entry names, or a `suits` that depends on the area's size (warnings). |
+| `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, or that has no `cue` (warnings; section 16.5). |
 | `override` | An operation's colour that the document changes, in a profile whose `overrides` is `explained` (a warning; section 16.7). |
 | `patch` | A patch refused: a stale base, a protected path, or an operation that failed. |
