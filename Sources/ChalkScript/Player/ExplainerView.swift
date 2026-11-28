@@ -24,7 +24,9 @@ public struct ExplainerLabels: Sendable {
 /// An explainer's watched steps on screen (EXP-8, EXP-17): the progress dots, the drawing, the
 /// line in large type, and the controls: a small Again and the large Watch, Next or Watch again,
 /// which waits on a gentle pulse. A tap on the drawing does what Next does. The dots are controls
-/// only in the parent version (EXP-9).
+/// only in the parent version (EXP-9); the learner's only show where the learner is (EXP-8). With
+/// `dotsJump`, which only an authoring app sets, each dot is a control that plays its step in
+/// either version, with that version's wording and pacing.
 ///
 /// It is arranged as the child version is (`ScreenLayout`), in the app's `arrangement`: with the
 /// caption below, the dots above the drawing and the line and controls under it; with it beside,
@@ -42,6 +44,7 @@ public struct ExplainerView: View {
     private let labels: ExplainerLabels
     private let forceStill: Bool
     private let debugState: Bool
+    private let dotsJump: Bool
     private let hand: WritingHand
     private let arrangement: ScreenArrangement
     private let onAppearance: (@MainActor (AppearanceUse) -> Void)?
@@ -54,6 +57,8 @@ public struct ExplainerView: View {
     /// True while a touch is on the drawing; SwiftUI resets it when the gesture is cancelled as
     /// well as when it ends, so the palm rule never stays held.
     @GestureState private var touchLive = false
+    /// The dot under the pointer, where an authoring app's dots are controls.
+    @State private var hoveredDot: Int?
 
     /// `forceStill` shows the still pictures whatever the system's Reduce Motion setting is (for
     /// an authoring app). `debugState` adds an invisible element whose accessibility value
@@ -61,7 +66,7 @@ public struct ExplainerView: View {
     /// right by default.
     public init(
         player: ExplainerPlayer, labels: ExplainerLabels, forceStill: Bool = false, debugState: Bool = false,
-        hand: WritingHand = .right, arrangement: ScreenArrangement = .automatic,
+        dotsJump: Bool = false, hand: WritingHand = .right, arrangement: ScreenArrangement = .automatic,
         onAppearance: (@MainActor (AppearanceUse) -> Void)? = nil
     ) {
         self.onAppearance = onAppearance
@@ -69,6 +74,7 @@ public struct ExplainerView: View {
         self.labels = labels
         self.forceStill = forceStill
         self.debugState = debugState
+        self.dotsJump = dotsJump
         self.hand = hand
         self.arrangement = arrangement
     }
@@ -155,13 +161,27 @@ public struct ExplainerView: View {
     @ViewBuilder private var dots: some View {
         let states = player.dots
         let count = states.count
-        if player.explainer.version.dotsAreControls {
+        if dotsJump || player.explainer.version.dotsAreControls {
             HStack(spacing: 0) {
                 ForEach(Array(states.enumerated()), id: \.offset) { i, state in
-                    Button { player.jump(to: i) } label: {
-                        dot(state).frame(width: 44, height: 44)
+                    // An authoring app's dot plays its step in either version; the parent
+                    // version's own dot is the player's control (EXP-9).
+                    Button { if dotsJump { player.show(step: i) } else { player.jump(to: i) } } label: {
+                        dot(state)
+                            .frame(width: 44, height: 44)
+                            .background {
+                                // Under the pointer, a ring says the dot can be clicked.
+                                if dotsJump, hoveredDot == i {
+                                    Circle().fill(palette.line.color.opacity(0.35)).frame(width: 28, height: 28)
+                                }
+                            }
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    .onHover { inside in
+                        guard dotsJump else { return }
+                        if inside { hoveredDot = i } else if hoveredDot == i { hoveredDot = nil }
+                    }
                     .accessibilityLabel(Text(verbatim: labels.progress(i + 1, count)))
                     .accessibilityAddTraits(state == .current ? .isSelected : [])
                     .accessibilityIdentifier("explain.dot.\(i)")

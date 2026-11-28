@@ -47,7 +47,7 @@ struct OptionsBar: View {
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                .help("Paced plays as a learner sees it; skippable lets you jump to any step with the dots.")
+                .help("Paced plays as a learner sees it. Skippable plays the helper's version, where Next finishes a step at once and counts run faster. Click a dot to play its step in either.")
                 Toggle("Speak lines", isOn: Binding(get: { model.speaksLines }, set: { on in
                     UserDefaults.standard.set(on, forKey: SystemVoice.enabledKey)
                     model.setSpeaksLines(on)

@@ -80,7 +80,8 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   agent has no tool for renaming or removing a document.
 - **Playing.** The window plays the selected document's watched steps with the engine's player and
   view (`ExplainerView`), for a problem chosen from the document's samples or typed within its
-  parameters, in a chosen wording and language, paced or skippable. Lines are shown, and are
+  parameters, in a chosen wording and language, paced or skippable. In either playback a click on
+  a progress dot plays that step from the picture before it (`ExplainerView`'s `dotsJump`). Lines are shown, and are
   spoken only when Speak lines is ticked. Without it the window plays with `EstimatedVoice`, a
   stand-in that says nothing and finishes each line once its estimate has passed on the player's clock: 0.3 seconds
   and a third of a second for each word of the spoken form (`ReadingTime.seconds`), divided by

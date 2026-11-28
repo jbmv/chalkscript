@@ -243,7 +243,7 @@ struct DocumentPane: View {
                 Divider()
                 PlayerFirstLayout(playerLeast: Self.playerLeast, notesLeast: 72) {
                     if let player = model.player {
-                        ExplainerView(player: player, labels: .studio, arrangement: arrangement)
+                        ExplainerView(player: player, labels: .studio, dotsJump: true, arrangement: arrangement)
                             .id(model.playerSerial)
                             .environment(\.colorScheme, appearance.wrappedValue)
                             .padding(Self.playerMargin)
