@@ -366,7 +366,7 @@ struct DocumentCommandTests {
         #expect(model.selectedName == "trading")
         #expect(try listed(model) == ["equal-groups", "subtraction", "trading"])
         let notice = try #require(model.notice)
-        #expect(notice.contains("trading.explainer") && notice.contains("as trading"))
+        #expect(notice.contains("trading.explainer") && notice.contains("named trading;"))
 
         // An agent reads and edits the copy by its name, and the original stays as it was.
         #expect(model.respond(to: Studio.Method.read, params: try params(#"{"doc":"trading"}"#), client: nil).result != nil)

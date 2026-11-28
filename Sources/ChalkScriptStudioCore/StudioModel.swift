@@ -618,7 +618,7 @@ public final class StudioModel {
         let name = copy.deletingPathExtension().lastPathComponent
         let made = try showNew(name)
         let from = (file.path as NSString).abbreviatingWithTildeInPath
-        added = (name, made.hash, "Opened a copy of \(from) as \(name); the original is not changed.")
+        added = (name, made.hash, "Opened a copy named \(name); the original, \(from), is not changed.")
         return (made, true)
     }
 
