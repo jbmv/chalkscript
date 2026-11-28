@@ -120,19 +120,26 @@ extension StudioModel {
                 }
                 at = n
             }
+            let reduceMotion: Bool
+            switch params["reduceMotion"] {
+            case nil: reduceMotion = false
+            case let .bool(b)?: reduceMotion = b
+            default: throw MethodError(code: Studio.RPCError.invalidParams, "reduceMotion must be true or false.")
+            }
             let shown = try show(name, step: step, problem: problem)
             var reply: WireObject = ["step": .string(shown.step), "index": .int(shown.index + 1), "count": .int(shown.count)]
             // The moment pictured, or nil for the step's still: a moment at the step's end, as the
             // timeline writes it to a tenth, is the still.
             var moment: Double?
             if let e = shaped?.shown {
-                let timeline = StepTimeline.make(e, step: shown.index)
+                let timeline = StepTimeline.make(e, step: shown.index, reduceMotion: reduceMotion)
                 reply["timeline"] = .string(timeline.text)
                 if let at {
                     let length = Canonical.number((timeline.length * 10).rounded() / 10)
                     guard at <= timeline.length + 0.05 else {
                         throw MethodError(code: Studio.ErrorCode.failed,
-                                          "at \(Canonical.number(at)) is past the end of the step \(shown.step), which lasts \(length) s as played; "
+                                          "at \(Canonical.number(at)) is past the end of the step \(shown.step), which lasts \(length) s "
+                                          + (reduceMotion ? "with Reduce Motion; " : "as played; ")
                                           + "at is in the seconds of the step's timeline, from 0 to \(length).")
                     }
                     if at < timeline.length - 1e-6 { moment = at }
@@ -141,8 +148,10 @@ extension StudioModel {
             // Without a ratio, the picture is at the shape the window is showing.
             let shape = ratio ?? shownRatio ?? Double(Scene.stage.width / Scene.stage.height)
             // Without an appearance, the picture is in the one the window is previewing.
+            if reduceMotion { reply["reduceMotion"] = .bool(true) }
             if wantsImage, let e = shaped?.made,
-               let picture = StepPicture.png(e, step: shown.index, at: moment, ratio: shape, appearance: appearance ?? previewAppearance) {
+               let picture = StepPicture.png(
+                   e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape, appearance: appearance ?? previewAppearance) {
                 reply["image"] = .object(["data": .string(picture.png.base64EncodedString()), "mimeType": .string("image/png")])
                 reply["ratio"] = .number(Canonical.number((picture.ratio * 100).rounded() / 100))
                 reply["layout"] = .string(picture.layout)
@@ -151,7 +160,7 @@ extension StudioModel {
                 if let at { reply["at"] = .number(Canonical.number(at)) }
                 // Each value a `set` changes, as the picture draws it.
                 if let e = shaped?.shown {
-                    let values = moment.map { e.values(step: shown.index, at: StepTimeline.clock(e, step: shown.index, atPlayed: $0)) }
+                    let values = (reduceMotion ? nil : moment).map { e.values(step: shown.index, at: StepTimeline.clock(e, step: shown.index, atPlayed: $0)) }
                         ?? e.values(step: shown.index, at: .infinity)
                     if !values.isEmpty {
                         var object = WireObject()

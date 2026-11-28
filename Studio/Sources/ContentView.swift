@@ -38,6 +38,11 @@ struct ContentView: View {
             model.undoManager = undoManager
             model.speakingVoice = { SystemVoice(locale: $0) }
             model.setSpeaksLines(UserDefaults.standard.bool(forKey: SystemVoice.enabledKey))
+            #if DEBUG
+            // The launch argument `-StudioReduceMotion YES` starts with Reduce Motion ticked, for a
+            // session that cannot click the control.
+            if UserDefaults.standard.bool(forKey: "StudioReduceMotion") { model.setReduceMotion(true) }
+            #endif
         }
         // A closed window is heard no longer.
         .onDisappear { model.player?.stop() }
@@ -243,7 +248,7 @@ struct DocumentPane: View {
                 Divider()
                 PlayerFirstLayout(playerLeast: Self.playerLeast, notesLeast: 72) {
                     if let player = model.player {
-                        ExplainerView(player: player, labels: .studio, dotsJump: true, arrangement: arrangement)
+                        ExplainerView(player: player, labels: .studio, forceStill: model.reduceMotion, dotsJump: true, arrangement: arrangement)
                             .id(model.playerSerial)
                             .environment(\.colorScheme, appearance.wrappedValue)
                             .padding(Self.playerMargin)

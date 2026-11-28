@@ -3,7 +3,8 @@ import ChalkScriptStudioCore
 import SwiftUI
 
 /// The problem the document is played with, chosen from its samples or typed within its
-/// parameters, the wording, language and playback, and whether lines are spoken; then, grouped
+/// parameters, the wording, language and playback, whether each step is shown as Reduce Motion
+/// shows it, and whether lines are spoken; then, grouped
 /// apart as view-only, the area the drawing is previewed at, the appearance it is previewed in and
 /// the arrangement an app might give the screen; and, set apart from both, the ticks for the
 /// shapes and the appearances the explainer is made for, which change the document (EXP-17,
@@ -15,6 +16,7 @@ struct OptionsBar: View {
     @Binding var appearance: ColorScheme
     @State private var drafts: [String: String] = [:]
     @State private var outside: String?
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     private var doc: ExplainerDocument? { document.document }
 
@@ -48,6 +50,15 @@ struct OptionsBar: View {
                 .pickerStyle(.segmented)
                 .fixedSize()
                 .help("Paced plays as a learner sees it. Skippable plays the helper's version, where Next finishes a step at once and counts run faster. Click a dot to play its step in either.")
+                // The player is still whenever the Mac's setting is on, so the tick cannot be taken
+                // off then.
+                Toggle("Reduce Motion", isOn: Binding(get: { systemReduceMotion || model.reduceMotion }, set: { model.setReduceMotion($0) }))
+                    .toggleStyle(.checkbox)
+                    .fixedSize()
+                    .disabled(systemReduceMotion)
+                    .help(systemReduceMotion
+                        ? "Reduce Motion is on in this Mac's Accessibility settings, so each step shows its finished picture at once. Turn it off there to play motion here."
+                        : "Shows each step's finished picture at once, with no motion and the camera already on its last view, as a learner with Reduce Motion on sees it. Lines are still shown and said. It changes nothing in the document.")
                 Toggle("Speak lines", isOn: Binding(get: { model.speaksLines }, set: { on in
                     UserDefaults.standard.set(on, forKey: SystemVoice.enabledKey)
                     model.setSpeaksLines(on)

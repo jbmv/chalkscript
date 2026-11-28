@@ -266,6 +266,7 @@ document if it is not already shown, and answers once the step has started, not 
 | `appearance` | no | `light` or `dark`: the appearance the picture is asked for in. Without it, the appearance the window is previewing. It changes only the picture, not the window. |
 | `at` | no | A number of 0 or more: a moment of the step, in the seconds of its timeline, as played. With `image`, the picture is of that moment and not of the step's end. It changes only the picture: the window plays the step from its start. |
 | `image` | no | `true` to return a picture of the step's still (the format reference, section 18), or, with `at`, of the step at that moment. |
+| `reduceMotion` | no | `true` to return the timeline, and with `image` the picture, of the step as a player with Reduce Motion on shows it (EXP-11; below). It changes only the answer: the window plays the step as its own Reduce Motion control and the Mac's setting have it. |
 
 | Result | Required | Holds |
 |---|---|---|
@@ -277,6 +278,7 @@ document if it is not already shown, and answers once the step has started, not 
 | `drawn` | no | Present with `image` only when the document declares shapes and not `ratio`: the ratio of the shape the document is drawn at inside the area, to two decimals. |
 | `appearance` | no | Present with `image`: the appearance the picture is drawn in. |
 | `at` | no | Present with `image` when `at` was given: the moment asked for. |
+| `reduceMotion` | no | `true` when `reduceMotion` was asked for: the timeline, and the picture and what is said of it, are as Reduce Motion shows the step. |
 | `values` | no | Present with `image` only when the document changes a number during a step with `set` and `value` (the format reference, section 9.7): an object of each changing value's name to its number, to four decimals, as the picture draws it: at the moment `at` gives, or at the step's end for the still. A moment inside a hold gives the values just before the wait, as the picture does. |
 | `camera` | no | Present with `image`: what the camera shows at that moment, and how much of the area the layout's picture covers. An object with `fills`, always, and, when the layout has the camera on (the format reference, section 10.2), `shot` (the step's shot, or, once a `frame` has begun, the shot that `frame` moves to, section 13.15; absent for the whole drawing), `follows` (the name of the `vars` value the camera follows in this step, section 10.4, when it does, and not once a `frame` has begun), `view`, `scale` and, for a shot that turns the picture, `up`. `view` is `[x, y, width, height]`, the region of the drawing in the picture in the drawing's units, to a tenth: the camera as the picture draws it at the moment `at` gives, in the lead on its way to the shot and, in a step that follows a value, framed at the value then; at the step's end for the still. In a turned shot it is the box in the turned picture's frame, whose middle is a point of the drawing (the format reference, section 10.3). `scale` is how many times larger a drawing unit is drawn than with the whole layout in view, to two decimals. `fills` is the share of the drawing area that the layout's picture covers, to two decimals: 1 when the layout has the area's shape, and below 1 when the shapes differ, because a player scales the picture to fit the area, never cropping or stretching, and leaves margins; an 880 by 800 layout in an area of ratio 1.78 fills 1.1 / 1.78, 0.62. |
 | `notMadeFor` | no | Present with `image` only when the document is not made for the appearance asked for: that appearance. The picture is then drawn as a player draws the document, in the appearance it is made for (the format reference, section 16.6). |
@@ -342,6 +344,26 @@ that voice, to within a frame. It is a few lines of text:
   each iteration, `<start> [<i>] ...`, that gives the lines and actions of that iteration.
   Consecutive iterations in which nothing runs are one row, `<start>-<end> [<first>-<last>] nothing:
   every when is false`.
+
+With `reduceMotion` the timeline is the step as a player with Reduce Motion on plays it with the
+same voice: the finished picture is shown from the step's start, the clock runs straight to each
+wait, and only the lines take time. Its header is `step <name> (<index> of <count>), <problem>:
+with Reduce Motion, <length> s, the time its lines take; the finished picture is shown from the
+start and nothing moves; ends of lines estimated`, and its rows are:
+
+- A row for each line, as above, the lines said one after another from 0.
+- A row `0 shown finished: <names>` that names the actions whose end the picture shows, where the
+  step has any besides its lines, its `frame`s and its changes of a value.
+- For each value the step changes, a row `0 <name> set <value> at <to>, the end of its change;
+  follows: <elements>`.
+- In a layout with the camera on, a row `0 camera is on <shot>: view <w> by <h>, with no move`:
+  the shot the step ends on, which is its last `frame`'s where it has one, and the size of the
+  view there. For a shot that follows a value it reads `<shot>, framed at <value> <to>`.
+
+The picture with `reduceMotion` is the one that player shows while the step plays, which is the
+step's still at every moment, with the camera on the step's end; `values` and `camera` are the
+step's end's. An `at` is then in the seconds of this timeline, and one past its length is error
+`6`.
 
 An `at` in a document is on the step's own clock, not on the timeline's.
 
@@ -456,7 +478,7 @@ agent receives.
 | `read` | `document.read` | `hash <hash>`, then the value as compact JSON on one line. |
 | `edit` | `document.patch` | `applied; hash <hash>; <counts>`, or a tool error: `refused; hash <hash>` and one line per finding. |
 | `check` | `document.check` | `hash <hash>; <counts>`, then one line per finding, at most 40, and how many more there are. |
-| `show` | `step.show` | `showing <step> (<index> of <count>)`; with a picture, its moment when one was asked for, its ratio, layout and appearance, and the appearance asked for when the document is not made for it; then the step's timeline on the following lines when the result has one, and the picture when one was asked for. |
+| `show` | `step.show` | `showing <step> (<index> of <count>)`; with `reduceMotion`, that the timeline, or the timeline and picture, are as Reduce Motion shows the step; with a picture, its moment when one was asked for, its ratio, layout and appearance, and the appearance asked for when the document is not made for it; then the step's timeline on the following lines when the result has one, and the picture when one was asked for. |
 | `create` | `document.create` | `created <doc>; hash <hash>; <counts>`, then the new document as compact JSON on one line. |
 | `guide` | `guide.read` | The text. |
 
