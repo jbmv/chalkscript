@@ -235,7 +235,8 @@ literal string inside one is in single quotes: `"bT > 0 ? str(bT) : ''"`.
 - At most 256 nodes and 24 levels. Division by zero, an index outside a family, or a selection
   function asked for more than there is, is an error for that problem.
 - Selections: `ten` is every instance of `ten`; `ten[k]` one instance; `equation.ans` a run of
-  a text element; `ten[k].cross` a piece's cross-out; `s + t` joins without repeats; `whole(s)`
+  a text element; `ten[k].cross` a piece's cross-out; `orbDark[k].mx` is not a selection but the
+  value of the name `mx` in the `let` of that one instance (topic `elements`); `s + t` joins without repeats; `whole(s)`
   drops what is crossed out or ghosted. A step's selections are evaluated as it begins, so
   `last(bT, whole(ten))` names the tens still standing.
 
@@ -324,6 +325,17 @@ A `group` draws the instances its `members` selects as one layer: they appear, f
 An element's keys may name a `vars` value that a `set` with `value` changes (topic `steps`), and then the element follows it: it is drawn at each moment with the value then. These keys follow: `at`, `from`, `to`, `y`, `rect`, `ellipse`, `corner`, `points` (and the numbers of an arc), `pad`, `width`, a text's `size`, `turn`, `pivot`, the element's `let` and the entry a text shows. A value computed from the changing number goes in a `let`: the element's own, or the document's when more than one element names it (below); a text shows `round(...)` or `floor(...)` of it, because a number is shown only as an integer. These keys must not name one, directly or through a `let` of the document or of the element: `repeat`, `when`, `z`, a group's `members`, an outline's `around`, an arrow's end given as a selection, a part, a shot, a layout. `start` is read once, with the starting value. Opacity and colour do not follow a number: use `appear`, `fade` or `cross` over the same span. A group with a member that follows, and an arrow or an outline that selects one, follow too. An element that follows by its reference point (a text's `at`, the `from` of a line or arrow, a shape's first point, a `rect`) is not the target of `move`, `gather` or `turn`; put it in a group and move the group.
 
 Name a centre, a radius or an offset once, in the document's `let`, and write it by name in every key that needs it: `"let": {"orbX": 790, "orbY": 260, "orbR": 150}`, then `"ellipse": ["orbX - 24", "orbY - 24", 48, 48]` and a `shape`'s arc `["orbX", "orbY", "orbR"]`. A change to the centre is then one patch to `/let/orbX`, and an element that is drawn from it cannot disagree with another. The same holds for a place computed from a changing number: a document `let` may name it (topic `steps`), so the Moon's place is written once and its lit half, its dark disc and its facing arc each name it.
+
+Where each instance has its own value, as eight Moons each have a place and a size, write it once in one element's `let` and take it from there with `s.m`: in an expression, `orbDark[i].mx` is the value `mx` of the `let` of instance `i` of `orbDark`, whose `s` must select one instance (`orbDark[8]` of eight Moons is an `eval` error). The lit half and the arc then name the dark disc, and a change to the disc's radius is one patch:
+
+```json
+"orbDark": {"kind": "shape", "repeat": 8, "ellipse": ["mx - r", "my - r", "2 * r", "2 * r"], "fill": "muted", "ink": "line",
+  "let": {"r": 24, "mx": "orbX + orbR * sin(270 - 45 * i)", "my": "orbY - orbR * cos(270 - 45 * i)"}},
+"orbLit":  {"kind": "shape", "repeat": 8, "closed": true, "fill": "sunlit",
+  "points": [{"arc": ["orbDark[i].mx", "orbDark[i].my", "orbDark[i].r"], "from": 180, "to": 360}]}
+```
+
+A name of an element's `let` that is also a run of a text element (a placeholder of its entry) is an `expr` error when taken as `s.m`, and values that name one another through `s.m` form a cycle, which is an `expr` error. An instance whose `let` value follows a changing number (topic `steps`), and one that names it as `s.m`, follow it too.
 
 A text element's runs are its entry's placeholders: in `"{a} − {b} = {ans}"` the runs are `a`,
 `b` and `ans`, and `runs.ans.text` fills `ans` from an entry until a verb sets it. A piece is a

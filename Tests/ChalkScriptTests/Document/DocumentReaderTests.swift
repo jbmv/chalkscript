@@ -918,3 +918,56 @@ struct SharedLetReaderTests {
         has(read(doc.setting("/elements/lit/repeat", .string("k"))), .error, .expr, "/elements/lit/repeat", "must not depend")
     }
 }
+
+// `s.m`, where `s` selects one instance of an element whose `let` defines `m`, is that instance's
+// value of `m` (section 6.3).
+struct InstanceLetReaderTests {
+    /// The sweep document with a row of eight `dots` whose `cx` is computed from `i`, a second row `rim`
+    /// that names it, and a `halo` that names the ring's `rx`, which follows `p`.
+    static let doc: JSONValue = SweepFixture.json
+        .setting("/elements/dots", try! JSONValue.parse(
+            #"{"kind": "shape", "repeat": 8, "ellipse": ["cx - 5", 100, 10, 10], "fill": "result", "let": {"cx": "100 + 40 * i"}}"#))
+        .setting("/elements/rim", try! JSONValue.parse(
+            #"{"kind": "shape", "repeat": 8, "ellipse": ["rimX - 7", 98, 14, 14], "ink": "line", "let": {"rimX": "dots[i].cx", "rimY": "rimX + 1"}}"#))
+        .setting("/elements/halo", try! JSONValue.parse(
+            #"{"kind": "outline", "style": "ring", "ink": "result", "let": {"hx": "ring.rx"}, "rect": ["hx - 10", 100, 20, 20]}"#))
+
+    @Test func theValueOfAnotherElementsLetReadsWithNoFinding() {
+        let r = read(Self.doc)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+    }
+
+    @Test func twoElementsWhoseLetsNameEachOthersAreACycle() {
+        let cycle = Self.doc
+            .setting("/elements/dots/let/cx", .string("100 + 40 * i + rim[i].rimX"))
+        let one = read(cycle).findings.filter { $0.code == .expr && $0.message.contains("cycle") }
+        #expect(one.count == 1 && one[0].message.contains("dots.cx") && one[0].message.contains("rim.rimX"), "\(one)")
+        // A cycle through a name of an element's own let and back is found too.
+        let through = Self.doc
+            .setting("/elements/halo/let", try! JSONValue.parse(#"{"hx": "hy + 1", "hy": "ring.rx"}"#))
+            .setting("/elements/ring/let/rx", .string("halo.hx"))
+        let two = read(through).findings.filter { $0.code == .expr && $0.message.contains("cycle") }
+        #expect(two.count == 1 && two[0].message.contains("ring.rx") && two[0].message.contains("halo.hx"), "\(two)")
+        // The same names without the way back are not.
+        #expect(read(Self.doc.setting("/elements/halo/let", try! JSONValue.parse(#"{"hx": "hy + 1", "hy": "ring.rx"}"#))).conforms)
+    }
+
+    @Test func aNameThatIsBothARunAndALetIsAnExprErrorWhereItIsTakenAsAMember() {
+        // `day` shows `{night}`, which is a run of it, and has a let `night`.
+        has(read(Self.doc.setting("/elements/halo/let/hx", .string("day.night"))), .error, .expr, "/elements/halo/let/hx", "both a run")
+    }
+
+    @Test func aMemberThatNamesNeitherARunNorALetIsStillARefError() {
+        has(read(Self.doc.setting("/elements/halo/let/hx", .string("ring.nothing"))), .error, .ref, "/elements/halo/let/hx", "run")
+    }
+
+    @Test func aLetValueThatFollowsAChangingNumberIsRefusedWhereAChangingValueIs() {
+        // `ring.rx` names `p`, so `halo.hx` and `ring.rx` follow it, as `rx` does in `ring`.
+        has(read(Self.doc.setting("/elements/halo/z", .string("ring.rx"))), .error, .expr, "/elements/halo/z", "computed from a vars value that a set changes")
+        has(read(Self.doc.setting("/elements/halo/z", .string("halo.hx"))), .error, .expr, "/elements/halo/z", "computed from a vars value that a set changes")
+        has(read(Self.doc.setting("/elements/halo/repeat", .string("ring.rx"))), .error, .expr, "/elements/halo/repeat")
+        // `dots`'s `cx` and `rim`'s `rimX` name no changing value, so they may be named where a fixed value is.
+        #expect(read(Self.doc.setting("/elements/halo/z", .string("dots[0].cx"))).conforms)
+        #expect(read(Self.doc.setting("/elements/halo/z", .string("rim[0].rimX"))).conforms)
+    }
+}

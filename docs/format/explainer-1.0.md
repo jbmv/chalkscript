@@ -339,7 +339,7 @@ A value is a number (an IEEE 754 double), a truth value, a string, a selection (
 | `not` | a truth value | A truth value. |
 | `c ? x : y` | `c` a truth value | `x` or `y`; only the chosen one is evaluated. |
 | `s[k]` | `s` the name of an element with `repeat`, or a selection of one family; `k` an integer | Section 7. |
-| `s.m` | a selection | Section 7. |
+| `s.m` | a selection | Section 7: a selection of a run or a cross-out, or, when `s` selects one instance of an element whose `let` has the name `m`, that instance's value of `m`, which has the type that value has. |
 
 The short-circuit rules are part of the language: `dT > 1 ? room / (dT - 1) : 40` is valid when
 `dT` is 1.
@@ -375,7 +375,7 @@ table below); then the parameters, `let` values (with the layout's replacements,
 | Local | In scope |
 |---|---|
 | `i` | In the keys of an element with `repeat`, other than `repeat` and `when`, and in the entries its text and runs show (section 14.3): the instance's index, from 0. In an action's per-instance keys, `rise`, `grow`, `to` and `via`: the instance's position in the action's selection, from 0. In an `each`: the position of the current instance. |
-| the names of an element's `let`, such as `k` | In that element's keys other than `repeat` and `when`, which fix how many instances there are, and in the entries its text and runs show. Their expressions may name `i`, when the element has `repeat`, and one another. |
+| the names of an element's `let`, such as `k` | In that element's keys other than `repeat` and `when`, which fix how many instances there are, and in the entries its text and runs show. Their expressions may name `i`, when the element has `repeat`, and one another. Another element's `let` value is taken as `s.m` (section 7). |
 | the names of an `each`'s `let`, such as `n` | In that `each`'s `gap` and in its `then` actions and their lines. |
 | `x0`, `y0` | In a `move`'s `via`: the instance's position as the move begins (section 13.6). |
 | `n` | In a `forms` entry and in a phrase entry: the value it is filled with (section 14.3). |
@@ -386,7 +386,8 @@ table below); then the parameters, `let` values (with the layout's replacements,
 
 Expressions have no side effects and no loops, and a document defines no functions, so every
 evaluation ends. A reader parses every expression and reports a syntax error, an unknown name, an
-unknown function, a wrong number of arguments and a cycle among `let` values, each with the
+unknown function, a wrong number of arguments and a cycle among `let` values (and among the
+values of elements' `let` that name one another, section 7), each with the
 character offset at which it was found (section 21).
 
 Evaluation for a problem can fail: division by zero, an index outside a family, a selection
@@ -416,12 +417,29 @@ cross-out of a piece.
 | `ten[k]` | The instance of `ten` with index *k*; an error if there is none. |
 | `equation.ans` | The run `ans` of the text element `equation` (section 9.2). |
 | `ten[k].cross` | The cross-out of that instance (section 9.4). `ten.cross` selects the cross-out of every instance. |
+| `orbDark[k].mx` | Not a selection: the value of the name `mx` of the `let` of that instance of `orbDark` (section 9.1), computed for it. |
 | `s + t` | The instances of `s`, then those of `t` that are not already in `s`. |
 | `first(n, s)`, `last(n, s)` | The first or last *n* of `s`, in their order in `s`. An error if *n* is negative or more than `s` holds. |
 | `slice(s, start, n)` | The *n* instances of `s` from position *start*. An error if they are not all in `s`. |
 | `whole(s)` | The instances of `s` that are *whole*: not crossed out by `cross` and not faded to a ghost (section 13.2). |
 
 The name of a group (section 9.6) selects its instances, and not the members they hold.
+
+*A value of another instance.* In an expression, `s.m`, where `s` selects exactly one instance of an
+element whose `let` defines `m`, is that instance's value of `m` (section 9.1), and has the type that
+value has. It is how elements that are drawn for one thing, such as the three parts of a Moon, name
+one value and keep it in one place. The rules are these.
+
+- `s` selecting more than one instance is an `eval` error, and so is an index outside the
+  element's instances, as `s[k]` is anywhere (`orbDark[8]` of eight Moons).
+- A name that is both a name of the element's `let` and a run of the same text element (a placeholder
+  of its entry, section 9.2) is an `expr` error where it is taken as `s.m`, since it could mean either.
+- The values of elements' `let` that name one another through `s.m` must not be cyclic, as the
+  values of the document's `let` must not (section 5.2). A cycle, including one through a name of an
+  element's own `let`, is an `expr` error that names the values in it; an evaluation that meets one reports an `eval` error that names the value, and does not loop.
+- An instance whose `let` value names a `vars` value that a `set` changes, directly or through
+  another `let`, follows it, and so does an instance whose key names that `let` value as `s.m`
+  (section 9.7). Such an `s.m` is refused where a `vars` value that a `set` changes is.
 
 An action's selection is evaluated once, as its step begins, against the state the step begins in
 (section 18). This is what lets one step serve both a watched playback and one in which the viewer
@@ -494,7 +512,7 @@ one in a hundred of the range, since a `size` worked out from the area is rounde
 | `fixed` | `true` if the element is drawn outside the camera and never dimmed (section 10.3). By default `false`. |
 | `start` | The starting `opacity` (0 to 1, by default 1) and, for a stroked kind, the starting `progress` (0 to 1, by default 1) of every instance. |
 | `pivot` | On a line, arrow, shape or group: the point `[x, y]` that each instance grows and pulses about (sections 13.1 and 13.11), and turns about (section 9.5), at its place. By default its reference point; a group's by default is its middle. A `pivot` on any other kind is a `schema` error. It is part of the core: a player that ignored it would grow and pulse about the middle of the bounds, which is the same picture at the end of every step. |
-| `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. A value computed from a `vars` value that a `set` changes may be given here, when it is for one element, or in the document's `let` (section 5.2), when more than one element names it. |
+| `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. A value computed from a `vars` value that a `set` changes may be given here, when it is for one element, or in the document's `let` (section 5.2), when more than one element names it. A value that other elements of the same thing need is written in one element's `let` and taken by the others as `s.m` (section 7). |
 
 Which keys follow a `vars` value that a `set` changes (section 9.7): the geometry keys (`at`, `from`,
 `to`, `y`, `rect`, `ellipse`, `corner`, `points` with the numbers of its arcs, `pad`), `width`, a
@@ -743,7 +761,7 @@ A document lists `drawing.follow` in `requires` when any of its steps has a `set
 `why` or in an `act`'s `then` is a `schema` error.
 
 *Which instances follow.* An instance follows a value when any of its keys that section 9.1 lists
-as following names it, directly or through a `let` of the document or of its element; when it is a group with a member that
+as following names it, directly or through a `let` of the document or of its element, or through another instance's `let` value taken as `s.m` (section 7); when it is a group with a member that
 follows; and when it is an arrow with an end that selects, or an outline whose `around` selects, an
 instance that follows. A player draws a following instance, at each moment of a step, with the
 values the step's `set`s give then. A text that shows a following value is filled at each moment
@@ -753,7 +771,7 @@ values the step's `set`s give then. A text that shows a following value is fille
 outline's `around`; an arrow's end given as a selection; a part; a shot's keys; and a layout's keys.
 The instances that exist, their draw order and what a selection selects are fixed for a problem,
 and the camera moves only between steps, or follows a value by a shot's `follow` (section 10.4); the bounds of what is selected may follow. Naming
-one, directly or through a `let` of the document or of an element, is an `expr` error. A step's own keys and an action's
+one, directly or through a `let` of the document or of an element, or through another instance's `let` value taken as `s.m`, is an `expr` error. A step's own keys and an action's
 keys (`when`, `at`, `dur`, `target`, `to` and the rest) may name the value, and are evaluated as the
 step begins with the value then. Opacity and colour do not follow: they are given by `start`, roles
 and the verbs `appear`, `fade` and `cross`.

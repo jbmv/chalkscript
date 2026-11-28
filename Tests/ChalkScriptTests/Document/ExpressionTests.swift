@@ -15,7 +15,14 @@ struct FixedScope: EvaluationScope {
         "one": ScopeElement(kind: "one", repeated: true, count: 2, runs: [], isPiece: true, name: "one"),
         "equation": ScopeElement(kind: "text", repeated: false, count: 1, runs: ["a", "ans"], isPiece: false, name: "equation"),
         "box": ScopeElement(kind: "outline", repeated: false, count: 1, runs: [], isPiece: false, name: "box"),
+        "orb": ScopeElement(kind: "shape", repeated: true, count: 8, runs: [], isPiece: false, lets: ["mx", "my"], name: "orb"),
+        "label": ScopeElement(kind: "text", repeated: false, count: 1, runs: ["night"], isPiece: false, lets: ["night"], name: "label"),
     ]
+    /// The value of each name of an instance's `let`: `orb[i]` has `mx` of 100 + 10 i.
+    func letValue(of instance: DocumentInstance, _ name: String, at: Int) throws(ExpressionError) -> DocumentValue {
+        guard instance.element == "orb", let i = instance.index else { throw ExpressionError("\(instance) has no let '\(name)'", at: at) }
+        return .number(name == "mx" ? 100 + 10 * Double(i) : -Double(i))
+    }
     var crossed: Set<DocumentInstance> = [DocumentInstance("ten", 1)]
     var times: [String: (Double, Double)] = ["a": (1, 2)]
 
@@ -49,6 +56,31 @@ func one(_ k: Int) -> DocumentInstance { DocumentInstance("one", k) }
 func sel(_ xs: DocumentInstance...) -> DocumentValue { .selection(DocumentSelection(xs)) }
 
 struct ExpressionTests {
+    @Test func theValueOfAnotherInstancesLetIsTakenWithAMemberOfOneInstance() throws {
+        for i in 0..<8 {
+            #expect(try evaluate("orb[\(i)].mx") == .number(100 + 10 * Double(i)))
+            #expect(try evaluate("orb[\(i)].my + 1") == .number(1 - Double(i)))
+        }
+        // The index may be an expression, as `orb[i].mx` is in an element that repeats.
+        #expect(try evaluate("orb[k].mx") == .number(120))
+    }
+
+    @Test func aLetValueOfNoInstanceOrOfMoreThanOneIsAnError() {
+        #expect(failure("orb[8].mx")?.message.contains("outside orb") == true)
+        #expect(failure("orb[-1].mx")?.message.contains("outside orb") == true)
+        #expect(failure("orb.mx")?.message.contains("one instance") == true)
+        #expect(failure("first(2, orb).mx")?.message.contains("one instance") == true)
+    }
+
+    @Test func aNameThatIsBothARunAndALetIsAnError() {
+        #expect(failure("label.night")?.message.contains("both a run") == true)
+    }
+
+    @Test func aMemberThatIsNotALetOrARunIsAsBefore() throws {
+        #expect(try evaluate("equation.ans") == sel(DocumentInstance("equation", part: .run("ans"))))
+        #expect(failure("orb[1].mz")?.message.contains("no run 'mz'") == true)
+    }
+
     @Test func literals() throws {
         #expect(try evaluate("12") == .number(12))
         #expect(try evaluate("1.25") == .number(1.25))
