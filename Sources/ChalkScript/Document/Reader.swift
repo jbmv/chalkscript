@@ -106,6 +106,8 @@ struct SlotScope {
     var actions: Set<String>?
     /// The layout whose `let` replaces the document's, for names a layout adds.
     var layoutNames: Set<String> = []
+    /// Names that follow a value a `set` changes, which a key fixed for a problem must not use.
+    var unchanging: Set<String> = []
 }
 
 /// Where an entry is said or shown, and what is in scope there.
@@ -133,6 +135,8 @@ final class DocumentChecker {
     var params: [String: JSONObject] = [:]
     var lets: [String: JSONValue] = [:]
     var vars: Set<String> = []
+    /// The `vars` values a `set` with `value` changes (section 9.7).
+    var changing: Set<String> = []
     var elements: [String: JSONObject] = [:]
     var layoutAdded: [String: Set<String>] = [:]
     var parts: Set<String> = []
@@ -409,6 +413,11 @@ final class DocumentChecker {
 
     /// The document's values an expression at `scope` may name, and why another is refused.
     func refusal(_ name: String, _ scope: SlotScope) -> String? {
+        if scope.unchanging.contains(name) {
+            return changing.contains(name)
+                ? "'\(name)' is a vars value that a set changes, which this key must not depend on"
+                : "'\(name)' is computed from a vars value that a set changes, which this key must not depend on"
+        }
         if scope.locals.contains(name) { return nil }
         let isParam = params[name] != nil
         let isLet = lets[name] != nil
@@ -617,6 +626,7 @@ final class DocumentChecker {
         for (k, v, _) in map(root["params"], "/params") { if let o = v.object { params[k] = o } else { params[k] = JSONObject() } }
         for (k, v, _) in map(root["let"], "/let") { lets[k] = v }
         for (k, _, _) in map(root["vars"], "/vars") { vars.insert(k) }
+        changing = FollowAnalysis.changing(in: root)
         for (k, v, p) in map(root["elements"], "/elements") {
             if let o = v.object { elements[k] = o } else { error(.schema, p, "element \(k) is \(v.typeName), not an object") }
         }
@@ -770,7 +780,7 @@ final class DocumentChecker {
             let required = name == "stage" ? [] : ["suits", "size"]
             guard let o = object(v, p, known: ["size", "suits", "camera", "band", "let"], required: required) else { continue }
             if name == "stage", o["suits"] != nil { warning(.unknown, p + "/suits", "the stage is the default layout and has no suits") }
-            let area = SlotScope(values: .all, locals: ["areaW", "areaH"])
+            let area = SlotScope(values: .all, locals: ["areaW", "areaH"], unchanging: changing)
             slot(o["suits"], p + "/suits", .truth, area)
             point(o["size"], p + "/size", area)
             bool(o, "camera", p)
@@ -860,9 +870,20 @@ final class DocumentChecker {
             var scope = SlotScope(values: .all, locals: el["repeat"] != nil ? ["i"] : [])
             if el["let"] != nil { checkElementLet(el, p, scope) }
             scope.locals.formUnion(letNames)
+            // The names that follow a value a `set` changes: it, and the `let` names computed from it.
+            var firm = scope
+            firm.unchanging = changing
+            var grew = !changing.isEmpty
+            while grew {
+                grew = false
+                for k in letNames where !firm.unchanging.contains(k) && !dependencies(DocumentPath.join(p, "let", k)).isDisjoint(with: firm.unchanging) {
+                    firm.unchanging.insert(k)
+                    grew = true
+                }
+            }
             slot(el["repeat"], p + "/repeat", .number, fixedScope)
             slot(el["when"], p + "/when", .truth, fixedScope)
-            slot(el["z"], p + "/z", .number, scope)
+            slot(el["z"], p + "/z", .number, firm)
             if Self.turnableKinds.contains(kind) {
                 slot(el["turn"], p + "/turn", .number, scope)
                 point(el["pivot"], p + "/pivot", scope)
@@ -901,7 +922,7 @@ final class DocumentChecker {
                     if styleName == "total" && (anchorNow != "middle" || inkNow != "result") { error(.capability, p, PlayerRefusal.total) }
                 }
             case "group":
-                slot(el["members"], p + "/members", .selection, scope)
+                slot(el["members"], p + "/members", .selection, firm)
                 // A group's members are the same for every state of the film, which `whole` is not.
                 expressions[p + "/members"]?.root.walk { node in
                     if case let .call(f, _) = node.kind, f == "whole" {
@@ -915,7 +936,7 @@ final class DocumentChecker {
                 refuseInk(role(el, "ink", p), p + "/ink")
             case "arrow":
                 for key in ["from", "to"] {
-                    if case .string = el[key] { slot(el[key], p + "/" + key, .selection, scope) } else { point(el[key], p + "/" + key, scope) }
+                    if case .string = el[key] { slot(el[key], p + "/" + key, .selection, firm) } else { point(el[key], p + "/" + key, scope) }
                 }
                 slot(el["y"], p + "/y", .number, scope)
                 refuseHue(role(el, "ink", p), p + "/ink") { PlayerRefusal.hue("arrow", $0) }
@@ -923,7 +944,7 @@ final class DocumentChecker {
                 if el["rect"] == nil && el["around"] == nil { error(.schema, p, "an outline has rect or around") }
                 if el["rect"] != nil && el["around"] != nil { error(.schema, p, "an outline has rect or around, not both") }
                 rect(el["rect"], p + "/rect", scope)
-                slot(el["around"], p + "/around", .selection, scope)
+                slot(el["around"], p + "/around", .selection, firm)
                 slot(el["pad"], p + "/pad", .number, scope)
                 let style = oneOf(el, "style", p, ["box", "ring", "hint", "target"])
                 let ink = role(el, "ink", p)
@@ -981,7 +1002,8 @@ final class DocumentChecker {
     }
 
     func checkPartsAndShots() {
-        for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, SlotScope(values: .all)) }
+        let steady = SlotScope(values: .all, unchanging: changing)
+        for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, steady) }
         for (_, v, p) in map(root["shots"], "/shots") {
             guard let o = object(v, p, known: ["frame", "region", "margin", "up"]) else { continue }
             if let f = o["frame"] {
@@ -997,9 +1019,9 @@ final class DocumentChecker {
                     error(.schema, p + "/frame", "frame is not an array of part names")
                 }
             }
-            rect(o["region"], p + "/region", SlotScope(values: .all))
-            slot(o["margin"], p + "/margin", .number, SlotScope(values: .all))
-            slot(o["up"], p + "/up", .number, SlotScope(values: .all))
+            rect(o["region"], p + "/region", steady)
+            slot(o["margin"], p + "/margin", .number, steady)
+            slot(o["up"], p + "/up", .number, steady)
         }
         nameRef(root, "opening", "", in: shots, what: "shot")
     }
@@ -1095,17 +1117,23 @@ final class DocumentChecker {
             return
         }
         let timing = ["dur", "each", "reverse", "ease"]
+        // A `set` with `value` changes a `vars` value over `dur` (section 13.9); it has no target.
+        let setsValue = verb == "set" && o["value"] != nil
         var known = ["do", "target", "at", "when", "mark"] + (inner ? [] : ["wait"])
         let params: [String: [String]] = [
             "appear": ["rise", "grow", "place", "text", "from"], "fade": ["to"], "draw": [], "cross": ["fade"], "tint": ["ink"],
-            "move": ["to", "via"], "gather": ["from"], "look": ["value"], "set": ["text"], "tag": ["text", "ink"], "pulse": [], "turn": ["to"],
+            "move": ["to", "via"], "gather": ["from"], "look": ["value"], "set": setsValue ? ["value", "to"] : ["text"], "tag": ["text", "ink"], "pulse": [], "turn": ["to"],
             "say": ["line", "count", "caption"], "each": ["gap", "let", "then"],
         ]
         known += params[verb]!
-        if !Self.instantVerbs.contains(verb) && verb != "each" { known += timing }
-        if verb == "say" { known.removeAll { $0 == "target" } }
+        if setsValue {
+            known += ["dur", "ease"]
+        } else if !Self.instantVerbs.contains(verb) && verb != "each" {
+            known += timing
+        }
+        if verb == "say" || setsValue { known.removeAll { $0 == "target" } }
         let required: [String: [String]] = [
-            "fade": ["to"], "tint": ["ink"], "gather": ["from"], "look": ["value"], "set": ["text"], "tag": ["text"],
+            "fade": ["to"], "tint": ["ink"], "gather": ["from"], "look": ["value"], "set": setsValue ? ["value", "to"] : ["text"], "tag": ["text"],
             "say": ["line"], "each": ["target", "gap", "then"],
         ]
         object(value, p, known: known, required: required[verb] ?? [])
@@ -1167,6 +1195,17 @@ final class DocumentChecker {
             used.append(("drawing.turn", p + "/do"))
         case "look":
             _ = oneOf(o, "value", p, ["pencil", "traded", "counted"])
+        case "set" where setsValue:
+            nameRef(o, "value", p, in: vars, what: "vars value")
+            slot(o["to"], p + "/to", .number, plain)
+            used.append(("drawing.follow", p + "/value"))
+            for k in ["target", "text"] where o[k] != nil {
+                error(.schema, DocumentPath.join(p, k), "a set with a value has no \(k): it changes the value, not a text")
+            }
+            if part != .watch { error(.schema, p, "a set with a value changes a vars value in the watched part, and this action is not in it") }
+            if case let .string(name)? = o["value"], case let .bool(b)? = root["vars"]?[name] {
+                error(.schema, DocumentPath.join("/vars", name), "\(name) is changed by a set, so it must start as a number, and it is \(b)")
+            }
         case "set", "tag":
             entry(o, "text", p, part: part, locals: plain.locals)
             if verb == "tag" { refuseHue(role(o, "ink", p), p) { _ in PlayerRefusal.tagHue } }

@@ -756,3 +756,204 @@ struct DocumentColourDrawingTests {
         }
     }
 }
+
+
+// A `vars` value that a `set` with `value` changes during a step, and what follows it (EXP-19,
+// capability `drawing.follow`, section 9.7 of the format's reference).
+
+/// A small document whose lit part, ring, arrow, hand and label follow the value `p`.
+enum SweepFixture {
+    static let json: JSONValue = try! JSONValue.parse(#"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "sweep", "title": "Sweep", "sourceLocale": "en-US",
+          "requires": ["drawing.follow", "drawing.turn"],
+          "params": { "phase": { "type": "int", "min": 0, "max": 7 } },
+          "samples": [{ "phase": 3 }, { "phase": 0 }],
+          "vars": { "p": "phase" },
+          "elements": {
+            "disc": { "kind": "shape", "ellipse": [335, 520, 210, 210], "ink": "line", "width": 2, "z": 1 },
+            "lit": {
+              "kind": "shape", "closed": true, "fill": "result", "z": 2,
+              "let": { "side": "mod(p, 8) <= 4 ? 1 : -1" },
+              "points": [
+                { "arc": [440, 625, "105 * side", 105], "from": 0, "to": 180 },
+                { "arc": [440, 625, "105 * side * cos(45 * p)", 105], "from": 180, "to": 0 }
+              ]
+            },
+            "view": { "kind": "group", "members": "disc + lit", "z": 1 },
+            "ring": {
+              "kind": "outline", "style": "ring", "ink": "result", "z": 3,
+              "let": { "rx": "440 + 170 * sin(270 - 45 * p)", "ry": "270 - 170 * cos(270 - 45 * p)" },
+              "rect": ["rx - 46", "ry - 46", 92, 92]
+            },
+            "box": { "kind": "outline", "style": "box", "ink": "result", "around": "ring", "pad": 4 },
+            "sight": {
+              "kind": "arrow", "ink": "result", "z": 3,
+              "let": { "b": "270 - 45 * p" },
+              "from": ["440 + 40 * sin(b)", "270 - 40 * cos(b)"], "to": ["440 + 120 * sin(b)", "270 - 120 * cos(b)"]
+            },
+            "hand": { "kind": "line", "from": [440, 625], "to": [440, 540], "ink": "line", "turn": "45 * p", "pivot": [440, 625] },
+            "day": {
+              "kind": "text", "at": [590, 540], "text": "dayText",
+              "let": { "night": "round(29.5 * mod(p, 8) / 8)" }
+            }
+          },
+          "sequence": ["nextNight", "month"],
+          "steps": {
+            "nextNight": { "say": "nextNight", "actions": {
+              "sweep": { "do": "set", "value": "p", "to": "phase + 1", "dur": 2 }
+            } },
+            "month": { "say": "month", "actions": {
+              "sweep": { "do": "set", "value": "p", "to": "phase + 8", "dur": 8, "ease": "linear" }
+            } }
+          },
+          "wording": { "en-US": {
+            "shared": { "dayText": { "text": "Night {night}", "visual": true } },
+            "plain": { "nextNight": "The next night.", "month": "A whole month." }
+          } }
+        }
+        """#)
+
+    static let problem = DocumentFixture.values(("phase", 3))
+
+    static func document(_ edits: [String: String?] = [:]) throws -> ExplainerDocument {
+        var doc = json
+        for (pointer, text) in edits { doc = doc.setting(pointer, try text.map { try JSONValue.parse($0) }) }
+        return try #require(ExplainerDocument.read(doc.data).document)
+    }
+}
+
+@MainActor
+struct ChangingValueTests {
+    func explainer(_ edits: [String: String?] = [:]) throws -> DocumentExplainer {
+        let d = try SweepFixture.document(edits)
+        #expect(d.conforms, "\(d.findings)")
+        return try DocumentExplainer(document: d, problem: SweepFixture.problem)
+    }
+
+    @Test func aSetFromThreeToFourOverTwoSecondsIsAtThreeAndAHalfAtOneSecond() throws {
+        let e = try explainer()
+        #expect(close(e.values(step: 0, at: 0)["p"] ?? -1, 3))
+        #expect(close(e.values(step: 0, at: 1)["p"] ?? -1, 3.5))
+        // The step ends at its end value, and the next step starts from it.
+        #expect(close(e.values(step: 0, at: 5)["p"] ?? -1, 4))
+        #expect(close(e.values(step: 1, at: 0)["p"] ?? -1, 4))
+        // The next step's linear change from 4 to 11 over 8 seconds.
+        #expect(close(e.values(step: 1, at: 4)["p"] ?? -1, 7.5))
+        #expect(close(e.values(step: 1, at: 9)["p"] ?? -1, 11))
+    }
+
+    @Test func aMarkSetIsUndoneAtTheNextStep() throws {
+        let e = try explainer(["/steps/nextNight/actions/sweep/mark": "true"])
+        #expect(close(e.values(step: 0, at: 5)["p"] ?? -1, 4))
+        #expect(close(e.values(step: 1, at: 0)["p"] ?? -1, 3))
+    }
+
+    @Test func theResolverGivesTheSetItsEndAndTheCurveOfTravel() throws {
+        let d = try SweepFixture.document()
+        let r = try d.resolve(problem: SweepFixture.problem, wording: "plain")
+        let sweep = try #require(r.steps[0].actions.first)
+        #expect(sweep.value == "p" && sweep.valueTo == 4 && close(sweep.duration, 2) && sweep.ease == "easeInOut" && sweep.targets.isEmpty)
+        #expect(r.steps[1].actions.first?.ease == "linear")
+        #expect(r.steps[1].actions.first?.valueTo == 11)
+    }
+
+    @Test func twoOverlappingSetsOfOneValueAreAnEvalError() throws {
+        let d = try SweepFixture.document([
+            "/steps/nextNight/actions/again": #"{"do": "set", "value": "p", "to": 9, "at": 1, "dur": 2}"#,
+        ])
+        #expect(d.conforms, "\(d.findings)")
+        do {
+            _ = try d.resolve(problem: SweepFixture.problem, wording: "plain")
+            Issue.record("resolved")
+        } catch {
+            let f = try #require(error.findings.first)
+            #expect(f.code == .eval && f.path == "/steps/nextNight/actions/again" && f.message.contains("/steps/nextNight/actions/sweep"), "\(f)")
+        }
+        // Back to back is not an overlap.
+        let ok = try SweepFixture.document([
+            "/steps/nextNight/actions/again": #"{"do": "set", "value": "p", "to": 9, "at": 2, "dur": 2}"#,
+        ])
+        let e = try DocumentExplainer(document: ok, problem: SweepFixture.problem)
+        #expect(close(e.values(step: 0, at: 3)["p"] ?? -1, 6.5))
+    }
+
+    @Test func aMoveOfAnInstanceWhoseFirstPointFollowsIsAnEvalErrorAndOfAGroupHoldingItIsNot() throws {
+        for target in ["lit", "ring", "sight", "box"] {
+            let d = try SweepFixture.document([
+                "/steps/nextNight/actions/shift": #"{"do": "move", "target": "\#(target)", "to": [10, 10]}"#,
+            ])
+            #expect(d.conforms, "\(d.findings)")
+            do {
+                _ = try d.resolve(problem: SweepFixture.problem, wording: "plain")
+                Issue.record("\(target) was moved")
+            } catch {
+                let f = try #require(error.findings.first)
+                #expect(f.code == .eval && f.path == "/steps/nextNight/actions/shift/target" && f.message.contains(target) && f.message.contains("move"), "\(f)")
+            }
+        }
+        let group = try SweepFixture.document([
+            "/steps/nextNight/actions/shift": #"{"do": "move", "target": "view", "to": [10, 10]}"#,
+        ])
+        _ = try group.resolve(problem: SweepFixture.problem, wording: "plain")
+        // A text that only shows a following number is placed by its own `at`, so it may move.
+        let text = try SweepFixture.document([
+            "/steps/nextNight/actions/shift": #"{"do": "move", "target": "day", "to": [10, 10]}"#,
+        ])
+        _ = try text.resolve(problem: SweepFixture.problem, wording: "plain")
+    }
+
+    @Test func aTurnOfAnInstanceWhoseAngleFollowsIsAnEvalError() throws {
+        let d = try SweepFixture.document(["/steps/nextNight/actions/spin": #"{"do": "turn", "target": "hand", "to": 90}"#])
+        #expect(d.conforms, "\(d.findings)")
+        do {
+            _ = try d.resolve(problem: SweepFixture.problem, wording: "plain")
+            Issue.record("resolved")
+        } catch {
+            let f = try #require(error.findings.first)
+            #expect(f.code == .eval && f.path == "/steps/nextNight/actions/spin/target" && f.message.contains("hand"), "\(f)")
+        }
+        // The line's first point does not follow, so it may be moved.
+        let moved = try SweepFixture.document(["/steps/nextNight/actions/shift": #"{"do": "move", "target": "hand", "to": [10, 10]}"#])
+        _ = try moved.resolve(problem: SweepFixture.problem, wording: "plain")
+    }
+
+    @Test func anArcWhoseSweepExceedsThreeHundredSixtyOnlyAtThreeAndAHalfIsRefusedWithThatValue() throws {
+        let d = try SweepFixture.document(["/elements/lit/points/0/to": #""p == 3.5 ? 361 : 180""#])
+        #expect(d.conforms, "\(d.findings)")
+        do {
+            _ = try DocumentExplainer(document: d, problem: SweepFixture.problem)
+            Issue.record("played")
+        } catch {
+            let f = try #require(error.findings.first)
+            #expect(f.code == .eval && f.path == "/elements/lit/points/0" && f.message.contains("sweeps more than 360") && f.message.contains("p at 3.5"), "\(f)")
+            #expect(f.time.map { close($0, 1) } == true, "\(f)")
+        }
+    }
+
+    @Test func aValueThatIsChangedStartsAsANumber() throws {
+        let d = try SweepFixture.document(["/vars/p": #""phase > 2""#])
+        #expect(d.conforms, "\(d.findings)")
+        do {
+            _ = try d.resolve(problem: SweepFixture.problem, wording: "plain")
+            Issue.record("resolved")
+        } catch {
+            #expect(error.findings.first?.path == "/vars/p")
+        }
+    }
+
+    @Test func aStepAfterTheChangeSelectsAndTimesWithTheValueItStartsAt() throws {
+        // The second step's action starts at the value `p` has then: 4, so at 4 - 3 = 1 second.
+        let d = try SweepFixture.document([
+            "/steps/month/actions/later": #"{"do": "fade", "target": "ring", "to": 0, "at": "p - phase"}"#,
+        ])
+        let r = try d.resolve(problem: SweepFixture.problem, wording: "plain")
+        let later = try #require(r.steps[1].actions.first { $0.name == "later" })
+        #expect(close(later.start, 1))
+    }
+
+    @Test func aDocumentWithNoChangingValuePlaysAsBefore() throws {
+        let e = try DocumentExplainer(document: DocumentFixture.subtraction, problem: DocumentFixture.values(("a", 54), ("b", 26)), wording: "everyday")
+        #expect(e.values(step: 0, at: 0.5).isEmpty)
+    }
+}

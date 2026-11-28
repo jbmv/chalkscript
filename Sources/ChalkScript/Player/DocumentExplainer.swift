@@ -83,12 +83,21 @@ public struct DocumentExplainer: Explainer {
         let wait = Motion.wait(heldAt: t, in: s.waits)
         var looks = film.carried[step]
         for track in film.tracks[step] { track.apply(at: t, holdingAt: wait, to: &looks) }
-        return film.scene(looks, camera: camera(step, at: t, holdingAt: wait))
+        return film.scene(looks, values: film.values(step, at: t, holdingAt: wait), camera: camera(step, at: t, holdingAt: wait))
     }
 
     public func still(after step: Int) -> Scene {
-        guard step >= 0 else { return film.scene(film.carried[0], camera: film.camera(film.opening)) }
-        return film.scene(film.stills[step], camera: film.camera(resolved.steps[step].shot))
+        guard step >= 0 else { return film.scene(film.carried[0], values: film.carriedValues[0], camera: film.camera(film.opening)) }
+        return film.scene(film.stills[step], values: film.stillValues[step], camera: film.camera(resolved.steps[step].shot))
+    }
+
+    /// The `vars` values that `set` changes, `t` seconds into step `step` on its own clock, by name
+    /// (section 13.9); empty when the document changes none.
+    public func values(step: Int, at t: Double) -> [String: Double] {
+        guard step >= 0 else { return film.carriedValues[0] }
+        let s = resolved.steps[step]
+        if t >= s.duration { return film.stillValues[step] }
+        return film.values(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
     }
 
     public func laidOutExplainer(for area: CGSize) -> any Explainer {

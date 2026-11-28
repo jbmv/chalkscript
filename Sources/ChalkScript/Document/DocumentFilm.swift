@@ -18,6 +18,14 @@ struct DocumentFilm: Sendable {
     let wholeCamera: Camera?
     let opening: String?
     let cameraMove: CameraMove
+    /// Per step, the changes of `vars` values its `set`s make, in the order they start.
+    let valueTracks: [[ValueTrack]]
+    /// The values before each step: index 0 is before the first.
+    let carriedValues: [[String: Double]]
+    /// The values at the end of each step, marks included.
+    let stillValues: [[String: Double]]
+    /// Evaluates the instances that follow a changing value; nil when none does.
+    let follow: FollowEvaluator?
 
     func camera(_ shot: String?) -> Camera? {
         guard cameraOn else { return nil }
@@ -25,6 +33,23 @@ struct DocumentFilm: Sendable {
     }
 
     func scene(_ looks: [InstanceLook], camera: Camera?) -> Scene { painter.scene(looks, camera: camera) }
+
+    /// The scene of `looks` with the changing values at `values`: the instances that follow them
+    /// evaluated again.
+    func scene(_ looks: [InstanceLook], values: [String: Double], camera: Camera?) -> Scene {
+        guard let follow else { return painter.scene(looks, camera: camera) }
+        let (instances, adjusted) = follow.adjusted(looks, at: values)
+        var p = DocumentPainter(roles: painter.roles, instances: instances, size: painter.size, camera: painter.camera)
+        p.groups = painter.groups
+        return p.scene(adjusted, camera: camera)
+    }
+
+    /// The changing values `t` seconds into step `step`.
+    func values(_ step: Int, at t: Double, holdingAt wait: Double? = nil) -> [String: Double] {
+        var v = carriedValues[step]
+        for track in valueTracks[step] { track.apply(at: t, holdingAt: wait, to: &v) }
+        return v
+    }
 }
 
 extension DocumentFilm {
@@ -110,11 +135,33 @@ extension DocumentFilm {
         painter.groups = groups
         self.painter = painter
 
+        // The values a `set` changes, as they are before the first step, and the instances that
+        // follow them.
+        let analysis = r.following
+        var initial: [String: Double] = [:]
+        for name in analysis.changing.sorted() {
+            if case let .number(n)? = try? r.value(of: name) { initial[name] = n }
+        }
+        let followers = instances.indices.filter { analysis.following.contains(instances[$0].instance.element) }
+        let follow = followers.isEmpty ? nil : FollowEvaluator(resolver: r, roles: roles, base: instances, followers: followers, initial: initial)
+        var carriedValues = [initial]
+        var stillValues: [[String: Double]] = []
+        var valueTracks: [[ValueTrack]] = []
+
         var carried = [instances.map(\.start)]
         var stills: [[InstanceLook]] = []
         var tracks: [[Track]] = []
         for step in resolved.steps {
             let before = carried.last!
+            let changes = Self.valueTracks(step, from: carriedValues.last!, style: style, followers: analysis, instances: instances)
+            if let follow { Self.check(changes, from: carriedValues.last!, follow, instances: instances, failures: &failures) }
+            valueTracks.append(changes)
+            var stillV = carriedValues.last!
+            var nextV = carriedValues.last!
+            for t in changes { t.apply(at: .infinity, to: &stillV) }
+            for t in changes where !t.mark { t.apply(at: .infinity, to: &nextV) }
+            stillValues.append(stillV)
+            carriedValues.append(nextV)
             let built = Self.tracks(step, from: before, instances: instances, index: index, style: style, roles: roles, r, failures: &failures)
             var still = before
             var next = before
@@ -130,6 +177,71 @@ extension DocumentFilm {
         self.tracks = tracks
         self.carried = carried
         self.stills = stills
+        self.valueTracks = valueTracks
+        self.carriedValues = carriedValues
+        self.stillValues = stillValues
+        self.follow = follow
+    }
+
+    /// A step's changes of values, in the order they start, each from the value it finds.
+    static func valueTracks(
+        _ step: ResolvedStep, from carried: [String: Double], style: DocumentStyle, followers: FollowAnalysis, instances: [DrawnInstance]
+    ) -> [ValueTrack] {
+        var sets: [ResolvedAction] = []
+        func collect(_ list: [ResolvedAction]) {
+            for a in list {
+                if a.value != nil { sets.append(a) }
+                for it in a.iterations { collect(it.actions) }
+            }
+        }
+        collect(step.actions)
+        var now = carried
+        var out: [ValueTrack] = []
+        let order = sets.indices.sorted { sets[$0].start != sets[$1].start ? sets[$0].start < sets[$1].start : $0 < $1 }
+        for k in order {
+            let a = sets[k]
+            guard let name = a.value, let to = a.valueTo, let from = now[name] else { continue }
+            let ease = a.ease ?? "linear"
+            out.append(ValueTrack(
+                name: name, from: from, to: to, start: a.start, duration: a.duration, easing: style.easing(ease), easingName: ease, mark: a.mark,
+                path: a.path, follows: Self.followed(by: name, followers: followers, instances: instances)))
+            now[name] = to
+        }
+        return out
+    }
+
+    /// The elements that follow `name`, in draw order.
+    static func followed(by name: String, followers: FollowAnalysis, instances: [DrawnInstance]) -> [String] {
+        var out: [String] = []
+        for inst in instances where followers.following.contains(inst.instance.element) && !out.contains(inst.instance.element) {
+            if followers.byValue[name]?.contains(inst.instance.element) == true { out.append(inst.instance.element) }
+        }
+        return out
+    }
+
+    /// The number of values each change is checked at, from its start to its end.
+    static let checkedValues = 33
+
+    /// Evaluates every follower at the values of each change in `changes` (section 6.6), and adds a
+    /// failure, with the value it happened at, for each instance that fails.
+    static func check(
+        _ changes: [ValueTrack], from carried: [String: Double], _ follow: FollowEvaluator, instances: [DrawnInstance],
+        failures: inout [EvalFailure]
+    ) {
+        for track in changes {
+            for k in 0..<checkedValues {
+                var values = carried
+                for earlier in changes where earlier.start < track.start { values[earlier.name] = earlier.to }
+                let at = k == checkedValues - 1 ? track.to : mix(track.from, track.to, Double(k) / Double(checkedValues - 1))
+                values[track.name] = at
+                for (_, result) in follow.evaluate(at: values).sorted(by: { $0.key < $1.key }) {
+                    guard case var .failure(e) = result else { continue }
+                    e.message += " (with \(track.name) at \(Canonical.number(at)))"
+                    e.time = track.start + track.duration * Double(k) / Double(checkedValues - 1)
+                    failures.append(e)
+                }
+            }
+        }
     }
 
     /// The size, anchor and ink a text element has by style (section 9.2).

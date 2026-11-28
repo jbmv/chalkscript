@@ -126,6 +126,8 @@ final class Resolver: EvaluationScope {
     static let maxChain = 16
     var boundsPending: Set<DocumentInstance> = []
     var varValues: [String: DocumentValue] = [:]
+    /// What the document's `set` actions with `value` change, and what follows it.
+    lazy var following = FollowAnalysis(root: root, expressions: doc.expressions)
     var counts: [String: Int] = [:]
     var countsPending: Set<String> = []
     var locals: [[String: DocumentValue]] = []
@@ -396,6 +398,12 @@ final class Resolver: EvaluationScope {
         let size = try drawingSize()
         let cameraOn = root["layouts"]?[layout]?["camera"] == .bool(true)
         for name in root["elements"]?.object?.keys ?? [] { _ = try instanceCount(name) }
+        for name in following.changing.sorted() {
+            let v = try evalIsolated(DocumentPath.join("/vars", name))
+            guard case .number = v else {
+                throw EvalFailure(path: DocumentPath.join("/vars", name), message: "\(name) is changed by a set, so it must start as a number, and it is \(v.typeName)")
+            }
+        }
         var steps: [ResolvedStep] = []
         var holding: String? = root["opening"]?.string
         let frames = cameraOn ? CameraFraming(self, size: size) : nil
@@ -459,6 +467,7 @@ final class Resolver: EvaluationScope {
                 }
             }
             for a in actions { collect(a, offset: 0) }
+            try checkChanges(actions)
             applyEffects(actions)
 
             // Paced, then moved later by the camera's lead; the step's line stays at 0.
@@ -582,6 +591,8 @@ final class Resolver: EvaluationScope {
         defer { self.locals.removeLast() }
         guard try truth(path + "/when", locals: locals) else { return nil }
         let verb = o["do"]?.string ?? ""
+        // A `set` that changes a `vars` value has no target (section 13.9).
+        let setsValue = verb == "set" && o["value"] != nil
         let at = try number(path + "/at", locals: locals, default: 0, what: "at")
         if at < 0 { throw EvalFailure(path: path + "/at", message: "at is \(Canonical.number(at)), which is negative") }
         let start = (iterationStart ?? 0) + at
@@ -589,12 +600,12 @@ final class Resolver: EvaluationScope {
         let hasTarget = doc.expressions[path + "/target"] != nil
         if hasTarget {
             targets = try selection(path + "/target", locals: locals).instances
-        } else if let current, verb != "say" {
+        } else if let current, verb != "say", !setsValue {
             targets = [current]
         }
         try checkTargets(verb, targets, path)
         let kind = Self.kind(of: verb)
-        let dur = kind == nil ? 0 : try number(path + "/dur", locals: locals, default: durations[kind!] ?? 0, what: "dur")
+        let dur = kind == nil && !setsValue ? 0 : try number(path + "/dur", locals: locals, default: kind.flatMap { durations[$0] } ?? 0, what: "dur")
         let each = try number(path + "/each", locals: locals, default: 0, what: "each")
         let fade = verb == "cross" ? try number(path + "/fade", locals: locals, default: 0, what: "fade") : 0
         for (v, k) in [(dur, "dur"), (each, "each"), (fade, "fade")] where v < 0 {
@@ -603,7 +614,7 @@ final class Resolver: EvaluationScope {
         let reverse = o["reverse"] == .bool(true)
         let n = targets.count
         var end: Double
-        if (hasTarget || current != nil) && verb != "say" {
+        if (hasTarget || current != nil) && verb != "say" && !setsValue {
             end = n == 0 ? start : start + Double(n - 1) * each + dur + fade
         } else {
             end = start + dur
@@ -611,7 +622,10 @@ final class Resolver: EvaluationScope {
         let starts = (0..<n).map { k in start + Double(reverse ? n - 1 - k : k) * each }
         var text: FilledEntry?
         var iterations: [ResolvedIteration] = []
+        var valueTo: Double?
         switch verb {
+        case "set" where setsValue:
+            valueTo = try number(path + "/to", locals: locals, what: "to")
         case "say":
             text = try fill(o["line"]?.string ?? "", at: path + "/line")
         case "set", "tag":
@@ -685,11 +699,17 @@ final class Resolver: EvaluationScope {
         default:
             break
         }
-        let ease: String? = kind == nil ? nil : (o["ease"]?.string ?? kindEasings[kind!])
-        return ResolvedAction(
+        // A change of a value takes the curve of travel, by default (section 13.9).
+        let ease: String? = kind == nil && !setsValue ? nil : (o["ease"]?.string ?? kindEasings[kind ?? "travel"])
+        var resolved = ResolvedAction(
             name: name, path: path, verb: verb, targets: targets, start: start, duration: dur, stagger: each, reverse: reverse, fade: fade,
             end: end, ease: ease, mark: o["mark"] == .bool(true), waitsForVoice: o["wait"] == .string("voice"), starts: starts, text: text,
             iterations: iterations)
+        if setsValue {
+            resolved.value = o["value"]?.string
+            resolved.valueTo = valueTo
+        }
+        return resolved
     }
 
     /// The locals a per-instance key of an action is evaluated with for the instance at position
@@ -760,6 +780,37 @@ final class Resolver: EvaluationScope {
             default: ok = true
             }
             if !ok { throw EvalFailure(path: path + "/target", message: "\(verb) cannot act on \(t)") }
+            // One source of motion: where an instance's reference point or angle follows a value, a
+            // verb does not also move or turn it (section 13.6). A group holding it may be moved.
+            let verbs: [String: Set<String>] = following.changing.isEmpty ? [:] : ["move": following.placed, "gather": following.placed, "turn": following.turned]
+            if let followed = verbs[verb], t.part == nil, followed.contains(t.element) {
+                let what = verb == "turn" ? "angle" : "reference point"
+                throw EvalFailure(
+                    path: path + "/target",
+                    message: "\(t.element) follows a value that a set changes, so its \(what) is set by that value and \(verb) cannot also set it; \(verb) a group that holds it instead")
+            }
+        }
+    }
+
+    /// An error where two `set`s of one value in the step's actions overlap in time (section 13.9).
+    func checkChanges(_ actions: [ResolvedAction]) throws(EvalFailure) {
+        var sets: [ResolvedAction] = []
+        func collect(_ list: [ResolvedAction]) {
+            for a in list {
+                if a.value != nil { sets.append(a) }
+                for it in a.iterations { collect(it.actions) }
+            }
+        }
+        collect(actions)
+        guard sets.count > 1 else { return }
+        sets.sort { $0.start < $1.start }
+        for (k, later) in sets.enumerated() {
+            for earlier in sets[..<k] where earlier.value == later.value {
+                if earlier.end > later.start + 1e-9 || abs(earlier.start - later.start) < 1e-9 {
+                    throw EvalFailure(
+                        path: later.path, message: "\(later.value ?? "") is changed by \(earlier.path) and by this set at once; a value is changed by one set at a time")
+                }
+            }
         }
     }
 
@@ -776,6 +827,26 @@ final class Resolver: EvaluationScope {
     /// What the step's actions leave for the next step's selections: crossed-out and ghosted
     /// pieces, and new places. A mark is undone as the next step begins, so it leaves nothing.
     func applyEffects(_ actions: [ResolvedAction]) {
+        applyValues(actions)
+        applyPieces(actions)
+    }
+
+    /// A set of a value leaves it at its `to`, the one that ends last winning.
+    private func applyValues(_ actions: [ResolvedAction]) {
+        var sets: [(end: Double, name: String, to: Double)] = []
+        func collect(_ list: [ResolvedAction]) {
+            for a in list where !a.mark {
+                if let name = a.value, let to = a.valueTo { sets.append((a.end, name, to)) }
+                for it in a.iterations { collect(it.actions) }
+            }
+        }
+        collect(actions)
+        for (_, name, to) in sets.enumerated().sorted(by: { ($0.element.end, $0.offset) < ($1.element.end, $1.offset) }).map(\.element) {
+            varValues[name] = .number(to)
+        }
+    }
+
+    private func applyPieces(_ actions: [ResolvedAction]) {
         for a in actions where !a.mark {
             switch a.verb {
             case "cross":
@@ -789,7 +860,7 @@ final class Resolver: EvaluationScope {
             default:
                 break
             }
-            for it in a.iterations { applyEffects(it.actions) }
+            for it in a.iterations { applyPieces(it.actions) }
         }
         for (t, p) in newPlaces { state[t, default: InstanceState()].place = p }
         newPlaces = []

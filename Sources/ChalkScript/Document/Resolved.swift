@@ -74,6 +74,9 @@ public struct ResolvedAction: Sendable {
     public var text: FilledEntry?
     /// The iterations of an `each`.
     public var iterations: [ResolvedIteration]
+    /// For `set` with `value`, the `vars` value it changes and the number it ends at (section 13.9).
+    public var value: String? = nil
+    public var valueTo: Double? = nil
 }
 
 /// One iteration of an `each` (section 13.13).

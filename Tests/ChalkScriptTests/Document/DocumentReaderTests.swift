@@ -676,3 +676,66 @@ struct ProfileAndColourTests {
         has(read(doc.setting("/steps/show/actions/tag/ink", .string("nothing"))), .error, .ref, "/steps/show/actions/tag/ink")
     }
 }
+
+// A `set` with `value` changes a `vars` value over a step (capability `drawing.follow`, section 9.7).
+struct ChangingValueReaderTests {
+    let sweep = SweepFixture.json
+
+    @Test func theSweepDocumentReadsWithNoFinding() {
+        let r = read(sweep)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+    }
+
+    @Test func aDocumentThatChangesAValueWithoutListingTheCapabilityHasACapabilityFinding() {
+        let r = read(sweep.setting("/requires", try! JSONValue.parse(#"["drawing.turn"]"#)))
+        let found = r.findings.filter { $0.severity == .error && $0.code == .capability }
+        #expect(found.count == 1 && found[0].path.hasSuffix("/actions/sweep/value") && found[0].message.contains("drawing.follow"), "\(found)")
+    }
+
+    @Test func aValueFormOfSetNeedsAnExistingValueAndAToAndHasNoTargetOrText() {
+        let action = "/steps/nextNight/actions/sweep"
+        has(read(sweep.setting(action + "/value", .string("q"))), .error, .ref, action + "/value", "no vars value 'q'")
+        has(read(sweep.setting(action + "/to", nil)), .error, .schema, action, "no 'to'")
+        has(read(sweep.setting(action + "/text", .string("dayText"))), .error, .schema, action + "/text", "no text")
+        has(read(sweep.setting(action + "/target", .string("lit"))), .error, .schema, action + "/target", "no target")
+        // Neither `each` nor `reverse` applies to it.
+        has(read(sweep.setting(action + "/each", .number(1))), .warning, .unknown, action + "/each")
+        // It changes a value in the watched part only.
+        let guided = sweep.setting("/steps/nextNight/why", try! JSONValue.parse(
+            #"{"say": "nextNight", "actions": {"s": {"do": "set", "value": "p", "to": 1}}}"#))
+        has(read(guided), .error, .schema, "/steps/nextNight/why/actions/s", "watched part")
+        has(read(sweep.setting("/vars/p", .bool(true))), .error, .schema, "/vars/p", "start as a number")
+    }
+
+    @Test func aChangingValueNamedInZMembersOrAroundIsAnExprError() {
+        has(read(sweep.setting("/elements/lit/z", .string("p"))), .error, .expr, "/elements/lit/z", "must not depend")
+        // Through the element's own let.
+        has(read(sweep.setting("/elements/lit/z", .string("side"))), .error, .expr, "/elements/lit/z", "computed from a vars value")
+        has(read(sweep.setting("/elements/view/members", .string("disc + lit[p]"))), .error, .expr, "/elements/view/members")
+        has(read(sweep.setting("/elements/box/around", .string("ring[p]"))), .error, .expr, "/elements/box/around")
+        has(read(sweep.setting("/elements/lit/repeat", .string("p"))), .error, .expr, "/elements/lit/repeat")
+        has(read(sweep.setting("/elements/lit/when", .string("p > 2"))), .error, .expr, "/elements/lit/when")
+    }
+
+    @Test func aChangingValueNamedInAPartAShotOrALayoutKeyIsAnExprError() {
+        let part = sweep.setting("/parts", try! JSONValue.parse(#"{"chosen": "lit + ring"}"#))
+        #expect(read(part).findings.isEmpty)
+        has(read(sweep.setting("/parts", try! JSONValue.parse(#"{"chosen": "lit[p]"}"#))), .error, .expr, "/parts/chosen")
+        has(read(sweep.setting("/shots", try! JSONValue.parse(#"{"s": {"region": [0, 0, "p", 10]}}"#))), .error, .expr, "/shots/s/region/2")
+        has(read(sweep.setting("/layouts", try! JSONValue.parse(#"{"stage": {"size": [880, "800 + p"]}}"#))), .error, .expr, "/layouts/stage/size/1")
+    }
+
+    @Test func aValueThatIsOnlyBoundByAViewerMayStillSelect() {
+        // The subtraction example's `traded` selects an arrow's ten, and nothing changes it.
+        #expect(DocumentFixture.subtraction.findings.isEmpty)
+    }
+
+    @Test func aValueMayBeNamedByAnUnchangedKeyOfAnotherValue() {
+        // `start`, a step's own keys and an action's keys may name it: they are evaluated once, or as the step begins.
+        var doc = sweep.setting("/elements/day/start", try! JSONValue.parse(#"{"opacity": "p > 2 ? 1 : 0"}"#))
+        doc = doc.setting("/steps/month/actions/later", try! JSONValue.parse(#"{"do": "fade", "target": "ring", "to": 0, "at": "p - phase"}"#))
+        doc = doc.setting("/steps/month/when", .string("p > 0"))
+        let r = read(doc)
+        #expect(r.conforms, "\(r.findings)")
+    }
+}

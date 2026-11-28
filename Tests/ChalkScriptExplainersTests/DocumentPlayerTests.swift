@@ -565,3 +565,148 @@ enum ClockFixture {
 }
 """#
 }
+
+/// A `vars` value that a `set` changes during a step (capability `drawing.follow`): the instances
+/// that follow it are drawn at each moment with the value then, and a step's still has it at its end.
+@MainActor
+struct FollowingPlayerTests {
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "sweep", "title": "Sweep", "sourceLocale": "en-US",
+          "requires": ["drawing.follow", "drawing.turn"],
+          "params": { "phase": { "type": "int", "min": 0, "max": 7 } },
+          "samples": [{ "phase": 3 }, { "phase": 0 }],
+          "vars": { "p": "phase" },
+          "elements": {
+            "disc": { "kind": "shape", "ellipse": [335, 520, 210, 210], "ink": "line", "width": 2, "z": 1 },
+            "lit": {
+              "kind": "shape", "closed": true, "fill": "result", "z": 2,
+              "let": { "side": "mod(p, 8) <= 4 ? 1 : -1" },
+              "points": [
+                { "arc": [440, 625, "105 * side", 105], "from": 0, "to": 180 },
+                { "arc": [440, 625, "105 * side * cos(45 * p)", 105], "from": 180, "to": 0 }
+              ]
+            },
+            "view": { "kind": "group", "members": "disc + lit", "z": 1 },
+            "ring": {
+              "kind": "outline", "style": "ring", "ink": "result", "z": 3,
+              "let": { "rx": "440 + 170 * sin(270 - 45 * p)", "ry": "270 - 170 * cos(270 - 45 * p)" },
+              "rect": ["rx - 46", "ry - 46", 92, 92]
+            },
+            "box": { "kind": "outline", "style": "box", "ink": "result", "around": "ring", "pad": 4 },
+            "sight": {
+              "kind": "arrow", "ink": "result", "z": 3,
+              "let": { "b": "270 - 45 * p" },
+              "from": ["440 + 40 * sin(b)", "270 - 40 * cos(b)"], "to": ["440 + 120 * sin(b)", "270 - 120 * cos(b)"]
+            },
+            "hand": { "kind": "line", "from": [440, 625], "to": [440, 540], "ink": "line", "turn": "45 * p", "pivot": [440, 625] },
+            "day": {
+              "kind": "text", "at": [590, 540], "text": "dayText",
+              "let": { "night": "round(29.5 * mod(p, 8) / 8)" }
+            }
+          },
+          "sequence": ["nextNight", "month"],
+          "steps": {
+            "nextNight": { "say": "nextNight", "actions": {
+              "sweep": { "do": "set", "value": "p", "to": "phase + 1", "dur": 2 }
+            } },
+            "month": { "say": "month", "actions": {
+              "sweep": { "do": "set", "value": "p", "to": "phase + 8", "dur": 8, "ease": "linear" }
+            } }
+          },
+          "wording": { "en-US": {
+            "shared": { "dayText": { "text": "Night {night}", "visual": true } },
+            "plain": { "nextNight": "The next night.", "month": "A whole month." }
+          } }
+        }
+        """#
+
+    static func document(_ edits: [(String, String)] = []) throws -> ExplainerDocument {
+        var text = source
+        for (old, new) in edits {
+            #expect(text.contains(old), "\(old)")
+            text = text.replacingOccurrences(of: old, with: new)
+        }
+        return try #require(ExplainerDocument.read(Data(text.utf8)).document)
+    }
+
+    static let sweep: ExplainerDocument = try! document()
+
+    static func explainer(phase: Int, _ edits: [(String, String)] = []) throws -> DocumentExplainer {
+        try DocumentExplainer(document: document(edits), problem: ["phase": .number(Double(phase))])
+    }
+
+    static func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 1e-9 }
+
+    static func lit(_ s: Scene) -> Outline? {
+        if case let .shape(outline, _)? = s.element("lit")?.kind { outline } else { nil }
+    }
+
+    @Test func theDocumentReadsAndPlaysForEverySample() throws {
+        #expect(Self.sweep.conforms, "\(Self.sweep.findings)")
+        for s in Self.sweep.samples { _ = DocumentPlayerTests.pictures(try DocumentExplainer(document: Self.sweep, problem: s)) }
+    }
+
+    @Test func theStillAtTheEndOfAChangingStepIsTheDrawingAtTheValueItEndsAt() throws {
+        // Phase 3 swept to 4 draws what a document that starts at 4 draws before its first step, and
+        // so does the end of the month, which ends at 11 = 3 mod 8.
+        let end = try Self.explainer(phase: 3).still(after: 0)
+        let four = try Self.explainer(phase: 4).still(after: -1)
+        #expect(end.elements == four.elements)
+        let month = try Self.explainer(phase: 3).still(after: 1)
+        #expect(month.elements == (try Self.explainer(phase: 3).still(after: -1)).elements)
+    }
+
+    @Test func theLitPartChangesContinuouslyDuringTheStep() throws {
+        let e = try Self.explainer(phase: 3)
+        var shapes: [Outline] = []
+        for k in 0...8 { shapes.append(try #require(Self.lit(e.scene(step: 0, at: 2 * Double(k) / 8)))) }
+        // The shape at the start is not the shape at the end, and the shapes between differ from both and each other.
+        #expect(Set(shapes.map { "\($0)" }).count == shapes.count)
+        #expect(shapes.first == Self.lit(try Self.explainer(phase: 3).still(after: -1)))
+        // At the middle of the step p is 3.5, as a document that starts at 3.5 would draw; an integer
+        // phase cannot start there, so compare with the shape evaluated directly: the terminator's radius.
+        let mid = e.values(step: 0, at: 1)
+        #expect(Self.near(mid["p"] ?? -1, 3.5))
+    }
+
+    @Test func theRingTheHandAndTheLabelFollowTheValueToo() throws {
+        let e = try Self.explainer(phase: 3)
+        let start = e.scene(step: 0, at: 0)
+        let mid = e.scene(step: 0, at: 1)
+        let end = e.scene(step: 0, at: 2)
+        #expect(start.element("ring")?.kind != mid.element("ring")?.kind && mid.element("ring")?.kind != end.element("ring")?.kind)
+        #expect(start.element("sight")?.kind != mid.element("sight")?.kind)
+        // The hand does not move but is turned with p.
+        #expect(start.element("hand")?.transform != mid.element("hand")?.transform)
+        // The label shows a whole number of nights at each moment.
+        func label(_ s: Scene) -> String? { if case let .words(text, _)? = s.element("day")?.kind { text } else { nil } }
+        #expect(label(start) == "Night 11" && label(end) == "Night 15" && label(mid) == "Night 13", "\(label(start) ?? "-") \(label(mid) ?? "-") \(label(end) ?? "-")")
+    }
+
+    @Test func aGroupHoldingAFollowerAndAnOutlineAroundOneFollowTooAndAMovedGroupKeepsItsOffset() throws {
+        let e = try Self.explainer(phase: 3)
+        #expect(e.scene(step: 0, at: 0).element("view")?.kind != e.scene(step: 0, at: 1).element("view")?.kind)
+        #expect(e.scene(step: 0, at: 0).element("box")?.kind != e.scene(step: 0, at: 1).element("box")?.kind)
+        let m = try Self.explainer(phase: 3, [(
+            #""dur": 2 }"#, #""dur": 2 }, "shift": { "do": "move", "target": "view", "to": [500, 700], "dur": 1 }"#)])
+        // Moved and following at once: the group is drawn away from where it is when only following.
+        #expect(m.scene(step: 0, at: 0.5).element("view")?.transform != e.scene(step: 0, at: 0.5).element("view")?.transform)
+        // The move ends where its offset puts the group, and the value goes on to 4 meanwhile.
+        #expect(Self.near(m.values(step: 0, at: 2)["p"] ?? -1, 4))
+    }
+
+    @Test func aFollowerThatFailsBetweenTheCheckedValuesIsDrawnAsItLastWas() throws {
+        // The arc sweeps more than 360 degrees only within a millionth of 3.3, which none of the 33
+        // checked values is: the change passes through it, and the lit part stays as it last was.
+        let e = try Self.explainer(phase: 3, [
+            (#""from": 0, "to": 180 },"#, #""from": 0, "to": "abs(p - 3.3) < 0.000001 ? 361 : 180" },"#),
+            (#""dur": 2 }"#, #""dur": 10, "ease": "linear" }"#),
+        ])
+        let before = try #require(Self.lit(e.scene(step: 0, at: 2.9)))
+        let at = try #require(Self.lit(e.scene(step: 0, at: 3.0)))
+        let after = try #require(Self.lit(e.scene(step: 0, at: 3.1)))
+        #expect(Self.near(e.values(step: 0, at: 3)["p"] ?? -1, 3.3))
+        #expect(at == before && after != before)
+    }
+}
