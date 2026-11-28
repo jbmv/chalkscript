@@ -957,3 +957,61 @@ struct ChangingValueTests {
         #expect(e.values(step: 0, at: 0.5).isEmpty)
     }
 }
+
+// A document `let` that names a changing value follows it, as an element's `let` does.
+@MainActor
+struct SharedLetFollowingTests {
+    func explainer(_ doc: JSONValue) throws -> DocumentExplainer {
+        let d = try #require(ExplainerDocument.read(doc.data).document)
+        #expect(d.conforms, "\(d.findings)")
+        return try DocumentExplainer(document: d, problem: SweepFixture.problem)
+    }
+
+    @Test func theRingAndTheSightAreDrawnAsWhenEachElementWritesItsOwnLet() throws {
+        let own = try explainer(SweepFixture.json)
+        let shared = try explainer(SharedLetReaderTests.shared)
+        for (step, times) in [(0, [0, 0.5, 1, 1.7, 2]), (1, [0, 2, 4.5, 8])] as [(Int, [Double])] {
+            for t in times {
+                for name in ["ring", "box", "sight"] {
+                    #expect(shared.scene(step: step, at: t).element(name)?.kind == own.scene(step: step, at: t).element(name)?.kind, "\(name) in step \(step) at \(t)")
+                }
+            }
+        }
+        #expect(shared.scene(step: 0, at: 0).element("ring")?.kind != shared.scene(step: 0, at: 1).element("ring")?.kind)
+        #expect(shared.still(after: 0).elements == own.still(after: 0).elements)
+    }
+
+    @Test func aLetThroughAnotherLetFollowsToo() throws {
+        // `aim` is `b + 10`; a sight written with it turns with p and differs from one written with `b`.
+        let doc = SharedLetReaderTests.shared
+            .setting("/elements/sight/from", try JSONValue.parse(#"["440 + 40 * sin(aim)", "270 - 40 * cos(aim)"]"#))
+        let e = try explainer(doc)
+        #expect(e.scene(step: 0, at: 0).element("sight")?.kind != e.scene(step: 0, at: 1).element("sight")?.kind)
+        let plain = try explainer(SharedLetReaderTests.shared)
+        #expect(e.scene(step: 0, at: 1).element("sight")?.kind != plain.scene(step: 0, at: 1).element("sight")?.kind)
+    }
+
+    @Test func aLetThatNamesNoValueDoesNotFollowAndIsFixed() throws {
+        let doc = SharedLetReaderTests.shared
+            .setting("/let/k", .string("phase * 20"))
+            .setting("/elements/hand/from", try JSONValue.parse(#"["380 + k", 625]"#))
+        let e = try explainer(doc)
+        #expect(e.scene(step: 0, at: 0).element("hand")?.kind == e.scene(step: 0, at: 1).element("hand")?.kind)
+    }
+
+    @Test func aLetIsEvaluatedAgainAtEachValueAndKeptForTheValueItWasComputedAt() throws {
+        let d = try #require(ExplainerDocument.read(SharedLetReaderTests.shared.data).document)
+        let r = Resolver(d, problem: SweepFixture.problem, layout: "stage", area: nil, wording: "plain", locale: "en-US", playback: DocumentPlayback(control: .paced, counts: .spoken, countPace: 1))
+        func rx() throws -> Double {
+            guard case let .number(n)? = try r.value(of: "rx") else { throw EvalFailure(path: "", message: "rx") }
+            return n
+        }
+        func expected(_ p: Double) -> Double { 440 + 170 * sin((270 - 45 * p) * Double.pi / 180) }
+        r.varValues["p"] = .number(3)
+        #expect(close(try rx(), expected(3)))
+        r.varValues["p"] = .number(3.5)
+        #expect(close(try rx(), expected(3.5)))
+        r.varValues["p"] = .number(3)
+        #expect(close(try rx(), expected(3)))
+    }
+}

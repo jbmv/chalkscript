@@ -246,10 +246,10 @@ struct DocumentReaderTests {
         has(read(tiny.setting("/let/x", .string("y + 1")).setting("/let/y", .string("x * 2"))), .error, .expr, "/let/x", "cycle")
         has(read(tiny.setting("/steps/show/actions/draw/at", .string("end(in)")).setting("/steps/show/actions/in/at", .string("start(draw)"))),
             .error, .expr, "/steps/show/actions/draw/at", "cycle")
-        // A let must not name an element or a vars value, and an element's repeat must not name a vars value.
+        // A let must not name an element, and names a vars value only with the capability that follows it; an element's repeat must not name a vars value.
         has(read(tiny.setting("/let/x", .string("label"))), .error, .expr, "/let/x", at: 0, "element")
         let withVars = tiny.setting("/vars/v", .number(1))
-        has(read(withVars.setting("/let/x", .string("v + 1"))), .error, .expr, "/let/x", at: 0, "vars value")
+        has(read(withVars.setting("/let/x", .string("v + 1"))), .error, .capability, "/let/x", "drawing.follow")
         has(read(withVars.setting("/elements/label/repeat", .string("v"))), .error, .expr, "/elements/label/repeat", "vars value")
         // A parameter's bounds name only parameters, without a cycle.
         has(read(tiny.setting("/params/a/max", .string("twice"))), .error, .expr, "/params/a/max", "only other parameters")
@@ -854,5 +854,67 @@ struct ChangingValueReaderTests {
         doc = doc.setting("/steps/month/when", .string("p > 0"))
         let r = read(doc)
         #expect(r.conforms, "\(r.findings)")
+    }
+}
+
+// A document `let` may name a `vars` value, and then follows it (section 5.2 and 9.7).
+struct SharedLetReaderTests {
+    /// The sweep document with the ring's and the sight's `let` names written once, in the document's `let`.
+    static let shared: JSONValue = SweepFixture.json
+        .setting("/let", try! JSONValue.parse(#"{"rx": "440 + 170 * sin(270 - 45 * p)", "ry": "270 - 170 * cos(270 - 45 * p)", "b": "270 - 45 * p", "aim": "b + 10"}"#))
+        .setting("/elements/ring/let", nil)
+        .setting("/elements/sight/let", nil)
+
+    @Test func aLetThatNamesAChangingValueReadsWithNoFinding() {
+        let r = read(Self.shared)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+    }
+
+    @Test func aLetThatNamesAValueNeedsTheCapabilityThatFollowsIt() {
+        let r = read(Self.shared.setting("/requires", try! JSONValue.parse(#"["drawing.turn"]"#)))
+        let found = r.findings.filter { $0.severity == .error && $0.code == .capability }
+        #expect(found.count == 1 && found[0].path.hasPrefix("/let/") && found[0].message.contains("drawing.follow"), "\(found)")
+    }
+
+    @Test func aLetThatNamesAChangingValueIsAnExprErrorInRepeatWhenAndZ() {
+        let doc = Self.shared
+        has(read(doc.setting("/elements/lit/z", .string("rx"))), .error, .expr, "/elements/lit/z", "computed from a vars value that a set changes")
+        // Through another let.
+        has(read(doc.setting("/elements/lit/z", .string("aim"))), .error, .expr, "/elements/lit/z", "computed from a vars value that a set changes")
+        has(read(doc.setting("/elements/lit/repeat", .string("rx"))), .error, .expr, "/elements/lit/repeat", "must not depend")
+        has(read(doc.setting("/elements/lit/when", .string("rx > 3"))), .error, .expr, "/elements/lit/when", "must not depend")
+    }
+
+    @Test func aLetThatNamesAChangingValueIsAnExprErrorInAPartAGroupOrAnOutlineOrAShotOrALayout() {
+        let doc = Self.shared
+        has(read(doc.setting("/parts", try! JSONValue.parse(#"{"chosen": "lit[aim]"}"#))), .error, .expr, "/parts/chosen")
+        has(read(doc.setting("/elements/view/members", .string("disc + lit[aim]"))), .error, .expr, "/elements/view/members")
+        has(read(doc.setting("/elements/box/around", .string("ring[aim]"))), .error, .expr, "/elements/box/around")
+        has(read(doc.setting("/shots", try! JSONValue.parse(#"{"s": {"region": [0, 0, "rx", 10]}}"#))), .error, .expr, "/shots/s/region/2")
+        has(read(doc.setting("/layouts", try! JSONValue.parse(#"{"stage": {"size": [880, "800 + rx"]}}"#))), .error, .expr, "/layouts/stage/size/1")
+    }
+
+    @Test func aLetThatNamesAValueIsRefusedWhereAValueIsAndNamedByNoOtherValue() {
+        let doc = Self.shared
+        has(read(doc.setting("/vars/q", .string("rx"))), .error, .expr, "/vars/q", "computed from a vars value")
+        has(read(doc.setting("/layouts", try! JSONValue.parse(#"{"stage": {"size": [880, 800], "let": {"w": "rx"}}}"#))), .error, .expr, "/layouts/stage/let/w")
+        // A cycle through a vars value is not reachable: the value's start may not name the let.
+        has(read(doc.setting("/vars/p", .string("rx"))), .error, .expr, "/vars/p")
+    }
+
+    @Test func aLetThatNamesNoVarsValueIsFixedAsBefore() {
+        // `k` names a parameter only, so `repeat`, `when` and `z` may name it, and nothing follows it.
+        let doc = Self.shared.setting("/let/k", .string("phase + 1"))
+        #expect(read(doc.setting("/elements/lit/z", .string("k"))).conforms)
+        #expect(read(doc.setting("/elements/lit/repeat", .string("k"))).conforms)
+        #expect(read(doc.setting("/elements/lit/when", .string("k > 2"))).conforms)
+        #expect(read(doc.setting("/parts", try! JSONValue.parse(#"{"chosen": "lit[k]"}"#))).conforms)
+    }
+
+    @Test func aLetThatNamesAValueNoSetChangesMayBeNamedWhereAKeyMayFollow() {
+        // `q` is a vars value that no step changes: it stays at its start, as a vars value does.
+        let doc = Self.shared.setting("/vars/q", .number(1)).setting("/let/k", .string("q + 1"))
+        #expect(read(doc.setting("/elements/lit/z", .string("k"))).conforms)
+        has(read(doc.setting("/elements/lit/repeat", .string("k"))), .error, .expr, "/elements/lit/repeat", "must not depend")
     }
 }

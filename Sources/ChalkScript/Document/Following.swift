@@ -209,7 +209,7 @@ struct FollowAnalysis: Sendable {
     /// The `vars` values a `set` changes.
     let changing: Set<String>
     /// The elements that follow a changing value: those with a key that names one, directly or
-    /// through the element's `let`, and groups, arrows and outlines that hold or select one.
+    /// through the document's `let` or the element's own, and groups, arrows and outlines that hold or select one.
     let following: Set<String>
     /// The elements whose reference point follows a value, which a `move` or a `gather` could not
     /// also place. A group's does, too, but a group is moved as a whole: its reference follows
@@ -257,10 +257,24 @@ struct FollowAnalysis: Sendable {
             names[String(parts[0]), default: [:]][String(parts[1])] = found
         }
         let elements = root["elements"]?.object?.entries ?? []
-        // Per element, the names that follow: the changing values and its `let` names that name one.
+        // The document's `let` names that name a changing value, directly or through another `let`.
+        var shared = changing
+        var grewShared = true
+        while grewShared {
+            grewShared = false
+            for key in root["let"]?.object?.keys ?? [] where !shared.contains(key) {
+                var found = Set<String>()
+                expressions[DocumentPath.join("/let", key)]?.root.walk { if case let .name(n) = $0.kind { found.insert(n) } }
+                if !found.isDisjoint(with: shared) {
+                    shared.insert(key)
+                    grewShared = true
+                }
+            }
+        }
+        // Per element, the names that follow: the changing values and the document's and its own `let` names that name one.
         var tainted: [String: Set<String>] = [:]
         for (name, el) in elements {
-            var t = changing
+            var t = shared
             var grew = true
             while grew {
                 grew = false
@@ -274,13 +288,13 @@ struct FollowAnalysis: Sendable {
             tainted[name] = t
         }
         func follows(_ name: String, keys: (String) -> Bool) -> Bool {
-            let t = tainted[name] ?? changing
+            let t = tainted[name] ?? shared
             return (names[name] ?? [:]).contains { keys($0.key) && !$0.value.isDisjoint(with: t) }
         }
         var following = Set<String>()
         for (name, el) in elements {
             if follows(name, keys: { !Self.steady.contains(String($0.split(separator: "/").first ?? "")) }) { following.insert(name) }
-            if el["kind"] == .string("text"), Self.entriesName(of: el.object ?? JSONObject(), in: root, tainted[name] ?? changing) { following.insert(name) }
+            if el["kind"] == .string("text"), Self.entriesName(of: el.object ?? JSONObject(), in: root, tainted[name] ?? shared) { following.insert(name) }
         }
         // Groups, arrows and outlines that hold or select one that follows.
         var grew = true

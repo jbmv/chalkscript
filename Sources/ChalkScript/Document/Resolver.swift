@@ -125,7 +125,39 @@ final class Resolver: EvaluationScope {
     var evaluating: Set<String> = []
     static let maxChain = 16
     var boundsPending: Set<DocumentInstance> = []
-    var varValues: [String: DocumentValue] = [:]
+    /// The `vars` at the values being evaluated for. The `let` values that name one are kept only for
+    /// the values they were computed at (section 5.2).
+    var varValues: [String: DocumentValue] = [:] {
+        didSet {
+            guard !followedLets.isEmpty, oldValue != varValues else { return }
+            for k in followedLets {
+                cache[k] = nil
+                failed[k] = nil
+            }
+        }
+    }
+    /// The `let` names, in this layout, that name a `vars` value directly or through another `let`.
+    lazy var followedLets: Set<String> = {
+        let vars = Set(root["vars"]?.object?.keys ?? [])
+        guard !vars.isEmpty else { return [] }
+        var names: [String: Set<String>] = [:]
+        for k in Set((root["let"]?.object?.keys ?? []) + layoutLets.keys) {
+            guard let path = valuePath(k) else { continue }
+            var found = Set<String>()
+            doc.expressions[path]?.root.walk { if case let .name(n) = $0.kind { found.insert(n) } }
+            names[k] = found
+        }
+        var out = Set<String>()
+        var grew = true
+        while grew {
+            grew = false
+            for (k, used) in names where !out.contains(k) && !used.isDisjoint(with: vars.union(out)) {
+                out.insert(k)
+                grew = true
+            }
+        }
+        return out
+    }()
     /// What the document's `set` actions with `value` change, and what follows it.
     lazy var following = FollowAnalysis(root: root, expressions: doc.expressions)
     var counts: [String: Int] = [:]

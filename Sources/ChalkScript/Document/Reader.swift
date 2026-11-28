@@ -92,8 +92,12 @@ struct SlotScope {
     enum Values: Equatable {
         /// A parameter's bounds: other parameters only.
         case params
-        /// `let`, `vars`, `kind` and an element's `repeat` and `when`.
+        /// `vars`, `kind`, `band` and an element's `repeat` and `when`: parameters and the `let` values
+        /// that name no `vars` value.
         case paramsAndLets
+        /// A document `let`'s own expression: parameters, other `let` values and `vars` values, which it
+        /// then follows (section 5.2).
+        case lets
         /// One layout's `let`: the document's values and that layout's own added names.
         case layout(String)
         /// Everywhere else: parameters, `let`, `vars` and elements.
@@ -137,6 +141,12 @@ final class DocumentChecker {
     var vars: Set<String> = []
     /// The `vars` values a `set` with `value` changes (section 9.7).
     var changing: Set<String> = []
+    /// The document `let` names that name a `vars` value, directly or through another `let`, and the
+    /// subset that name a value a `set` changes.
+    var varLets: Set<String> = []
+    var changingLets: Set<String> = []
+    /// What a key fixed while a value changes must not name: the changing values and the `let`s that follow them.
+    var steadyNames: Set<String> { changing.union(changingLets) }
     var elements: [String: JSONObject] = [:]
     var layoutAdded: [String: Set<String>] = [:]
     var parts: Set<String> = []
@@ -419,6 +429,12 @@ final class DocumentChecker {
                 : "'\(name)' is computed from a vars value that a set changes, which this key must not depend on"
         }
         if scope.locals.contains(name) { return nil }
+        if varLets.contains(name) {
+            switch scope.values {
+            case .paramsAndLets, .layout: return "'\(name)' is computed from a vars value, which this value must not depend on"
+            case .params, .lets, .all: break
+            }
+        }
         let isParam = params[name] != nil
         let isLet = lets[name] != nil
         let isVar = vars.contains(name)
@@ -428,6 +444,10 @@ final class DocumentChecker {
         case .params:
             if isParam { return nil }
             if isLet || isVar || isElement { return "a parameter's bounds may name only other parameters, not '\(name)'" }
+        case .lets:
+            if isParam || isLet || isVar { return nil }
+            if isElement { return "'\(name)' is an element, which a let must not name" }
+            if isLayoutAdded { return "'\(name)' exists only in a layout's let, and only that layout's let may name it" }
         case .paramsAndLets:
             if isParam || isLet { return nil }
             if isVar { return "'\(name)' is a vars value, which this value must not depend on" }
@@ -622,11 +642,37 @@ final class DocumentChecker {
         checkColourSeen()
     }
 
+    /// The document `let` names that name a `vars` value, and those that name a value a `set` changes,
+    /// directly or through other `let` names (section 5.2).
+    func followingLets() -> (anyVar: Set<String>, changing: Set<String>) {
+        var names: [String: Set<String>] = [:]
+        for (k, v) in lets {
+            guard let source = v.string, let e = try? DocumentExpression(source) else { continue }
+            var found = Set<String>()
+            e.root.walk { if case let .name(n) = $0.kind { found.insert(n) } }
+            names[k] = found
+        }
+        func closure(over seeds: Set<String>) -> Set<String> {
+            var out = Set<String>()
+            var grew = !seeds.isEmpty
+            while grew {
+                grew = false
+                for (k, used) in names where !out.contains(k) && !used.isDisjoint(with: seeds.union(out)) {
+                    out.insert(k)
+                    grew = true
+                }
+            }
+            return out
+        }
+        return (closure(over: vars), closure(over: changing))
+    }
+
     func gatherNames() {
         for (k, v, _) in map(root["params"], "/params") { if let o = v.object { params[k] = o } else { params[k] = JSONObject() } }
         for (k, v, _) in map(root["let"], "/let") { lets[k] = v }
         for (k, _, _) in map(root["vars"], "/vars") { vars.insert(k) }
         changing = FollowAnalysis.changing(in: root)
+        (varLets, changingLets) = followingLets()
         for (k, v, p) in map(root["elements"], "/elements") {
             if let o = v.object { elements[k] = o } else { error(.schema, p, "element \(k) is \(v.typeName), not an object") }
         }
@@ -742,8 +788,9 @@ final class DocumentChecker {
     func checkValues() {
         var graph: [String: Set<String>] = [:]
         for (name, v, p) in map(root["let"], "/let") {
-            slot(v, p, .value, SlotScope(values: .paramsAndLets))
+            slot(v, p, .value, SlotScope(values: .lets))
             graph[name] = dependencies(p)
+            if !dependencies(p).isDisjoint(with: vars) { used.append(("drawing.follow", p)) }
         }
         reportCycle(graph, what: "the let values") { "/let/\($0)" }
         for (_, v, p) in map(root["vars"], "/vars") { slot(v, p, .value, SlotScope(values: .paramsAndLets)) }
@@ -780,7 +827,7 @@ final class DocumentChecker {
             let required = name == "stage" ? [] : ["suits", "size"]
             guard let o = object(v, p, known: ["size", "suits", "camera", "band", "let"], required: required) else { continue }
             if name == "stage", o["suits"] != nil { warning(.unknown, p + "/suits", "the stage is the default layout and has no suits") }
-            let area = SlotScope(values: .all, locals: ["areaW", "areaH"], unchanging: changing)
+            let area = SlotScope(values: .all, locals: ["areaW", "areaH"], unchanging: steadyNames)
             slot(o["suits"], p + "/suits", .truth, area)
             point(o["size"], p + "/size", area)
             bool(o, "camera", p)
@@ -872,8 +919,8 @@ final class DocumentChecker {
             scope.locals.formUnion(letNames)
             // The names that follow a value a `set` changes: it, and the `let` names computed from it.
             var firm = scope
-            firm.unchanging = changing
-            var grew = !changing.isEmpty
+            firm.unchanging = steadyNames
+            var grew = !steadyNames.isEmpty
             while grew {
                 grew = false
                 for k in letNames where !firm.unchanging.contains(k) && !dependencies(DocumentPath.join(p, "let", k)).isDisjoint(with: firm.unchanging) {
@@ -1031,7 +1078,7 @@ final class DocumentChecker {
     }
 
     func checkPartsAndShots() {
-        let steady = SlotScope(values: .all, unchanging: changing)
+        let steady = SlotScope(values: .all, unchanging: steadyNames)
         for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, steady) }
         for (_, v, p) in map(root["shots"], "/shots") {
             guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow"]) else { continue }

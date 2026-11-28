@@ -222,10 +222,15 @@ space infinite.
 
 ### 5.2 `let`
 
-`let` maps names to expressions computed from the parameters and from other `let` names. It must
-not be cyclic. A `let` expression must not name a `vars` value, an element or a local, so a `let`
-value is fixed for a problem and a layout. A reader evaluates `let` values on demand and keeps each
-one, so their order in the document does not matter.
+`let` maps names to expressions computed from the parameters, from other `let` names and, with the
+capability `drawing.follow`, from `vars` values. It must not be cyclic. A `let` expression must not
+name an element or a local. A `let` that names no `vars` value is fixed for a problem and a layout.
+One that names a `vars` value, directly or through another `let`, *follows* it (section 9.7): it
+has the value its `vars` values have where it is evaluated, which is their starting values unless
+a `set` is changing them. A `let` that follows is refused wherever a `vars` value is refused: in
+`repeat` and `when`, in a `vars` expression, in `kind`, in a layout's `band` and in a layout's
+`let`. A reader evaluates `let` values on demand and keeps each one for the `vars` values it was
+evaluated at, so their order in the document does not matter.
 
 ### 5.3 `vars`
 
@@ -236,8 +241,8 @@ changes it during a step of the watched part (section 9.7). Without such a `set`
 value keeps its starting value in the watched part. A value that a `set` changes must start as a
 number.
 
-`repeat` and `when` on an element must not depend on a `vars` value, so the instances of every
-element are fixed for a problem. Other element keys may depend on `vars` values and follow them,
+`repeat` and `when` on an element must not depend on a `vars` value, directly or through a `let`,
+so the instances of every element are fixed for a problem. Other element keys may depend on `vars` values and follow them,
 except those that section 9.7 lists as fixed while a value changes: `z`, a group's `members`, an
 outline's `around`, an arrow's ends given as selections, parts, shots and layouts.
 
@@ -489,13 +494,13 @@ one in a hundred of the range, since a `size` worked out from the area is rounde
 | `fixed` | `true` if the element is drawn outside the camera and never dimmed (section 10.3). By default `false`. |
 | `start` | The starting `opacity` (0 to 1, by default 1) and, for a stroked kind, the starting `progress` (0 to 1, by default 1) of every instance. |
 | `pivot` | On a line, arrow, shape or group: the point `[x, y]` that each instance grows and pulses about (sections 13.1 and 13.11), and turns about (section 9.5), at its place. By default its reference point; a group's by default is its middle. A `pivot` on any other kind is a `schema` error. It is part of the core: a player that ignored it would grow and pulse about the middle of the bounds, which is the same picture at the end of every step. |
-| `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. Since a document `let` must not name a `vars` value (section 5.2), a value computed from one that a `set` changes is given here. |
+| `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. A value computed from a `vars` value that a `set` changes may be given here, when it is for one element, or in the document's `let` (section 5.2), when more than one element names it. |
 
 Which keys follow a `vars` value that a `set` changes (section 9.7): the geometry keys (`at`, `from`,
 `to`, `y`, `rect`, `ellipse`, `corner`, `points` with the numbers of its arcs, `pad`), `width`, a
 text's `size`, `turn`, `pivot`, the element's `let`, and the entries a text shows. `start`, which is
 evaluated once with the starting values, does not follow. `repeat`, `when`, `z` and a group's
-`members` must not name such a value. A following instance's place, bounds and reference point are
+`members` must not name such a value, or a `let` that follows one. A following instance's place, bounds and reference point are
 those its keys give at each moment; what a verb has done to it (an offset, a scale, an opacity) is
 kept as an offset from them.
 
@@ -733,12 +738,12 @@ the following of that value by the instances whose keys name it. It is a capabil
 player that ignored it would draw every such value at its starting value throughout, which is a
 different drawing and not a plainer one.
 
-A document lists `drawing.follow` in `requires` when any of its steps has a `set` with `value`. The
+A document lists `drawing.follow` in `requires` when any of its steps has a `set` with `value`, or when a `let` of the document names a `vars` value. The
 `vars` value must start as a number. It is changed only in the watched part: a `set` with `value` in
 `why` or in an `act`'s `then` is a `schema` error.
 
 *Which instances follow.* An instance follows a value when any of its keys that section 9.1 lists
-as following names it, directly or through its element's `let`; when it is a group with a member that
+as following names it, directly or through a `let` of the document or of its element; when it is a group with a member that
 follows; and when it is an arrow with an end that selects, or an outline whose `around` selects, an
 instance that follows. A player draws a following instance, at each moment of a step, with the
 values the step's `set`s give then. A text that shows a following value is filled at each moment
@@ -748,7 +753,7 @@ values the step's `set`s give then. A text that shows a following value is fille
 outline's `around`; an arrow's end given as a selection; a part; a shot's keys; and a layout's keys.
 The instances that exist, their draw order and what a selection selects are fixed for a problem,
 and the camera moves only between steps, or follows a value by a shot's `follow` (section 10.4); the bounds of what is selected may follow. Naming
-one, directly or through an element's `let`, is an `expr` error. A step's own keys and an action's
+one, directly or through a `let` of the document or of an element, is an `expr` error. A step's own keys and an action's
 keys (`when`, `at`, `dur`, `target`, `to` and the rest) may name the value, and are evaluated as the
 step begins with the value then. Opacity and colour do not follow: they are given by `start`, roles
 and the verbs `appear`, `fade` and `cross`.
