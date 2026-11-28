@@ -150,3 +150,19 @@ struct GuideColourTableTests {
         }
     }
 }
+
+// What the checks offer for a colour drawn only as a fill (EXP-20).
+extension ColourVisionTests {
+    @Test(arguments: [false, true]) func theNearestColourForAFillStandsApartFromTheSheetAndNeedNotHaveItsContrast(dark: Bool) throws {
+        let sheet = ExplainerStyle.standard.palette(dark: dark).sheet
+        // A colour drawn only as a fill, close to the sheet, as the yellow of a lit Moon is on the light sheet.
+        let seed = dark ? RGB(hex: 0x1B1F1D) : RGB(hex: 0xF3E9FF)
+        #expect(ColourVision.worst(seed, sheet).distance < ColourChecks.minimumDistance)
+        let fill = try #require(ColourChecks.nearestPassing(to: seed, sheet: sheet, dark: dark, apart: [], use: .fill))
+        #expect(ColourVision.worst(fill, sheet).distance >= ColourChecks.minimumDistance)
+        let stroke = try #require(ColourChecks.nearestPassing(to: seed, sheet: sheet, dark: dark, apart: []))
+        let k = ColourChecks.contrasts(stroke, sheet: sheet, dark: dark)
+        #expect(k.sheet >= ColourChecks.minimumContrast && k.soft >= ColourChecks.minimumContrast, "a stroke keeps the contrasts as before")
+        #expect(ColourChecks.contrasts(fill, sheet: sheet, dark: dark).sheet <= k.sheet, "the fill's colour is the nearer, and the stroke's colour is no nearer to the sheet")
+    }
+}

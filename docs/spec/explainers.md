@@ -133,8 +133,9 @@ A document may declare the appearances it is made for, light, dark or both, and 
 **Acceptance:**
 - An unknown profile is an error that names it, so that a player does not draw a document under another profile.
 - Every coloured mark has a second cue that does not depend on colour. An explainer reads correctly in greyscale. A colour of a document's own has a `cue` that says what the cue is; a missing one is reported as a warning.
-- Thin strokes and text keep at least 3:1 contrast with the sheet and on their own tint, in each appearance the document is made for.
+- Thin strokes and text keep at least 3:1 contrast with the sheet, and text on a tint of a colour keeps 3:1 on that tint, in each appearance the document is made for. A colour drawn only as a fill is held instead to being at least 20 apart from the sheet, as two colours drawn together are.
 - Any two colours drawn together, one of them a colour of the document's own, stay at least 20 apart (CIE76 in CIELAB, D65), with normal vision and under simulated protanopia, deuteranopia and tritanopia (Machado, Oliveira and Fernandes 2009), in each appearance the document is made for.
+- Two colours that are equal in every appearance the document is made for are reported as one colour under two names. A step that names a colour of the document's own and also draws an arithmetic operation's colour that the document does not change is reported, since the colour may stand for the operation.
 - The reader reports each failure as a warning that explains it in plain words and, for contrast, names the nearest colour that passes. The studio advises and does not refuse, and a warning does not stop a document playing.
 - The suggested colours of a profile keep the contrast of the first criterion with each sheet and are 20 apart from each other and from the neutral roles, in the same conditions; tests check them.
 - A document colour is drawn as given, in each appearance the document is made for, wherever a role is taken.

@@ -1458,10 +1458,21 @@ document is made for (section 16.6), and in no other. Colours compared are those
 draws: the roles it names and the roles the format gives by default. A colour that already has a
 contrast warning in one appearance is not also compared there.
 
+A colour is held to a check by how it is drawn. It is drawn as a *stroke or text* where it is the
+ink of a text element or one of its runs, a line, an arrow, an outline or a shape's `ink`, a `tag`
+or a `tint`, or an `act`'s `ink` or `tally`, or where it is taken in a form other than `fill`; as a
+*tint* where a `tint` names it, which draws the run's text in it over its soft form; and *only as a
+fill* where every use of it is a shape's `fill`, or `fill` form. A colour drawn nowhere is held as a
+stroke.
+
 | Check | Warning |
 |---|---|
-| An ink keeps less than 3:1 contrast with the sheet, or on its own soft form, in an appearance the document is made for | The message names the contrast and the nearest colour that passes. |
+| A colour drawn as a stroke or text keeps less than 3:1 contrast with the sheet, in an appearance the document is made for | The message names the contrast and the nearest colour that passes. |
+| A colour named in a `tint` keeps less than 3:1 contrast on its own soft form | The same, naming the soft form. |
+| A colour drawn only as a fill is under 20 from the sheet in CIELAB, with normal vision or a simulated deficiency (below) | The message says that it is drawn only as a fill and is close to the sheet, with the measurement and the nearest colour that stands apart. |
 | Two colours drawn, one of them the document's own, are under 20 apart in CIELAB (D65, CIE76), with normal vision or a simulated protanopia, deuteranopia or tritanopia (Machado, Oliveira and Fernandes 2009) | One warning for the pair, naming both, the appearance and the condition. |
+| Two colours drawn are the same value in every appearance the document is made for | One warning, saying that they are one colour under two names, and naming the one the format also draws, which is an operation's colour or a role of the style, when there is one. |
+| A step names a colour of the document's own and also draws an arithmetic operation's colour (`subtract`, `trade`, `add`, `multiply` or `divide`, named or by default) that the document does not change | One warning for each colour and step, at the colour's path, which says that the colour may stand for the operation while its other marks keep the standard one (section 16.7). |
 | In the `maths` profile, a colour is under 20 from an operation colour with normal vision | The colour may be read as that operation. |
 | A colour has no `cue` | The message says what a cue is. |
 
@@ -1517,7 +1528,10 @@ colours are the same in every explainer of the profile, so that a learner who kn
 can rely on it, and they are chosen and checked so that people with a colour-vision deficiency can
 tell them apart. `asked` records that request, so that a later author finds the reason beside the
 change. An author does not use an override to colour something that is not an operation; that is a
-colour of the document's own (section 16.5).
+colour of the document's own (section 16.5). Nor does an author use a colour of the document's own
+to change an operation's: a cross-out, a tally or a box that the format draws by default keeps the
+operation's colour, so the marks of one operation would have two. The reader warns of a step that
+does this (section 16.5).
 
 The reader reports each entry as an `override` warning (section 21) at its path, which names the
 operation and says why its colour is normally fixed, so that every check of the document tells
@@ -1646,7 +1660,7 @@ A reader and a validator report *findings*. Each has:
 | `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
-| `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, or that has no `cue` (warnings; section 16.5). |
+| `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |
 | `override` | An operation's colour that the document changes, in a profile whose `overrides` is `explained` (a warning; section 16.7). |
 | `patch` | A patch refused: a stale base, a protected path, or an operation that failed. |
 
