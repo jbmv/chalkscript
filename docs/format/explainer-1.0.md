@@ -863,6 +863,19 @@ than its own (section 10.1); a step with `act` whose shot is tilted or on a plan
 a shot with `follow` that is tilted or on a plane (section 10.4). A document that must be drawn by a player without the
 capability is two documents.
 
+*Checks of a tilted shot.* So that a tilted shot can be judged without watching it, a reader that plays a
+problem checks every shot seen in space at each step's still and at the start, middle and end of each camera
+move. It gives an `eval` error where a shot's region lies partly behind the camera, where the camera's eye
+is below the ground, and where the eye is behind the plane the shot frames, so that it would see the plane's
+back; the finding gives the `toward` that would turn the plane to face the camera. It gives an `eval`
+warning where the region the picture shows covers less than 0.3 of the viewport, because its plane is
+foreshortened; where a still shows the back of a plane; where an element in shot, one that is not dimmed
+and is not a line, has its middle inside a filled shape of a plane drawn after its own, or outside the
+picture, or behind the camera; and where a text is drawn, at its anchor, at less than two thirds of the
+body size (section 9.2) in the layout's own units, because its plane recedes. A player reports where the
+camera stands and looks, the lens, the size each text is drawn at and what cannot be seen, for a moment
+of a step (section 6.6 of the helper protocol).
+
 ## 10. Parts, shots and the camera
 
 ### 10.1 Parts and shots

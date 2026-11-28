@@ -280,7 +280,7 @@ document if it is not already shown, and answers once the step has started, not 
 | `at` | no | Present with `image` when `at` was given: the moment asked for. |
 | `reduceMotion` | no | `true` when `reduceMotion` was asked for: the timeline, and the picture and what is said of it, are as Reduce Motion shows the step. |
 | `values` | no | Present with `image` only when the document changes a number during a step with `set` and `value` (the format reference, section 9.7): an object of each changing value's name to its number, to four decimals, as the picture draws it: at the moment `at` gives, or at the step's end for the still. A moment inside a hold gives the values just before the wait, as the picture does. |
-| `camera` | no | Present with `image`: what the camera shows at that moment, and how much of the area the layout's picture covers. An object with `fills`, always, and, when the layout has the camera on (the format reference, section 10.2), `shot` (the step's shot, or, once a `frame` has begun, the shot that `frame` moves to, section 13.15; absent for the whole drawing), `follows` (the name of the `vars` value the camera follows in this step, section 10.4, when it does, and not once a `frame` has begun), `view`, `scale` and, for a shot that turns the picture, `up`. `view` is `[x, y, width, height]`, the region of the drawing in the picture in the drawing's units, to a tenth: the camera as the picture draws it at the moment `at` gives, in the lead on its way to the shot and, in a step that follows a value, framed at the value then; at the step's end for the still. In a turned shot it is the box in the turned picture's frame, whose middle is a point of the drawing (the format reference, section 10.3). `scale` is how many times larger a drawing unit is drawn than with the whole layout in view, to two decimals. `fills` is the share of the drawing area that the layout's picture covers, to two decimals: 1 when the layout has the area's shape, and below 1 when the shapes differ, because a player scales the picture to fit the area, never cropping or stretching, and leaves margins; an 880 by 800 layout in an area of ratio 1.78 fills 1.1 / 1.78, 0.62. |
+| `camera` | no | Present with `image`: what the camera shows at that moment, and how much of the area the layout's picture covers. An object with `fills`, always, and, when the layout has the camera on (the format reference, section 10.2), `shot` (the step's shot, or, once a `frame` has begun, the shot that `frame` moves to, section 13.15; absent for the whole drawing), `follows` (the name of the `vars` value the camera follows in this step, section 10.4, when it does, and not once a `frame` has begun), `view`, `scale` and, for a shot that turns the picture, `up`. `view` is `[x, y, width, height]`, the region of the drawing in the picture in the drawing's units, to a tenth: the camera as the picture draws it at the moment `at` gives, in the lead on its way to the shot and, in a step that follows a value, framed at the value then; at the step's end for the still. In a turned shot it is the box in the turned picture's frame, whose middle is a point of the drawing (the format reference, section 10.3). `scale` is how many times larger a drawing unit is drawn than with the whole layout in view, to two decimals. `fills` is the share of the drawing area that the layout's picture covers, to two decimals: 1 when the layout has the area's shape, and below 1 when the shapes differ, because a player scales the picture to fit the area, never cropping or stretching, and leaves margins; an 880 by 800 layout in an area of ratio 1.78 fills 1.1 / 1.78, 0.62. For a shot seen in space, that is tilted or on a plane, or in a move to or from one, in a document with `drawing.planes` (the format reference, section 9.8), it also has `tilt` (degrees, to a tenth), `plane` (the plane the shot is on, absent for the ground), `eye` and `looksAt` (each `[x, y, height]`, to a tenth, in the drawing's units and the height above the ground: where the camera stands and the point it looks at), `lens` (the vertical angle of view, in degrees), `texts` and `hidden`. `up` is then also the direction the camera faces. `texts` is an array of `{id, size}`, one for each text the picture shows: its scene element's id, and the size it is drawn at, in the scene's units, at its anchor, which is its size set times the scale its plane has there. `hidden` is an array of `{id, why, dimmed}`, one for each element that cannot be seen at that moment: `why` is `behind the plane <name>, under <element>` (or `behind the ground`) where its middle lies inside a filled shape of a plane drawn after its own, `outside the picture` or `behind the camera`, and `dimmed`, present where the element is dimmed by 0.05 or more, is how strongly, to two decimals: an element out of shot is dimmed and not meant to be seen. |
 | `notMadeFor` | no | Present with `image` only when the document is not made for the appearance asked for: that appearance. The picture is then drawn as a player draws the document, in the appearance it is made for (the format reference, section 16.6). |
 
 A picture at a moment is the picture the window shows that many seconds after the step starts,
@@ -326,15 +326,22 @@ that voice, to within a frame. It is a few lines of text:
   the number it holds as the change starts and the one it ends at, the name of its curve, and the
   elements that follow the value, in draw order, or `follows nothing`. It has no targets.
 - A row `0-<lead> camera moves to <shot>` for a step with a camera lead (the format reference, section
-  12.5), where `<shot>` is the step's shot or `the whole drawing`, placed after the lines said and before
+  12.5), or `camera tilts to <shot>` where the move changes the tilt, where `<shot>` is the step's shot or `the whole drawing`, placed after the lines said and before
   the actions, which start after it. It ends `, framed at <value> <number>` where the shot follows a
   value that the step changes (section 10.4), the camera moving to the shot framed with the value as the
   change begins, and `, framed over <value> <from> to <to>` for each value the step changes where the
   shot does not follow, the camera moving to the frame round everything the change covers (section 10.3).
+  Where either end of the move is tilted or on a plane (section 9.8) it then ends
+  ` (tilt <from> to <to>, facing <direction>); stands at <x>, <y>, <height> high to <x>, <y>, <height> high`,
+  with `tilt <n>` where the tilt does not change and `stands at` and one place where the eye does not move;
+  the direction is the one the camera faces at the end, and the places are where its eye is at the start
+  and at the end, to a tenth. For example `0-0.9 camera tilts to sky (tilt 0 to 90, facing 270); stands at
+  790, 260, 120.9 high to 837.6, 260, 182.5 high`.
 - For a `frame` (the format reference, section 13.15), in place of an action row, `<start>-<end> camera
-  moves to <shot> (<name>)`, or `<start> camera cuts to <shot> (<name>)` for one with no duration, with
-  `, framed over <value> <from> to <to>` before the name for each value the step changes, as the lead's row
-  gives them. In a layout without the camera the row is `<start>-<end> <name> frame <shot>; this layout has
+  moves to <shot> (<name>)` (`tilts to` where it changes the tilt), or `<start> camera cuts to <shot>
+  (<name>)` for one with no duration, with `, framed over <value> <from> to <to>` before the name for each
+  value the step changes, as the lead's row gives them, and the tilt and the place of the eye after them as
+  the lead's row gives them. In a layout without the camera the row is `<start>-<end> <name> frame <shot>; this layout has
   no camera, so nothing moves`.
 - For a shot that follows a value (section 10.4), a row after the `set` row, over the same span,
   `<start>-<end> camera follows <value> in <shot>: view <w> by <h> to <w> by <h> at the end, zooming out
@@ -358,7 +365,8 @@ start and nothing moves; ends of lines estimated`, and its rows are:
   follows: <elements>`.
 - In a layout with the camera on, a row `0 camera is on <shot>: view <w> by <h>, with no move`:
   the shot the step ends on, which is its last `frame`'s where it has one, and the size of the
-  view there. For a shot that follows a value it reads `<shot>, framed at <value> <to>`.
+  view there. For a shot that follows a value it reads `<shot>, framed at <value> <to>`. For a shot seen in
+  space it ends `; tilt <n>, facing <direction>, stands at <x>, <y>, <height> high`.
 
 The picture with `reduceMotion` is the one that player shows while the step plays, which is the
 step's still at every moment, with the camera on the step's end; `values` and `camera` are the

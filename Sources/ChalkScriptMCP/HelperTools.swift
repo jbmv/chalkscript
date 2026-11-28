@@ -246,7 +246,33 @@ public enum HelperTools {
                 }
                 if case .number(let scale)? = camera["scale"] { parts.append("scale \(scale)") }
                 if case .number(let fills)? = camera["fills"] { parts.append("fills \(fills) of the area") }
+                // A shot seen in space: the tilt, where the camera stands and looks, and the lens.
+                func point(_ key: String) -> String? {
+                    guard let a = camera[key]?.array else { return nil }
+                    let numbers = a.compactMap { v -> String? in if case .number(let n) = v { return n } else { return nil } }
+                    return numbers.count == 3 ? "\(numbers[0]), \(numbers[1]), \(numbers[2]) high" : nil
+                }
+                if case .number(let tilt)? = camera["tilt"] {
+                    parts.append("tilt \(tilt)" + (camera["plane"]?.string.map { " on the plane \($0)" } ?? ""))
+                    if case .number(let up)? = camera["up"] { parts.append("facing \(up)") }
+                    if let eye = point("eye"), let look = point("looksAt") { parts.append("eye at \(eye), looking at \(look)") }
+                    if case .number(let lens)? = camera["lens"] { parts.append("lens \(lens)") }
+                }
                 if !parts.isEmpty { text += "; camera " + parts.joined(separator: ", ") }
+                if let texts = camera["texts"]?.array, !texts.isEmpty {
+                    let each = texts.prefix(12).compactMap { t -> String? in
+                        guard let id = t["id"]?.string, case .number(let size)? = t["size"] else { return nil }
+                        return "\(id) \(size)"
+                    }
+                    text += "\ntext sizes drawn: " + each.joined(separator: ", ") + (texts.count > 12 ? ", and \(texts.count - 12) more" : "")
+                }
+                if let hidden = camera["hidden"]?.array, !hidden.isEmpty {
+                    let each = hidden.prefix(12).compactMap { h -> String? in
+                        guard let id = h["id"]?.string, let why = h["why"]?.string else { return nil }
+                        return "\(id) \(why)" + (h["dimmed"] != nil ? " (dimmed)" : "")
+                    }
+                    text += "\nnot seen: " + each.joined(separator: "; ") + (hidden.count > 12 ? "; and \(hidden.count - 12) more" : "")
+                }
             }
             if let timeline = result["timeline"]?.string, !timeline.isEmpty { text += "\n" + timeline }
             var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]

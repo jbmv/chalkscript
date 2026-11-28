@@ -1716,3 +1716,77 @@ struct MarkTimelineTests {
         }
     }
 }
+
+/// The timeline and `show` of a tilted shot: where the camera stands in each move, and what the picture
+/// shows of its texts and what cannot be seen (section 6.6 of the helper protocol).
+@MainActor
+struct TiltedShowTests {
+    private let source = #"""
+    {"format":"chalkscript-explainer","version":"1.0","id":"sky","title":"Sky","sourceLocale":"en-US","requires":["drawing.planes"],"params":{},"samples":[{}],"layouts":{"stage":{"size":[1420,800],"camera":true}},"planes":{"sky":{"origin":[815,815],"at":[295,260],"toward":270,"tilt":90}},"elements":{"grid":{"kind":"line","repeat":5,"from":[-400,"100 * i + 100"],"to":[1900,"100 * i + 100"],"ink":"line","width":2,"z":-5},"earth":{"kind":"shape","ellipse":[758,228,64,64],"fill":"text"},"orbit":{"kind":"shape","points":[{"arc":[790,260,150],"from":270,"to":-90}],"ink":"muted","width":2},"labelEarth":{"kind":"text","at":[790,330],"anchor":"middle","style":"body","text":"label"},"card":{"kind":"shape","rect":[490,450,650,365],"corner":18,"fill":"sheet","ink":"line","width":3,"plane":"sky","z":-1},"disc":{"kind":"shape","ellipse":[615,530,190,190],"fill":"muted","ink":"line","plane":"sky"},"seeLabel":{"kind":"text","at":[710,505],"anchor":"middle","style":"note","text":"label","plane":"sky"}},"parts":{"home":"earth","top":"earth + orbit + labelEarth","sky":"card + disc + seeLabel"},"shots":{"system":{"frame":["top"],"margin":30},"dive":{"frame":["home"],"margin":12,"up":270},"sky":{"frame":["sky"],"margin":15,"plane":"sky","up":270,"tilt":90},"overview":{"frame":["top"],"margin":20,"up":270,"tilt":55}},"opening":"system","sequence":["meet","dive","look","back"],"steps":{"meet":{"say":"line","shot":"system"},"dive":{"say":"line","shot":"dive"},"look":{"say":"line","shot":"sky"},"back":{"say":"line","shot":"overview"}},"wording":{"en-US":{"shared":{"label":{"text":"Earth","visual":true}},"plain":{"line":"Look."}}}}
+    """#
+
+    private func project() throws -> TemporaryProject {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sky-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("sky.explainer")
+        try Data(source.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try TemporaryProject(examples: [file])
+    }
+
+    private func show(_ model: StudioModel, _ text: String) throws -> ChalkScriptMCP.JSONValue {
+        let reply = model.respond(to: Studio.Method.show, params: try params(text), client: nil)
+        return try #require(reply.result, "\(String(describing: reply.errorMessage))")
+    }
+
+    private func numbers(_ v: ChalkScriptMCP.JSONValue?) throws -> [Double] {
+        try #require(v?.array).compactMap { if case .number(let n) = $0 { Double(n) } else { nil } }
+    }
+
+    @Test func aTiltRowSaysWhereTheCameraStandsAtEachEnd() throws {
+        let model = try openModel(try project())
+        let look = try show(model, #"{"doc":"sky","step":"look"}"#)
+        let rows = try #require(look["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows.contains("0-0.9 camera tilts to sky (tilt 0 to 90, facing 270); stands at 790, 260, 120.9 high to 837.6, 260, 182.5 high"), "\(rows)")
+        // A move that keeps the tilt is a move, and says the tilt it has.
+        let back = try show(model, #"{"doc":"sky","step":"back"}"#)
+        let backRows = try #require(back["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(backRows.contains { $0.hasPrefix("0-0.9 camera tilts to overview (tilt 90 to 55, facing 270); stands at 837.6, 260, 182.5 high to ") }, "\(backRows)")
+        // A flat shot between flat shots has no such row.
+        let dive = try show(model, #"{"doc":"sky","step":"dive"}"#)
+        #expect(try #require(dive["timeline"]?.string).contains("stands at") == false)
+        let meet = try show(model, #"{"doc":"sky","step":"meet"}"#)
+        #expect(try #require(meet["timeline"]?.string).contains("tilt") == false)
+        // With Reduce Motion the camera is on the shot, and the row says where it stands.
+        let still = try show(model, #"{"doc":"sky","step":"look","reduceMotion":true}"#)
+        let stillRows = try #require(still["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(stillRows.contains { $0.hasPrefix("0 camera is on sky: view ") && $0.hasSuffix("with no move; tilt 90, facing 270, stands at 837.6, 260, 182.5 high") }, "\(stillRows)")
+    }
+
+    @Test func showReturnsWhereTheCameraStandsAndWhatItShows() throws {
+        let model = try openModel(try project())
+        let r = try show(model, #"{"doc":"sky","step":"look","image":true}"#)
+        let camera = try #require(r["camera"]?.object)
+        #expect(camera["shot"] == .string("sky") && camera["plane"] == .string("sky") && camera["tilt"] == .number("90") && camera["up"] == .number("270"))
+        #expect(try numbers(camera["eye"]) == [837.6, 260, 182.5], "\(String(describing: camera["eye"]))")
+        #expect(try numbers(camera["looksAt"]) == [295, 260, 182.5])
+        #expect(camera["lens"] == .number("40"))
+        // The texts the picture shows, with the size each is drawn at, and what cannot be seen, with why.
+        let texts = try #require(camera["texts"]?.array)
+        #expect(texts.contains { $0["id"] == .string("seeLabel") }, "\(texts)")
+        let hidden = try #require(camera["hidden"]?.array)
+        #expect(hidden.contains { $0["id"] == .string("labelEarth") && $0["why"] != nil && $0["dimmed"] != nil }, "\(hidden)")
+        // A flat shot has none of these.
+        let flat = try show(model, #"{"doc":"sky","step":"meet","image":true}"#)
+        let flatCamera = try #require(flat["camera"]?.object)
+        #expect(flatCamera["tilt"] == nil && flatCamera["eye"] == nil && flatCamera["texts"] == nil && flatCamera["hidden"] == nil)
+        // The eye moves in a straight line during the tilt: the picture at a moment says where it stands then.
+        let eyes = try [0.05, 0.45, 0.89].map { t in
+            let moment = try show(model, "{\"doc\":\"sky\",\"step\":\"look\",\"image\":true,\"at\":\(t)}")
+            return try numbers(moment["camera"]?["eye"])
+        }
+        #expect(eyes[0].count == 3 && abs(eyes[0][0] - 790) < 5 && abs(eyes[2][0] - 837.6) < 5, "\(eyes)")
+        let (first, second) = ((eyes[1][0] - eyes[0][0]) / (eyes[1][2] - eyes[0][2]), (eyes[2][0] - eyes[1][0]) / (eyes[2][2] - eyes[1][2]))
+        #expect(abs(first - second) < 0.02 && eyes.allSatisfy { abs($0[1] - 260) < 0.1 }, "the eye keeps to one line: \(eyes)")
+    }
+}

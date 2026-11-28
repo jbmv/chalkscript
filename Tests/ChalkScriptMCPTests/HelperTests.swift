@@ -566,6 +566,24 @@ struct ShowResultTextTests {
         #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string == "showing grow (2 of 2)")
     }
 
+    @Test func aTiltedShotsCameraNamesTheTiltTheEyeWhatItLooksAtAndWhatCannotBeSeen() throws {
+        func point(_ x: String, _ y: String, _ z: String) -> JSONValue { .array([.number(x), .number(y), .number(z)]) }
+        let result: JSONObject = ["step": .string("look"), "index": .int(3), "count": .int(4),
+                                  "image": .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")]),
+                                  "camera": .object(["shot": .string("sky"), "plane": .string("sky"), "tilt": .number("90"), "up": .number("270"),
+                                                     "view": .array([.number("1"), .number("2"), .number("3"), .number("4")]),
+                                                     "fills": .number("1"), "eye": point("837.6", "260", "182.5"), "looksAt": point("295", "260", "182.5"),
+                                                     "lens": .number("40"),
+                                                     "texts": .array([.object(["id": .string("seeLabel"), "size": .number("43.4")])]),
+                                                     "hidden": .array([.object(["id": .string("labelFar"), "why": .string("behind the plane sky, under card")]),
+                                                                       .object(["id": .string("earth"), "why": .string("outside the picture"), "dimmed": .number("0.45")])])])]
+        let text = try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+        #expect(text == "showing look (3 of 4); camera sky, view 1 2 3 by 4, fills 1 of the area, tilt 90 on the plane sky, facing 270, "
+            + "eye at 837.6, 260, 182.5 high, looking at 295, 260, 182.5 high, lens 40\n"
+            + "text sizes drawn: seeLabel 43.4\n"
+            + "not seen: labelFar behind the plane sky, under card; earth outside the picture (dimmed)", "\(String(describing: text))")
+    }
+
     @Test func aPictureAtAMomentSaysWhichMoment() throws {
         let prepared = try HelperTools.prepare("show", ["doc": .string("clock"), "at": .number("9.8"), "image": .bool(true)]).get()
         #expect(prepared.params["at"] == .number("9.8"))

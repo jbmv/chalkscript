@@ -180,6 +180,29 @@ extension StudioModel {
                     if let scale = c.scale { camera["scale"] = rounded(scale, 100) }
                     if c.up != 0 { camera["up"] = rounded(c.up, 10) }
                     camera["fills"] = rounded(c.fills, 100)
+                    // A shot seen in space: where the camera stands and looks, and what it shows (section 6.6).
+                    if let space = c.space {
+                        func point(_ v: Vec3) -> ChalkScriptMCP.JSONValue { .array([v.x, v.y, v.z].map { rounded($0, 10) }) }
+                        camera["tilt"] = rounded(space.tilt, 10)
+                        if let plane = space.plane { camera["plane"] = .string(plane) }
+                        camera["eye"] = point(space.eye)
+                        camera["looksAt"] = point(space.looksAt)
+                        camera["lens"] = rounded(space.lens, 10)
+                    }
+                    if let seen = c.seen {
+                        camera["texts"] = .array(seen.texts.map { .object(["id": .string($0.id), "size": rounded($0.size, 10)]) })
+                        camera["hidden"] = .array(seen.hidden.map { h in
+                            var object: WireObject = ["id": .string(h.id)]
+                            switch h.why {
+                            case let .behindPlane(plane, by):
+                                object["why"] = .string("behind \(plane.map { "the plane \($0)" } ?? "the ground"), under \(by)")
+                            case .outsideThePicture: object["why"] = .string("outside the picture")
+                            case .behindTheCamera: object["why"] = .string("behind the camera")
+                            }
+                            if h.dimming >= 0.05 { object["dimmed"] = rounded(h.dimming, 100) }
+                            return .object(object)
+                        })
+                    }
                     reply["camera"] = .object(camera)
                 }
                 if picture.appearance.differs { reply["notMadeFor"] = .string(picture.appearance.asked.rawValue) }

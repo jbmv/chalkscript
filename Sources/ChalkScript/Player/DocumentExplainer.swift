@@ -161,10 +161,10 @@ public struct DocumentExplainer: Explainer {
         return report
     }
 
-    /// Where the camera stands and looks `t` seconds into step `step` on its own clock, when it is seen in space.
+    /// Where the camera stands and looks `t` seconds into step `step` on its own clock, in a document that has planes.
     public func spaceCamera(step: Int, at t: Double) -> SpaceCamera? {
         guard film.cameraOn, step >= 0, step < resolved.steps.count, let space = film.painter.space,
-              let c = camera(step, at: t, holdingAt: nil), c.isSpatial else { return nil }
+              let c = camera(step, at: t, holdingAt: nil) else { return nil }
         return c.spaceCamera(in: space)
     }
 

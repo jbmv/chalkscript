@@ -175,13 +175,16 @@ enum StepTimeline {
         // (section 12.5), or the cut that replaces it, and where the shot follows a value, what it follows.
         let following = explainer.cameraFollowing(step: k)
         if step.lead > 0 || step.cuts {
-            var row = (step.cuts ? "0 camera cuts to " : "0-\(f(step.lead)) camera moves to ") + (step.shot ?? "the whole drawing")
+            // A move that changes the tilt is a tilt, and one seen in space says where the camera stands (section 6.6).
+            let space = spaceMove(explainer, step: k, from: step.lead > 0 ? explainer.cameraMoves(step: k).first?.lowerBound ?? 0 : 0, to: step.lead)
+            let verb = space?.tilts == true ? "tilts to " : "moves to "
+            var row = (step.cuts ? "0 camera cuts to " : "0-\(f(step.lead)) camera \(verb)") + (step.shot ?? "the whole drawing")
             if let following {
                 row += ", framed at \(following.value) \(Canonical.number(following.from))"
             } else if explainer.resolved.camera, !changes.isEmpty {
                 row += ", framed over " + changes.map { "\($0.name) \(Canonical.number($0.from)) to \(Canonical.number($0.to))" }.joined(separator: ", ")
             }
-            add(0, row)
+            add(0, row + (space?.text ?? ""))
         }
 
         for a in step.actions where a.verb != "say" {
@@ -189,7 +192,7 @@ enum StepTimeline {
             let end = played.played(a.end, starting: false)
             // A `frame` is a camera move within the step, given a row as the lead is.
             if a.verb == "frame" {
-                add(start, frameText(a, start: start, end: end, camera: explainer.resolved.camera, changes) + moved(a))
+                add(start, frameText(a, start: start, end: end, camera: explainer.resolved.camera, changes, space: spaceMove(explainer, step: k, from: a.start, to: a.end)) + moved(a))
                 continue
             }
             guard a.verb == "each" else {
@@ -275,7 +278,11 @@ enum StepTimeline {
             if let value = camera.follows, let following = explainer.cameraFollowing(step: k) {
                 row += ", framed at \(value) \(Canonical.number(following.to))"
             }
-            rows.append(row + ": view \(Int(view.width.rounded())) by \(Int(view.height.rounded())), with no move")
+            row += ": view \(Int(view.width.rounded())) by \(Int(view.height.rounded())), with no move"
+            if let s = camera.space {
+                row += "; tilt \(g(s.tilt)), facing \(g(s.facing)), stands at \(place(s.eye))"
+            }
+            rows.append(row)
         }
         var head = "step \(step.name) (\(k + 1) of \(explainer.stepCount))"
         let problem = explainer.problem.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")
@@ -306,15 +313,35 @@ enum StepTimeline {
 
     /// The row of a `frame`: the camera moving, or cutting, to its shot, with the action's name, and the
     /// changes its shot is framed over, as the lead's row gives them.
-    private static func frameText(_ a: ResolvedAction, start: Double, end: Double, camera: Bool, _ changes: [ValueChange]) -> String {
+    private static func frameText(
+        _ a: ResolvedAction, start: Double, end: Double, camera: Bool, _ changes: [ValueChange], space: (tilts: Bool, text: String)?
+    ) -> String {
         let shot = a.shot ?? "the whole drawing"
         guard camera else { return "\(f(start))" + (end > start ? "-\(f(end))" : "") + " \(a.name) frame \(shot); this layout has no camera, so nothing moves" }
-        var row = end > start ? "\(f(start))-\(f(end)) camera moves to \(shot)" : "\(f(start)) camera cuts to \(shot)"
+        let verb = space?.tilts == true ? "tilts to" : "moves to"
+        var row = end > start ? "\(f(start))-\(f(end)) camera \(verb) \(shot)" : "\(f(start)) camera cuts to \(shot)"
         if !changes.isEmpty {
             row += ", framed over " + changes.map { "\($0.name) \(Canonical.number($0.from)) to \(Canonical.number($0.to))" }.joined(separator: ", ")
         }
-        return row + " (\(a.name))"
+        return row + (space?.text ?? "") + " (\(a.name))"
     }
+
+    /// For a camera move seen in space, from the step's clock `from` to `to`: whether it changes the tilt,
+    /// and the text that gives the tilt, the way the camera faces and where it stands at each end (section
+    /// 6.6 of the helper protocol). Nil where neither end is tilted or on a plane.
+    private static func spaceMove(_ explainer: DocumentExplainer, step: Int, from: Double, to: Double) -> (tilts: Bool, text: String)? {
+        guard let a = explainer.spaceCamera(step: step, at: from), let b = explainer.spaceCamera(step: step, at: to),
+              a.tilt != 0 || b.tilt != 0 || a.plane != nil || b.plane != nil else { return nil }
+        let tilts = abs(a.tilt - b.tilt) > 1e-9
+        let tilt = tilts ? "tilt \(g(a.tilt)) to \(g(b.tilt))" : "tilt \(g(b.tilt))"
+        let stands = a.eye == b.eye ? "stands at \(place(b.eye))" : "stands at \(place(a.eye)) to \(place(b.eye))"
+        return (tilts, " (\(tilt), facing \(g(b.facing))); \(stands)")
+    }
+
+    private static func g(_ x: Double) -> String { Canonical.number((x * 10).rounded() / 10) }
+
+    /// A point of space as the timeline writes it: its place on the ground and its height.
+    static func place(_ v: Vec3) -> String { "\(g(v.x)), \(g(v.y)), \(g(v.z)) high" }
 
     /// The row of a camera that follows a value: the span of the change, and how far the view goes.
     private static func cameraText(_ c: DocumentExplainer.CameraFollowing, start: Double, end: Double) -> String {
