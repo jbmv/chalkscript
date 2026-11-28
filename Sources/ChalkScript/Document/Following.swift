@@ -78,18 +78,22 @@ struct ChangeSpan: Equatable, Sendable {
     /// and these are the document's own, as a document without a changing value is.
     static func samples(carried: [String: Double], initial: [String: Double], _ spans: [ChangeSpan]) -> [[String: Double]] {
         guard !spans.isEmpty else { return carried == initial ? [] : [carried] }
-        var out: [[String: Double]] = []
-        for span in spans {
+        return runs(carried: carried, spans).flatMap { $0.map(\.values) }
+    }
+
+    /// For each change, its checked values in order, each with the time on the step's clock at which the
+    /// change reaches it.
+    static func runs(carried: [String: Double], _ spans: [ChangeSpan]) -> [[(values: [String: Double], time: Double)]] {
+        spans.map { span in
             var base = carried
             for earlier in spans where earlier.start < span.start { base[earlier.name] = earlier.to }
             let n = span.duration > 0 ? DocumentFilm.checkedValues : 2
-            for k in 0..<n {
+            return (0..<n).map { k in
                 var v = base
                 v[span.name] = k == n - 1 ? span.to : mix(span.from, span.to, Double(k) / Double(n - 1))
-                out.append(v)
+                return (v, span.start + span.duration * Double(k) / Double(n - 1))
             }
         }
-        return out
     }
 }
 
@@ -172,7 +176,7 @@ final class FollowEvaluator: @unchecked Sendable {
         var out: [Int: Result<DrawnInstance, EvalFailure>] = [:]
         for k in followers {
             do {
-                out[k] = .success(try DocumentFilm.instance(base[k].instance, resolver, roles))
+                out[k] = .success(try DocumentFilm.drawn(base[k].instance, resolver, roles))
             } catch {
                 out[k] = .failure(error)
             }
@@ -219,9 +223,11 @@ struct FollowAnalysis: Sendable {
     let turned: Set<String>
     /// For each changing value, the elements that follow it.
     let byValue: [String: Set<String>]
+    /// The elements whose `z` follows a changing value, so that the draw order is found at each moment.
+    let ordering: Set<String>
 
     /// The keys of an element that are fixed for a problem or evaluated once, so that they do not follow.
-    static let steady: Set<String> = ["repeat", "when", "z", "members", "start"]
+    static let steady: Set<String> = ["repeat", "when", "members", "start"]
 
     /// The names an expression takes as values, and the values of another element's `let` it takes
     /// as `s.m` or `s[k].m`, written `s.m` (section 6.3).
@@ -284,6 +290,7 @@ struct FollowAnalysis: Sendable {
             placed = []
             turned = []
             byValue = [:]
+            ordering = []
             return
         }
         var elementLets: [String: Set<String>] = [:]
@@ -360,6 +367,7 @@ struct FollowAnalysis: Sendable {
             }
         }
         self.following = following
+        ordering = Set(elements.map(\.key).filter { follows($0, keys: { $0 == "z" }) })
         var placed = Set<String>()
         var turned = Set<String>()
         for (name, el) in elements where following.contains(name) {

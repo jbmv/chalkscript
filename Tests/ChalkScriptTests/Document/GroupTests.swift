@@ -375,4 +375,84 @@ struct GroupTests {
         let onTheLine = try ring("[90, 240, 20, 20]")
         #expect(orderWarnings(onTheLine).count == 1, "\(orderWarnings(onTheLine))")
     }
+
+    // MARK: draw order that follows a changing value (section 9.7)
+
+    /// A document with a value `p` that a step sweeps from 0 to 10 over 4 seconds, and `elements` (members of a JSON object).
+    static func sweeping(_ elements: String, requires: String = #""requires": ["drawing.follow"],"#) -> String {
+        #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "orbit", "title": "Orbit", "sourceLocale": "en-US",
+          \#(requires)
+          "params": {}, "samples": [{}], "vars": { "p": 0 },
+          "layouts": { "stage": { "size": [800, 500] } },
+          "elements": { \#(elements) },
+          "sequence": ["go"],
+          "steps": { "go": { "say": "go", "actions": { "sweep": { "do": "set", "value": "p", "to": 10, "dur": 4, "ease": "linear" } } } },
+          "wording": { "en-US": { "shared": {}, "plain": { "go": "Go." } } }
+        }
+        """#
+    }
+
+    func sweepExplainer(_ elements: String) throws -> DocumentExplainer {
+        let reading = read(Self.sweeping(elements))
+        #expect(reading.conforms, "\(reading.findings)")
+        return try DocumentExplainer(document: try #require(reading.document), problem: [:])
+    }
+
+    /// The Earth at 2 and a Moon whose `z` is below the Earth's while `p` is under 5 and above it after, centred at `x`.
+    func orbit(x: String) -> String {
+        #"""
+        "earth": { "kind": "shape", "fill": "text", "ellipse": [90, 90, 120, 120], "z": 2 },
+        "moon": { "kind": "shape", "fill": "muted", "ellipse": ["\#(x) - 40", 110, 80, 80], "z": "p < 5 ? 1 : 3" }
+        """#
+    }
+
+    @Test func aZThatNamesAChangingValueReordersWhereItChanges() throws {
+        let e = try sweepExplainer(orbit(x: "150"))
+        func order(_ t: Double) -> [String] { drawn(["earth", "moon"], in: e.scene(step: 0, at: t)) }
+        #expect(order(0) == ["moon", "earth"])
+        #expect(drawn(["earth", "moon"], in: e.still(after: 0)) == ["earth", "moon"])
+        // It flips once, where p passes 5.
+        let times = stride(from: 0.0, through: 4.0, by: 0.05).map { $0 }
+        let flip = try #require(times.first { order($0) == ["earth", "moon"] })
+        #expect(times.filter { order($0) == ["earth", "moon"] }.count == times.filter { $0 >= flip }.count)
+        let p = e.values(step: 0, at: flip)["p"] ?? 0
+        let before = e.values(step: 0, at: flip - 0.05)["p"] ?? 0
+        #expect(before < 5 && p >= 5, "\(before) \(p)")
+        // The order holds for a group that gives no z: its layer is the highest of its members' now.
+        let group = try sweepExplainer(#"""
+            "x": { "kind": "shape", "fill": "text", "rect": [300, 0, 40, 40], "z": 2 },
+            "a": { "kind": "shape", "fill": "muted", "rect": [0, 0, 40, 40], "z": "p < 5 ? 1 : 3" },
+            "g": { "kind": "group", "members": "a" }
+            """#)
+        #expect(drawn(["x", "g"], in: group.scene(step: 0, at: 0)) == ["g", "x"])
+        #expect(drawn(["x", "g"], in: group.still(after: 0)) == ["x", "g"])
+    }
+
+    @Test func aSwapWhileTwoDiscsOverlapIsWarnedAndOneWhereTheyAreApartIsNot() throws {
+        // Centred on the Earth, the Moon is drawn over its middle at the value where the order changes.
+        let on = try sweepExplainer(orbit(x: "150"))
+        let found = orderWarnings(on)
+        #expect(found.count == 1, "\(found)")
+        let f = try #require(found.first)
+        #expect(f.severity == .warning && f.path == "/elements/moon/z" && f.time != nil)
+        #expect(f.message.contains("moon and earth overlap as they change places"), "\(f.message)")
+        // Carried across from 100 to 600 as p goes from 0 to 10, the Moon is at 350 where the order changes, well clear of the Earth.
+        let apart = try sweepExplainer(orbit(x: "100 + 50 * p"))
+        #expect(orderWarnings(apart).isEmpty, "\(orderWarnings(apart))")
+    }
+
+    @Test func aZThatNamesAChangingValueNeedsDrawingFollowAndOneThatIsFixedIsDrawnAsBefore() throws {
+        let without = read(Self.sweeping(orbit(x: "150"), requires: ""))
+        has(without, .error, .capability, "/elements/moon/z", "drawing.follow")
+        // A document whose `z` are all fixed has no order to find at each moment, though other keys follow.
+        let fixed = try sweepExplainer(#"""
+            "earth": { "kind": "shape", "fill": "text", "ellipse": [90, 90, 120, 120], "z": 2 },
+            "moon": { "kind": "shape", "fill": "muted", "ellipse": ["100 + 50 * p - 40", 110, 80, 80], "z": 1 }
+            """#)
+        #expect(!fixed.film.painter.ordered)
+        #expect(drawn(["earth", "moon"], in: fixed.scene(step: 0, at: 2)) == ["moon", "earth"])
+        #expect(try sweepExplainer(orbit(x: "150")).film.painter.ordered)
+    }
 }

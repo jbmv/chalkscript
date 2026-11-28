@@ -980,7 +980,9 @@ final class DocumentChecker {
             }
             slot(el["repeat"], p + "/repeat", .number, fixedScope)
             slot(el["when"], p + "/when", .truth, fixedScope)
-            slot(el["z"], p + "/z", .number, firm)
+            slot(el["z"], p + "/z", .number, scope)
+            // A `z` that names a changing value is drawn in the order it gives at each moment (section 9.7).
+            if !dependencies(p + "/z").isDisjoint(with: firm.unchanging) { used.append(("drawing.follow", p + "/z")) }
             if Self.turnableKinds.contains(kind) {
                 slot(el["turn"], p + "/turn", .number, scope)
                 point(el["pivot"], p + "/pivot", scope)

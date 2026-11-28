@@ -48,10 +48,12 @@ enum InstanceShape: Equatable, Sendable {
 struct DrawnInstance: Sendable {
     var instance: DocumentInstance
     var shape: InstanceShape
-    /// The element's own `z` (section 9.1), and the `z` the instance is drawn at: the same, but for a
-    /// group that gives none, which is drawn at the highest of its members' (section 9.6).
+    /// The element's own `z`, and the `z` the instance is drawn at, which differs for a group that gives none
+    /// (section 9.6).
     var z = 0.0
     var layer = 0.0
+    /// Whether the element has a `z` key.
+    var givesZ = true
     /// The instance's reference point at its place (section 9.1).
     var reference: CGPoint
     var bounds: CGRect
@@ -220,6 +222,24 @@ struct DocumentPainter: Sendable {
     var groups: [Int: [Int]] = [:]
     /// The planes the document places its elements on, when it requires `drawing.planes`.
     var space: PlaneSpace?
+    /// Whether some `z` follows a changing value (section 9.7), so that the draw order is found from the
+    /// `z` of `instances` at each scene and not from the order they are held in.
+    var ordered = false
+
+    /// The indices of `instances` in draw order at their `z` now, and each group's members in theirs.
+    func drawOrder(_ instances: [DrawnInstance]) -> (all: [Int], members: [Int: [Int]]) {
+        var layer = instances.map(\.z)
+        for (g, members) in groups where !instances[g].givesZ {
+            if let highest = members.map({ instances[$0].z }).max() { layer[g] = highest }
+        }
+        let names = instances.map { Array($0.instance.element.unicodeScalars.map(\.value)) }
+        func before(_ a: Int, _ b: Int) -> Bool {
+            if layer[a] != layer[b] { return layer[a] < layer[b] }
+            if names[a] != names[b] { return names[a].lexicographicallyPrecedes(names[b]) }
+            return (instances[a].instance.index ?? 0) < (instances[b].instance.index ?? 0)
+        }
+        return (instances.indices.sorted(by: before), groups.mapValues { $0.sorted(by: before) })
+    }
 
     func scene(_ looks: [InstanceLook], camera cam: Camera?) -> Scene {
         var out: [SceneElement] = []
@@ -230,12 +250,14 @@ struct DocumentPainter: Sendable {
         // space keeps its text level where it draws it.
         let seenInSpace = cam.map { c in space.map { !$0.planes.isEmpty || c.isSpatial } ?? false } ?? false
         let up = camera && !seenInSpace ? cam?.up ?? 0 : 0
-        for (k, inst) in instances.enumerated() {
+        let order = ordered ? drawOrder(instances) : nil
+        for k in order?.all ?? Array(instances.indices) {
+            let inst = instances[k]
             let l = looks[k]
             let isFixed = inst.fixed && camera
             // A member is drawn inside its group's layer, which is fixed or not as the group is.
             if !members.contains(k) {
-                var drawn = elements(inst, l, children: (groups[k] ?? []).flatMap { elements(instances[$0], looks[$0]) })
+                var drawn = elements(inst, l, children: (order?.members[k] ?? groups[k] ?? []).flatMap { elements(instances[$0], looks[$0]) })
                 for j in drawn.indices { drawn[j].fixed = isFixed }
                 if up != 0 && !isFixed { drawn = drawn.map { Self.upright($0, turnedBy: up) } }
                 if isFixed { fixed += drawn } else { out += drawn }

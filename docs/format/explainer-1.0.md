@@ -249,7 +249,7 @@ number.
 
 `repeat` and `when` on an element must not depend on a `vars` value, directly or through a `let`,
 so the instances of every element are fixed for a problem. Other element keys may depend on `vars` values and follow them,
-except those that section 9.7 lists as fixed while a value changes: `z`, a group's `members`, an
+except those that section 9.7 lists as fixed while a value changes: a group's `members`, an
 outline's `around`, an arrow's ends given as selections, parts, shots and layouts.
 
 ### 5.4 `samples`
@@ -538,8 +538,8 @@ one in a hundred of the range, since a `size` worked out from the area is rounde
 
 Which keys follow a `vars` value that a `set` changes (section 9.7): the geometry keys (`at`, `from`,
 `to`, `y`, `rect`, `ellipse`, `corner`, `points` with the numbers of its arcs, `pad`), `width`, a
-text's `size`, `turn`, `pivot`, the element's `let`, and the entries a text shows. `start`, which is
-evaluated once with the starting values, does not follow. `repeat`, `when`, `z` and a group's
+text's `size`, `turn`, `pivot`, `z`, the element's `let`, and the entries a text shows. `start`, which is
+evaluated once with the starting values, does not follow. `repeat`, `when` and a group's
 `members` must not name such a value, or a `let` that follows one. A following instance's place, bounds and reference point are
 those its keys give at each moment; what a verb has done to it (an offset, a scale, an opacity) is
 kept as an offset from them.
@@ -805,14 +805,32 @@ instance that follows. A player draws a following instance, at each moment of a 
 values the step's `set`s give then. A text that shows a following value is filled at each moment
 (section 14.3), so it shows `round(...)` or `floor(...)` of a number that is not an integer.
 
-*Which keys must not name a changing value.* `repeat`, `when` and `z`; a group's `members`; an
+*Which keys must not name a changing value.* `repeat` and `when`; a group's `members`; an
 outline's `around`; an arrow's end given as a selection; a part; a shot's keys; and a layout's keys.
-The instances that exist, their draw order and what a selection selects are fixed for a problem,
+The instances that exist and what a selection selects are fixed for a problem,
 and the camera moves only between steps, or follows a value by a shot's `follow` (section 10.4); the bounds of what is selected may follow. Naming
 one, directly or through a `let` of the document or of an element, or through another instance's `let` value taken as `s.m`, is an `expr` error. A step's own keys and an action's
 keys (`when`, `at`, `dur`, `target`, `to` and the rest) may name the value, and are evaluated as the
 step begins with the value then. Opacity and colour do not follow: they are given by `start`, roles
 and the verbs `appear`, `fade` and `cross`.
+
+*Draw order that follows a value.* An element's `z`, a group's among them, may name a changing value,
+directly or through a `let`, and then follows it. A `z` that names one, in a document whose `requires`
+does not list `drawing.follow`, is a `capability` error (section 21). A player finds the draw order at
+each moment from the `z` the values give then, by the rule of section 9.1: lower first, ties by element
+name and then by index. A group that gives no `z` is drawn at the highest `z` of its members at that
+moment (section 9.6), and its members are ordered among themselves by their own. `z` orders what is on
+one plane and stays draw order, never a height: it does not order planes, which section 9.8 draws from
+farthest to nearest, and it does not move an element from its plane. A document whose `z` are all fixed
+is drawn as sections 9.1 and 9.6 give, with no order found at each moment.
+
+An `order` warning (section 21) names two instances that overlap as drawn, at either of two
+consecutive checked values of a change, and that change places in the draw order between them, so that
+the picture jumps from one order to the other. Overlap is judged on what is drawn, as in section 9.6.
+The instances compared are two outside every group, or two members of one group, since a group is
+ordered against what lies outside it as one layer. The finding names the step and the values, and its
+`time` is that at which the change reaches the second value. It is cleared by making the order change
+where the two do not overlap.
 
 *The values over time.* The value a `set` changes is held between steps: a step ends with it at its
 last `set`'s `to`, and the next step starts from that. A `set` that is a mark is undone as the next
@@ -1918,7 +1936,7 @@ A reader and a validator report *findings*. Each has:
 | `json` | The file is not JSON, is not an object, or has a duplicate key. Its path is that of the object with the duplicate key, or empty, and its message gives the line and column. |
 | `format` | `format` is missing or is not `chalkscript-explainer`. |
 | `version` | The major version is not implemented (error), or the minor version is newer than the reader's (warning). |
-| `capability` | A required capability is not implemented, or one used is not required. |
+| `capability` | A required capability is not implemented, or one used is not required, a `z` that names a changing value among the uses of `drawing.follow`. |
 | `schema` | A missing key, a value of the wrong type, an unknown verb, kind or input, or a name that does not match its pattern. |
 | `unknown` | An unknown key (warning). |
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
@@ -1929,7 +1947,7 @@ A reader and a validator report *findings*. Each has:
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |
 | `override` | An operation's colour that the document changes, in a profile whose `overrides` is `explained` (a warning; section 16.7). |
-| `order` | An instance outside a group that overlaps, as drawn, a member of it that its own `z` would put on the other side of it, so that no layer of the group keeps both orders (a warning; section 9.6). |
+| `order` | An instance outside a group that overlaps, as drawn, a member of it that its own `z` would put on the other side of it, so that no layer of the group keeps both orders (section 9.6); two instances that overlap as drawn and change places in the draw order between two checked values of a change (section 9.7). Warnings. |
 | `patch` | A patch refused: a stale base, a protected path, or an operation that failed. |
 
 A validator adds its own codes for the checks it computes. One finding is written on one line as

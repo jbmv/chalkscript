@@ -63,6 +63,7 @@ struct DocumentFilm: Sendable {
         var p = DocumentPainter(roles: painter.roles, instances: instances, size: painter.size, camera: painter.camera)
         p.groups = painter.groups
         p.space = painter.space
+        p.ordered = painter.ordered
         return p.scene(adjusted, camera: camera)
     }
 
@@ -98,11 +99,8 @@ extension DocumentFilm {
             for k in 0..<n {
                 do {
                     let instance = DocumentInstance(name, repeated ? k : nil)
-                    let z = try r.number(DocumentPath.join("/elements", name, "z"), locals: try r.instanceLocals(instance), default: 0, what: "z")
-                    var built = try Self.instance(instance, r, roles)
-                    built.z = z
-                    built.layer = z
-                    drawn.append((z, Array(name.unicodeScalars.map(\.value)), k, built))
+                    let built = try Self.drawn(instance, r, roles)
+                    drawn.append((built.z, Array(name.unicodeScalars.map(\.value)), k, built))
                 } catch { failures.append(error) }
             }
         }
@@ -163,6 +161,7 @@ extension DocumentFilm {
         var painter = DocumentPainter(roles: roles, instances: instances, size: resolved.size, camera: resolved.camera)
         painter.groups = groups
         painter.space = doc.planeSpace
+        painter.ordered = !r.following.ordering.isEmpty
         if let space = painter.space { failures += Self.crossingPlanes(space, instances: instances) }
         self.painter = painter
 
