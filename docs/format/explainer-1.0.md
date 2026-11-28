@@ -105,8 +105,8 @@ the actions, which depend on the instances.
 This version defines four capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
 (section 9.5), which holds the key `turn` and the verb `turn`, `drawing.follow` (section 9.7),
 which holds the form of `set` that changes a `vars` value and the following of it, and
-`drawing.planes` (section 9.8), which holds `planes`, an element's `plane` and a shot's `tilt` and
-`plane`. A player that lacks `drawing.planes` refuses the document and does not draw its planes flat,
+`drawing.planes` (section 9.8), which holds `planes`, an element's `plane` and a shot's `tilt`,
+`plane`, `from` and `backdrop`. A player that lacks `drawing.planes` refuses the document and does not draw its planes flat,
 which would put each plane's drawing on the ground, a different drawing and not a plainer one. Later versions are expected to add capabilities for other kinds of drawing, such as
 parts placed in space by their own coordinates for exploded views (the name `drawing.space` is kept for
 it), and imported vector artwork with named parts.
@@ -846,7 +846,8 @@ instance as an offset from the place its keys give at each moment.
 
 ### 9.8 The capability `drawing.planes`
 
-A document that places a drawing on a plane, or tilts a shot, lists `drawing.planes` in `requires`.
+A document that places a drawing on a plane, tilts a shot, or gives a shot `from` or `backdrop`, lists
+`drawing.planes` in `requires`.
 Each plane holds a flat drawing that is exactly the drawing of sections 9.1 to 9.7, in its own
 units, and nothing in an element gains a third coordinate. `planes` maps plane names to placements.
 Every value is a number, not an expression, and `ground` is not a plane name.
@@ -893,7 +894,8 @@ painted on its plane, so that it narrows as the plane recedes and its dashes sho
 as above; a group whose members lie on different planes (section 9.6); an arrow or outline that
 names an instance on another plane; a shot over parts on more than one plane, or on a plane other
 than its own (section 10.1); a step with `act` whose shot is tilted or on a plane (section 15.2); and
-a shot with `follow` that is tilted or on a plane (section 10.4). A document that must be drawn by a player without the
+a shot with `follow` that is tilted or on a plane (section 10.4); and a shot with `from` that looks
+straight down or does not face the middle of what it frames (section 10.3). A document that must be drawn by a player without the
 capability is two documents.
 
 *Checks of a tilted shot.* So that a tilted shot can be judged without watching it, a reader that plays a
@@ -931,6 +933,8 @@ what it covers over the whole change, and not round what it covers as the step b
 | `follow` | The name of a `vars` value (section 9.7). In a step that plays in the shot and changes that value with a `set`, the camera follows it (section 10.4). By default the shot is framed round the whole change (section 10.3). |
 | `tilt` | How far the camera is raised from looking straight down, in degrees, from 0 to 90: 0 looks down, as a shot without the key does, and 90 looks level along `up`. A number or an expression, as `up` is. The capability `drawing.planes` (section 9.8). |
 | `plane` | The plane the shot's parts lie on, or `ground`. By default the ground. The capability `drawing.planes`. |
+| `from` | The point `[x, y]` of the ground that the camera stands above, each a number or an expression of values that do not change, as `region` is. Only with a `tilt` above 0. By default the camera stands where the lens puts it (section 10.3). The capability `drawing.planes`. |
+| `backdrop` | A colour role (section 16.1), as an element's `fill` names one, that fills the picture behind every plane while the camera holds the shot (section 10.3). By default none, and the sheet shows. The capability `drawing.planes`. |
 
 With `tilt` the direction `up` is also the way the camera faces, and the camera does not roll, so the
 horizon is level; a camera going round something, as round a machine, is a change of `up` at one
@@ -1014,6 +1018,31 @@ document with the capability where the viewport is 1420 by 800 and the lens 40 d
 plane standing as in section 9.8 whose region with its margin is 680 by 395, at `tilt` 90 and `up`
 270, has its eye at (837.6, 260.0) at height 182.5, 542.6 from the point it looks at, (295, 260, 182.5).
 
+A shot with `from` stands its camera above that point of the ground instead. Let *m* be the point
+the camera would look at without it, the middle of the view on the shot's plane, and *d* the distance
+from `from` to *m* along the ground in the direction `up`. The eye is above `from` at *m*'s height
+plus *d* / tan(`tilt`), so that its line of sight, raised by `tilt` and facing `up`, reaches *m*'s
+height *d* ahead; at `tilt` 90 the eye is at *m*'s height. The lens then does not set the distance:
+the zoom and the shift of the lens are chosen as above, so that the region fits the viewport, and the
+depth of the picture follows from where the eye is. A part of the region that lies to one side of the
+line the camera faces is centred by the shift and seen obliquely. A shot with `from` is refused where
+its `tilt` is 0, since a camera looking straight down has no line of sight to stand back along (a
+`schema` error where `tilt` is absent or the number 0, an `eval` error where an expression gives 0),
+and where *d* is not above 0, so that what it frames is not ahead of it (an `eval` error that gives the
+`up` facing *m*). In the example above, the shot with `"from": [790, 260]` has its eye at (790, 260)
+at height 182.5, wherever the panel stands along the direction 270.
+
+A shot's `backdrop` fills the camera's viewport with the colour of its role, in the appearance shown,
+behind every plane, the ground included. It is not dimmed, and fixed elements are drawn over it. While
+the camera moves to a shot with a backdrop, that backdrop is drawn at the move's eased progress over
+the backdrop of the shot it leaves, if that has one; while it moves to a shot without one, the
+backdrop of the shot it leaves is drawn at what remains of the move. A flat picture has no need of
+the key: a rectangle on the drawing that covers the view serves, since an element whose bounds contain
+the shot's region is not dimmed and a flat camera does not show its edges. Seen in perspective, such a
+rectangle stands in space and its edges are seen. The colour checks (section 16.5) do not hold a
+colour drawn only as a backdrop to the sheet, whose place it takes, and compare it with the other
+colours drawn.
+
 Dimming is measured in the picture, on every plane: an element is dimmed by how far its middle, as
 the picture shows it, lies outside the box round the shot's region as the picture shows it, against
 the feather (24 units) as the picture shows it at the region's middle. In the oblique view of a diagram, the panel
@@ -1042,7 +1071,8 @@ progress of the move. The direction of the turn carries no meaning, so the numbe
 unlike a `turn` (section 13.14).
 
 Two shots also differ when their `tilt` or `plane` differ, and the move between them is then a move in
-space (section 9.8). The `tilt` changes evenly, and `up` turns as above. When the two shots differ in
+space (section 9.8). Two shots differ as well when their `from` or `backdrop` differ; where only the
+backdrop differs, the move fades it (section 10.3). The `tilt` changes evenly, and `up` turns as above. When the two shots differ in
 `tilt` or in `plane`, the camera's eye moves in a straight line, so that a tilt from looking down to
 looking level turns the camera where it stands and does not lift it and swing it forward; the point
 looked at moves with it, and the distance changes geometrically as above. Otherwise the point the camera looks at moves in a straight line,
@@ -1787,8 +1817,9 @@ A colour is held to a check by how it is drawn. It is drawn as a *stroke or text
 ink of a text element or one of its runs, a line, an arrow, an outline or a shape's `ink`, a `tag`
 or a `tint`, or an `act`'s `ink` or `tally`, or where it is taken in a form other than `fill`; as a
 *tint* where a `tint` names it, which draws the run's text in it over its soft form; and *only as a
-fill* where every use of it is a shape's `fill`, or `fill` form. A colour drawn nowhere is held as a
-stroke.
+fill* where every use of it is a shape's `fill`, or `fill` form, or a shot's `backdrop`. A colour drawn
+nowhere is held as a stroke. A colour drawn only as a shot's `backdrop` (section 10.3) takes the sheet's
+place, so it is not held to the sheet, though it is compared with the other colours drawn.
 
 | Check | Warning |
 |---|---|
