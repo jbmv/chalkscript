@@ -375,9 +375,10 @@ struct PlaneStage {
     // MARK: Dimming
 
     /// How strongly `element` is dimmed: by how far its middle lies, in the picture, outside the shot's
-    /// region as the picture shows it, measured against the feather as the picture shows it there.
+    /// region as the picture shows it, measured against the feather as the picture shows it there. A
+    /// group is dimmed by its members.
     func dimming(of element: SceneElement) -> Double {
-        dimming(of: element, by: camera)
+        element.dimmingByMembers { dimming(of: $0, by: camera) } ?? dimming(of: element, by: camera)
     }
 
     private func dimming(of element: SceneElement, by cam: Camera) -> Double {

@@ -178,8 +178,9 @@ public struct Camera: Equatable, Sendable {
 
     /// How strongly `element` is dimmed, 0 to `dim`: by how far its middle lies out of focus, as
     /// measured in the frame of the picture, turned or not. An element whose bounds contain the
-    /// focus, such as a backdrop or a cover, is not dimmed (EXP-18).
+    /// focus, such as a backdrop or a cover, is not dimmed (EXP-18). A group is dimmed by its members.
     public func dimming(of element: SceneElement) -> Double {
+        if let byMembers = element.dimmingByMembers(dimming(of:)) { return byMembers }
         guard dim > 0, let focus, !element.fixed, let c = element.centre else { return 0 }
         if let bounds = element.bounds, covers(bounds, focus) { return 0 }
         let dx: CGFloat
