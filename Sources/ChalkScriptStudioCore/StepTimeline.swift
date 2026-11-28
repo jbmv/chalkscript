@@ -110,10 +110,36 @@ enum StepTimeline {
             }
         }
 
+        // The actions whose wait for the voice is at each moment the clock holds: what the hold's row and the
+        // rows after it name as its cause.
+        var waiters: [(at: Double, action: String)] = []
+        for a in step.actions where a.waitsForVoice {
+            if a.verb == "each" { waiters += a.iterations.map { ($0.start, a.name) } } else { waiters.append((a.start, a.name)) }
+        }
+        func causes(_ hold: (at: Double, length: Double)) -> [String] {
+            var names: [String] = []
+            for w in waiters where abs(w.at - hold.at) < 1e-6 && !names.contains(w.action) { names.append(w.action) }
+            return names
+        }
+        /// A row's note when holds for the voice have moved the start of action `a`: the time it was written
+        /// for, and the actions whose waits moved it. An action that waits is moved by its own wait, which its
+        /// row says; only the holds before that are the cause.
+        func moved(_ a: ResolvedAction) -> String {
+            let own = a.waitsForVoice && a.verb != "each"
+            let holds = played.holds.filter { $0.at <= a.start + 1e-9 && !(own && abs($0.at - a.start) < 1e-6) }
+            guard !holds.isEmpty, a.verb != "each" || !a.waitsForVoice else { return "" }
+            var names: [String] = []
+            for name in holds.flatMap(causes) where !names.contains(name) { names.append(name) }
+            let after = (holds.count == 1 ? "after the hold" : "after the holds") + (names.isEmpty ? "" : " at " + names.joined(separator: " and "))
+            return "; written for \(f(a.start)) s, \(after)"
+        }
+
         let iterationStarts = Set(step.actions.filter { $0.verb == "each" }.flatMap { $0.iterations.map { millis($0.start) } })
         for h in played.holds where h.at == 0 || !iterationStarts.contains(millis(h.at)) {
             let at = played.played(h.at, starting: false)
-            add(at, "\(f(at))-\(f(at + h.length)) held for the voice")
+            let names = causes(h)
+            let by = names.isEmpty ? "" : names.count == 1 ? ", at \(names[0])'s wait" : ", at the waits of " + names.joined(separator: " and ")
+            add(at, "\(f(at))-\(f(at + h.length)) held for the voice" + by)
         }
 
         // The camera's lead, which moves the camera to the step's shot before the step's own timeline
@@ -133,7 +159,7 @@ enum StepTimeline {
             let start = played.played(a.start, starting: true)
             let end = played.played(a.end, starting: false)
             guard a.verb == "each" else {
-                add(start, actionText(a, played, changes))
+                add(start, actionText(a, played, changes) + moved(a))
                 if let following, a.value == following.value, abs(a.start - following.start) < 1e-9 {
                     add(start, cameraText(following, start: start, end: end))
                 }
@@ -141,6 +167,7 @@ enum StepTimeline {
             }
             var head = "\(f(start))-\(f(end)) \(a.name) each \(targets(a.targets)), \(a.iterations.count) times"
             if a.waitsForVoice { head += ", each waiting for the voice" }
+            head += moved(a)
             add(start, head)
             var empty: [Int] = []
             func flush(until next: Double) {

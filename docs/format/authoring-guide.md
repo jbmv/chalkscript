@@ -394,7 +394,7 @@ is the latest end, plus `hold`. An action with no `at` starts at 0, with the ste
 with `"at": "end(name)"`. Default durations: appear 0.3, draw 0.4, fade 0.35, travel 1.2
 seconds. `wait: "voice"` holds the step's clock at that action's start until the lines said before
 it have been heard (on an `each`, at each instance): use it on an action that should follow the
-line, not seconds guessed for it. The studio plays with a stand-in voice that says nothing and takes the time a line would take to say: 0.3 seconds and a third of a second for each word of its spoken form, at the player's pace. `wait: "voice"` therefore holds in the studio for about as long as it would with a spoken line, which is an estimate and not the time of any particular voice.
+line, not seconds guessed for it. The studio plays with a stand-in voice that says nothing and takes the time a line would take to say: 0.3 seconds and a third of a second for each word of its spoken form, at the player's pace. `wait: "voice"` therefore holds in the studio for about as long as it would with a spoken line, which is an estimate and not the time of any particular voice. Every action that starts at or after a wait is delayed by its hold; to keep an action with the line, start it before the wait. `show` lists such an action's row with the time it was written for and the action whose wait moved it (`written for 0.5 s, after the hold at turn`), and the hold's row names the action.
 
 | Verb | Kind | Does |
 |---|---|---|

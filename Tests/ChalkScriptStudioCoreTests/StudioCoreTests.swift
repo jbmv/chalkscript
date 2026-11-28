@@ -979,13 +979,31 @@ struct StepTimelineTests {
         #expect(rows[0] == "step minutes (10 of 12), hour 7, minute 25: 24.3 s as played, 18 s on its own clock, "
                 + "which stops while held for the voice; ends of lines estimated")
         #expect(rows.contains { $0.hasPrefix("0-6.3 line says ") })
-        #expect(rows.contains("0-6.3 held for the voice"))
+        #expect(rows.contains("0-6.3 held for the voice, at the waits of count and sweep"))
         #expect(rows.contains("6.3-24.3 count each nums[0-11], 12 times, each waiting for the voice"))
         let starts = rows.filter { $0.hasPrefix("  ") && $0.contains("] word says") }.map { $0.split(separator: " ")[0] }
         #expect(starts == ["6.3", "7.8", "9.3", "10.8", "12.3"])
         #expect(rows.contains("  13.8-24.3 [5-11] nothing: every when is false"))
         #expect(rows.filter { $0.contains("nothing") }.count == 1)
         #expect(rows.contains { $0.hasPrefix("6.3-13.8 sweep turn minuteHand") })
+    }
+
+    @Test func theHourStepsPulseIsMovedByTheWaitOnTurnAndItsRowSaysSo() throws {
+        let rows = try timeline(try TemporaryProject(examples: [clock]), step: "hour", problem: #"{"hour":7,"minute":25}"#)
+        // The hold names the action whose wait it is.
+        #expect(rows.contains("0.5-3 held for the voice, at turn's wait"), "\(rows)")
+        // The pulse was written for 0.5 s and plays at 3 s, after the hold; so do the actions that follow the turn.
+        #expect(rows.contains("3-3.3 goalHour pulse hourText; written for 0.5 s, after the hold at turn"), "\(rows)")
+        #expect(rows.contains("4.6-4.9 point pulse nums[6]; written for 2.1 s, after the hold at turn"), "\(rows)")
+        // An action before the wait, the action that waits and a line are not moved by a hold of another action.
+        #expect(rows.contains("0-0.5 goal appear hourText + colon + minText"), "\(rows)")
+        #expect(rows.contains("3-4.6 turn turn hourHand"), "\(rows)")
+        #expect(!rows.contains { $0.contains("says") && $0.contains("written for") })
+    }
+
+    @Test func aStepWithNoWaitHasNoRowThatSaysItWasMoved() throws {
+        let rows = try timeline(try TemporaryProject(examples: [clock]), step: "circle", problem: #"{"hour":7,"minute":25}"#)
+        #expect(!rows.contains { $0.contains("written for") || $0.contains("held") }, "\(rows)")
     }
 
     @Test func aProblemWithNoWaitingIterationsHasNoEmptyRowAndAnOwnClockEqualToItsLength() throws {

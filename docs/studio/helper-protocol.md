@@ -303,10 +303,17 @@ that voice, to within a frame. It is a few lines of text:
 - A row for each line said, `<start>-<end> <action> says "<spoken form>"`, where a line is said
   from when the voice reaches it, after the lines queued before it; the step's own line is
   `line`. A visual line is `shows` and not said. A count word is in its iteration's row.
-- A row `<start>-<end> held for the voice` for each span in which the clock waits for the voice.
+- A row `<start>-<end> held for the voice` for each span in which the clock waits for the voice. It
+  ends `, at <action>'s wait` where one action's wait is the cause (the format reference, section 12.6),
+  and `, at the waits of <a> and <b>` where several are, an `each` among them by its name.
 - A row for each action, `<start>-<end> <name> <verb> <targets>`, with the times mapped through the
   holds, a run of indices written as `nums[0-11]`, a stagger as `one every 0.4`, and the text a
-  `tag`, `set` or `appear` shows. Rows are ordered by start.
+  `tag`, `set` or `appear` shows. Rows are ordered by start. A row whose start a hold has moved ends
+  `; written for <t> s, after the hold at <action>`: `<t>` is the time the step's own clock gives the
+  action, which is its start in the row with no hold, and `<action>` the action whose wait is the hold
+  (`after the holds at <a> and <b>` where more than one has moved it). Every action that starts at or after
+  a wait is moved by it, the action that waits excepted, whose own hold is not its cause; a step with no
+  hold has no such note. A line's row, which says when it is said, has none.
 - For a `set` that changes a value (the format reference, section 13.9), the row is
   `<start>-<end> <name> set <value> <from> to <to>, <curve>; follows: <elements>`: the value's name,
   the number it holds as the change starts and the one it ends at, the name of its curve, and the
