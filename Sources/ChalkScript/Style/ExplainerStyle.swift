@@ -32,16 +32,22 @@ public struct CameraDefaults: Equatable, Sendable {
 }
 
 /// What a style profile fixes (EXP-20): the roles whose meaning it fixes, each with a sentence
-/// saying what it means, and how a document may change an operation's colour: with an explanation
-/// (`explained`) or without one (`free`).
+/// saying what it means, how a document may change an operation's colour (with an explanation,
+/// `explained`, or without one, `free`), and whether the motion rules about what a learner can
+/// follow are rules or advice.
 public struct StyleProfile: Equatable, Sendable {
     public enum Overrides: String, Sendable { case explained, free }
+    /// `rules` refuses a document that breaks a motion rule about what a learner can follow
+    /// (EXP-11, EXP-18); `advice` reports the breach as a warning and the document plays.
+    public enum Motion: String, Sendable { case rules, advice }
 
     /// The name a document declares.
     public var id: String
     public var title: String
     public var fixed: [String: String]
     public var overrides: Overrides
+    /// A profile file without `motion` takes `rules`.
+    public var motion: Motion = .rules
 }
 
 /// A style file (EXP-19): the EXP-6 palette roles with their colours, in light and dark; the
@@ -226,6 +232,11 @@ public struct ExplainerStyle: Equatable, Sendable {
         if let o = r.string("overrides", reportDefault: false) {
             if let v = StyleProfile.Overrides(rawValue: o) { profile.overrides = v } else {
                 log.add(.invalid, r.key("overrides"), "\"\(o)\" is not explained or free")
+            }
+        }
+        if let m = r.string("motion", reportDefault: false) {
+            if let v = StyleProfile.Motion(rawValue: m) { profile.motion = v } else {
+                log.add(.invalid, r.key("motion"), "\"\(m)\" is not rules or advice")
             }
         }
         let fixed = r.object("fixed")

@@ -5,6 +5,7 @@
     "id": "open",
     "title": "Open",
     "overrides": "free",
+    "motion": "advice",
     "fixed": {}
   },
   "palette": {

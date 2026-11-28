@@ -187,7 +187,7 @@ the others are optional, and a document without them is complete.
 |---|---|
 | `format`, `version` | Required. `"chalkscript-explainer"`, `"1.0"`. Never edited. |
 | `requires` | Capabilities used: `components.arithmetic` for tens, ones and counters, and `drawing.turn` to turn a line, arrow, shape or group (topic `elements`), and `drawing.follow` for a `set` with `value`, which changes a number during a step (topic `steps`). |
-| `profile` | `open` when absent, or `maths`. Colours of the document's own go under `colours` (topic `colour`). |
+| `profile` | `open` when absent, or `maths`. Colours of the document's own go under `colours` (topic `colour`). The profile also decides whether a motion a learner may not follow, such as a camera move while a drawing turns, refuses the document (`maths`) or only warns (`open`); write `maths` for arithmetic. |
 | `id`, `title` | Required. Identity. `id` is the document's name as the studio made it, the same as its file's name; leave it alone in a patch. The `title` is the document's name for people choosing it and is not drawn; to put a heading in the picture, add a `text` element. |
 | `about` | Information that changes nothing seen or heard. |
 | `sourceLocale` | Required. The locale written in, such as `en-US`. |
@@ -368,7 +368,7 @@ quantity: it is never faded below a ghost (0.28), and nothing removes an element
 
 ## colour: profiles, the colours a document names, and changing an operation's colour
 
-A document is made for a profile. With no `profile` it is `open`, which fixes no colour's meaning. Write `"profile": "maths"` for an explainer on arithmetic that draws the operation roles (`components.arithmetic`), whose colours then mean what the profile fixes. An operation role stays drawable in either profile, and an operation's colour is not used for anything else in `maths`. A profile the studio does not have is a `ref` error.
+A document is made for a profile. With no `profile` it is `open`, which fixes no colour's meaning. Write `"profile": "maths"` for an explainer on arithmetic that draws the operation roles (`components.arithmetic`), whose colours then mean what the profile fixes. An operation role stays drawable in either profile, and an operation's colour is not used for anything else in `maths`. A profile the studio does not have is a `ref` error. A profile also says whether the motion rules about what a learner can follow are rules or advice: in `maths` a document that breaks one is refused with a `motion` error, and in `open` it plays and reads with a `motion` warning that gives the reason (topic `findings`). Write `maths` for arithmetic, so that a learner of it sees one change at a time.
 
 For a colour that is not an operation's, give the document its own, under `colours`, one entry for each, and name it wherever a role is taken (topic `elements`):
 
@@ -570,11 +570,16 @@ camera moves in to the shot framed with `g` at its starting value, then widens a
 `g` as it is then, holds when `g` holds (as at a wait for the voice or a mark), and ends framed with `g` at its end, which is the
 step's still and what Reduce Motion shows. Follow only something that grows or shrinks by at least a quarter, steadily,
 over at least the camera's move (0.9 s), with a margin and with nothing else running during the change, though a `say`
-may; a shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is refused, because the
-camera would hold the ring still and move everything else past it: frame its whole path instead, with no `follow`.
-A shot that follows a value does not follow it in a step that does not change it. The refusal says which of
-these it found: the region it frames keeps its size over the whole change; it grows and then shrinks, or shrinks
-and then grows, at a value it names (frame the whole path, or only parts that grow throughout); or it grows too
+may. A region that falls back by less than 2 percent of the largest size it has reached still counts as steady, as a stem's
+hook straightening does. A shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is
+refused in `maths` and plays with a warning in `open` (and with no profile), because the camera would hold the ring still and move
+everything else past it, and a young learner may read the rest of the picture as what moves. Two forms work. One is to frame
+the whole path, with no `follow`; the thing is then smaller. The other is to draw the view from the traveller: a picture in which it stays
+still and what it travels past turns round it, as `phases-of-the-moon-2` draws the sky seen from the Earth, with the Moon fixed
+in it and the Sun going round. Offer both to the person.
+A shot that follows a value does not follow it in a step that does not change it. The finding says which of
+these it found: the region it frames keeps its size over the whole change; it grows and then falls back, with the sizes and the
+values it names (frame the whole path, or only parts that grow throughout); or it grows too
 little, and, if it keeps its larger side over a stretch of the change, the stretch, by the value's range. A region
 wider than tall whose stem rises from its middle keeps its width until the height overtakes it, so the camera
 does not move at first: give the shot a part that grows from the first value of the change, such as a root
@@ -584,9 +589,11 @@ To move the camera more than once in a step, as in "zoom into the Earth, then lo
 line and a `frame` action for each move after the first: `"zoom": {"do": "frame", "shot": "earth"}`,
 `"town": {"do": "appear", "target": "town", "at": "end(zoom)"}`, `"up": {"do": "frame", "shot": "sky",
 "at": "end(town) + 0.3"}`. The step's own `shot` still gives the move before its actions; each `frame` then
-moves from the shot the camera holds to its own, over 0.9 s by default, or at once with `"dur": 0`. Nothing
-else may run while a `frame` moves, though a `say` may; start the next action at `end(...)` of the
-`frame`. A wait for the voice or a mark may be at a `frame`'s start but not inside its move. The step's still, and the start of the next step, are on the last `frame`'s shot, and a next step
+moves from the shot the camera holds to its own, over 0.9 s by default, or at once with `"dur": 0`. In `maths`
+nothing else may run while a `frame` moves, though a `say` may; start the next action at `end(...)` of the
+`frame`. In `open`, or with no profile, an action that does, such as gears turning while the camera goes round them,
+plays and reads with one warning at the `frame` that names each action. A wait for the voice or a mark may be at a `frame`'s start
+but not inside its move (a `motion` finding, as above). Two `frame`s may not start together or overlap in any profile. The step's still, and the start of the next step, are on the last `frame`'s shot, and a next step
 with no `shot` stays there. A step that cuts with `"camera": "cut"` cuts only its first move. In a step
 whose shot follows a value, a `frame` comes after the change. `show` lists each `frame` as `1-1.9 camera
 moves to earth (zoom)`. To see where the camera
@@ -642,8 +649,9 @@ allowed, but a panel whose drawing reaches below its foot would pass through the
 a backdrop element, such as a card the size of its drawing, so that it hides the ground behind it, and
 give the ground something to recede, such as a faint grid, since a tilt on an empty ground reads as
 a zoom. A step with `act`, and a shot with `follow`, are not tilted and not on a plane. A step whose
-camera must be held while a machine turns is refused by the rule that a camera move and a step's own
-motion never run at once: turn the machine, then move the camera.
+camera moves while a machine turns, as in gears turning on the ground while the camera tilts and goes round them, breaks the rule
+that a camera move and a step's own motion do not run at once: in `maths` it is refused with a `motion` error, so turn the machine,
+then move the camera; in `open` it plays and reads with one `motion` warning at the `frame`.
 
 Check a tilted shot without watching it. `show` with `image` returns the `camera` of a shot seen in space with `tilt`,
 `plane`, `eye` and `looksAt` (each `[x, y, height]`), `lens`, `texts` (each text's id and the size it is drawn at) and
@@ -773,10 +781,11 @@ the problem's values, a time, then the message.
 | `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`), or a mark that an action waits for and no line of its step has in a wording (the message names the wording), or that two lines have. A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the message says whether the region keeps its size, grows and shrinks (with where) or grows too little (with the stretch where it keeps its size); the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. One that names a `frame` says that another action runs while the camera moves (start it at `end(...)` of the `frame`), that two `frame`s start together, that a wait for the voice or a mark would stop the camera part way, or that a `frame` comes before a change the camera follows. One that names a plane, a group, a shot or a step of a document with `drawing.planes` (topic `camera`) says that two planes cross, that a group's members are on different planes, that a shot frames parts on several planes or on a plane other than its own, that a region lies partly behind the camera or the eye is below the ground or behind the plane the shot frames (the message says the `toward` to give it), and, as a warning, that an element in shot is behind a plane, that a text is drawn too small, that a region is foreshortened to a sliver, or that a still shows the back of a plane. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says that the value is changed twice in the step or that the shot frames no part or region (give it a part, or remove `follow`). One that names a `frame` says that two `frame`s start together or overlap, that a `frame` comes before a change the camera follows, or that a `frame` runs while the camera follows. The motion a learner may not follow is the code `motion`. One that names a plane, a group, a shot or a step of a document with `drawing.planes` (topic `camera`) says that two planes cross, that a group's members are on different planes, that a shot frames parts on several planes or on a plane other than its own, that a region lies partly behind the camera or the eye is below the ground or behind the plane the shot frames (the message says the `toward` to give it), and, as a warning, that an element in shot is behind a plane, that a text is drawn too small, that a region is foreshortened to a sliver, or that a still shows the back of a plane. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |
 | `colour` | A warning, made in each appearance the document is made for: a colour that is hard to see (a stroke or text on the light or dark background, text on its own tint, or a colour drawn only as a fill and close to the background), two colours drawn together that may look alike to some colour-blind viewers, two names for one colour (use one), a colour of your own named in a step that also draws an operation's standard colour (topic `colour`), in `maths` a colour near an operation's, or a colour with no `cue`. The message gives the measurement and, for contrast, the nearest colour that shows. |
+| `motion` | A motion a learner may not follow (topic `camera`). An error in `maths`, a warning in `open` and with no profile, where the document plays; the message says why and that `maths` refuses it. Of a `frame`: another action runs while the camera moves (the finding names each: start it at `end(...)` of the `frame`), or a wait for the voice or a mark would stop the camera part way. Of a shot that follows a value: the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (named, with the `set`); the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`, or draw the view from the traveller (the message says whether the region keeps its size, grows and then falls back, with the values, or grows too little, with the stretch where it keeps its size); or the share of the picture does not change, so give the shot a margin (not reported where the region's size already is). A warning stays while the motion does, as an `override` warning stays while the override does. Explain it to the person once, when it first appears, with its reason and that `maths` refuses it, and do not raise it again on later edits unless the person asks or the warning changes. To record why, write it in `about`. |
 | `override` | A warning that the document changes an operation's colour in `maths` (topic `colour`). It stays while the override does; it is the person's choice, made after the explanation. `open` has none. |
 | `capability` | A kind, verb or key used without its capability in `requires` (`components.arithmetic`, `drawing.turn`, `drawing.follow` or `drawing.planes`), or one this studio does not draw. A step with `act`, or a shot with `follow`, whose shot is tilted or on a plane is one this studio does not draw. |

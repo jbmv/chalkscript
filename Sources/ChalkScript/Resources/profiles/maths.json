@@ -5,6 +5,7 @@
     "id": "maths",
     "title": "Maths",
     "overrides": "explained",
+    "motion": "rules",
     "fixed": {
       "subtract": "taking away",
       "trade": "trading or regrouping",

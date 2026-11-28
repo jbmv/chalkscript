@@ -16,7 +16,7 @@ ChalkScript makes step-by-step visual explanations, called explainers. This docu
 - **Template:** an explainer written once and filled from a problem's values (EXP-2).
 - **Document:** one file that holds an explainer in the explainer document format (EXP-19).
 - **Wording:** what an explainer shows and says, as text. A document may hold several wordings, each in several languages (EXP-10, EXP-19).
-- **Style:** a set of design values that every explainer shares and that can be replaced as a whole: colours, easing curves, default durations, and the camera's defaults, including how strongly the rest of the picture is dimmed (EXP-6, EXP-19). A *profile* is a style file that also says which colours have a fixed meaning (EXP-20). A style is not a template.
+- **Style:** a set of design values that every explainer shares and that can be replaced as a whole: colours, easing curves, default durations, and the camera's defaults, including how strongly the rest of the picture is dimmed (EXP-6, EXP-19). A *profile* is a style file that also says which colours have a fixed meaning and whether the motion rules about what a learner can follow are rules or advice (EXP-20). A style is not a template.
 - **Step:** one change to the picture, with one spoken line.
 - **Learner:** the person the explainer is for.
 - **Revision:** a fingerprint of everything an explainer shows and says (EXP-1).
@@ -126,6 +126,8 @@ governs: Sources/ChalkScript/Resources/profiles/*.json, Sources/ChalkScript/Draw
 
 A document declares the style profile it is made for: `maths` or `open`, or a later profile added as a style file. A document that declares none is made for `open`. A profile says which colours have a fixed meaning and offers suggested colours. The maths profile fixes the operation colours (EXP-6) and offers none. The open profile fixes none, lets a document change an operation's colour with no explanation (EXP-6), and suggests `orange`, `green` and `purple`. In a profile that fixes no colour, a document may give colours of its own, each by light and dark values or by naming a suggested colour, and states for each what tells its marks apart without colour.
 
+A profile also says whether the motion rules of EXP-11 and EXP-18 that concern what a learner can follow are rules or advice. In the maths profile they are rules, and a document that breaks one is refused. In the open profile they are advice: the reader reports each breach as a warning that gives its reason and says that the maths profile refuses it, and the document plays. A document that declares no profile is read as the open profile. The rules a player needs in order to draw a document (where the camera is, what a value is, where a step ends) are errors in every profile, and so are Reduce Motion's stills and cuts, which apply whatever the profile.
+
 A document may declare the appearances it is made for, light, dark or both, and is made for both when it declares none. A colour of its own gives a value for each appearance the document is made for, and a value for another is optional and not checked. The document is drawn only in the appearances it is made for, with the screen round the drawing (EXP-17), and no colour is derived for another appearance. This binds players, which draw the colours as written; the studio writes a derived value into the document when a creator ticks an appearance.
 
 **Why:** a fixed colour for each operation helps a learner of arithmetic and is a constraint in other subjects. What every document needs is that its colours can be seen and told apart, which is the same for all profiles.
@@ -139,10 +141,11 @@ A document may declare the appearances it is made for, light, dark or both, and 
 - The reader reports each failure as a warning that explains it in plain words and, for contrast, names the nearest colour that passes. The studio advises and does not refuse, and a warning does not stop a document playing.
 - The suggested colours of a profile keep the contrast of the first criterion with each sheet and are 20 apart from each other and from the neutral roles, in the same conditions; tests check them.
 - A document colour is drawn as given, in each appearance the document is made for, wherever a role is taken.
+- In a profile whose motion is advice, a breach of a motion rule about what a learner can follow is reported as a warning with the code `motion` that names it, gives its reason and says that the maths profile refuses it, and the document plays; in a profile whose motion is rules it is an error with the same code. A rule a player needs in order to draw is an `eval` error in both. A `frame` that has other actions running during it gives one warning at the `frame`, naming each of them.
 - A document without `appearances` is made for both. A colour without a value for an appearance the document is made for is an error; a value for another appearance is not checked and gives no finding. An unknown name, an empty list and a repeated name in `appearances` are errors, and the schema refuses them.
 - A player asked for an appearance the document is not made for draws it in one it is made for, whatever the device's setting, and tells its host which appearance it used. `chalkscript-render` does the same and prints a line saying so.
 
-*In the package:* `ExplainerStyle.profiles` reads the profile files in `Resources/profiles/`; `ColourVision` is the simulation, and `ColourChecks` the contrast measure and the search for the nearest colour that passes; the reader reports the warnings with the code `colour`. `Appearance.use` finds the appearance a player draws in, and `ExplainerDocument.appearances` is what the document declares. A player that accepts only some profiles, or replaces one with its own, is not built.
+*In the package:* `ExplainerStyle.profiles` reads the profile files in `Resources/profiles/`; `ColourVision` is the simulation, and `ColourChecks` the contrast measure and the search for the nearest colour that passes; the reader reports the warnings with the code `colour`, and the motion findings with the code `motion` (`StyleProfile.motion`, read from a profile's file, is `rules` where the file does not say). `Appearance.use` finds the appearance a player draws in, and `ExplainerDocument.appearances` is what the document declares. A player that accepts only some profiles, or replaces one with its own, is not built.
 
 ## EXP-13. One visual language across explainers
 
@@ -162,15 +165,15 @@ Explainers share their drawing components. How a drawn representation looks (in 
 
 status: draft
 
-One change happens at a time. A piece moves only where the motion carries meaning, which is where a quantity changes form or place. Everything else appears or fades in place. With Reduce Motion on, each step shows its finished picture with the change marked.
+One change happens at a time. A piece moves only where the motion carries meaning, which is where a quantity changes form or place. Everything else appears or fades in place. With Reduce Motion on, each step shows its finished picture with the change marked. In the maths profile these are rules; in a profile that takes them as advice, such as open, the reader reports a breach of one it can check as a warning with its reason (EXP-20).
 
 **Why:** animation rarely improves on equivalent still pictures unless it shows a change the stills cannot (Tversky, Morrison and Bétrancourt 2002).
 
 **Acceptance:**
 - With Reduce Motion on, each still picture shows the same ghosts, marks and counts as the end of the motion.
-- No step runs two unrelated motions at once.
-- A mark or a label never travels, except that one may move with the quantity it marks while that quantity changes, as a ring follows the Moon round its orbit as the phase changes.
-- A camera move (EXP-18) and a step's own motion never run at once, except that the camera may follow a quantity that grows or shrinks during a step, while nothing else in the step moves.
+- No step runs two unrelated motions at once. The reader does not check this, since whether two motions are related is not something it can compute; it is held by review.
+- A mark or a label never travels, except that one may move with the quantity it marks while that quantity changes, as a ring follows the Moon round its orbit as the phase changes. The reader does not check this; it is held by review.
+- A camera move (EXP-18) and a step's own motion never run at once, except that the camera may follow a quantity that grows or shrinks during a step, while nothing else in the step moves. In the maths profile a breach is an error; where the profile takes it as advice it is a warning (EXP-20).
 
 ## EXP-18. A camera frames what each step acts on
 
@@ -185,9 +188,9 @@ An explainer may show its drawing through a camera. Each step names a shot, and 
 - A step's shot and the camera's move to it come from the motion file (EXP-19). A step that names no shot keeps the current one.
 - The centre of the view moves in a straight line, its size changes geometrically, and its angle turns the shorter way round, clockwise when the two shots face opposite ways.
 - A shot in a step in which a number changes is framed on its region over every checked value of the change, so that what grows stays in the picture.
-- A shot that follows a number is framed, at every moment of the change, on its region with the number at its value then; the camera holds when the number holds, and the step's still is framed at the number's end value. The camera follows only a region that grows or shrinks, steadily and by at least a quarter, in a change of at least the camera's move, and nothing else in the step runs while it does.
+- A shot that follows a number is framed, at every moment of the change, on its region with the number at its value then; the camera holds when the number holds, and the step's still is framed at the number's end value. The camera follows only a region that grows or shrinks, steadily and by at least a quarter, in a change of at least the camera's move, and nothing else in the step runs while it does; a region is steady if it never turns back by more than 2 percent of the largest size it has reached. In the maths profile a breach is an error; where the profile takes the motion rules as advice it is a warning (EXP-11, EXP-20). The finding for a region that keeps its size, as the Moon's does when it goes round the Earth, names the limit that failed and the values at which it fails, and names the two forms that work: framing the whole path, and drawing the view from the traveller.
 - A step that cuts to its shot has no lead: the camera is on the shot from the step's first frame, and the step's actions start at 0.
-- A camera move within a step runs over its own span, after the lead, while no other action of the step moves; the step's still, and the start of the next step, are framed on the last shot it moved to.
+- A camera move within a step runs over its own span, after the lead. In the maths profile no other action of the step moves during it and no wait for the voice falls inside it; where the profile takes the motion rules as advice, each is a warning (EXP-11). Two moves that start together or overlap, and a move that starts before a following shot's change ends, are errors in every profile. The step's still, and the start of the next step, are framed on the last shot it moved to.
 - A shot of the whole drawing dims nothing. An element whose bounds contain the shot's region is not dimmed. The problem is never dimmed.
 - Touches are read through the camera, in the drawing's units, on the flat drawing: a step whose shot is tilted or on a plane has no `act`.
 - Where the learner marks a piece, the piece and its margin are a target at least 44 points across at the moment of asking.
@@ -376,7 +379,7 @@ The style file (`style.json`):
 |---|---|
 | `format`, `version` | `"explainer-style"`, `1`. |
 | `palette.light`, `palette.dark` | The roles of EXP-6 as `#RRGGBB`: `paper`, `sheet`, `text`, `muted`, `line`, `pencil`, `onResult`, and for each operation (`subtract`, `trade`, `result`, `add`, `multiply`, `divide`) its `fill`, `ink` and `soft`; and in a profile, `suggested` colours (EXP-20). |
-| `profile` | In a profile's file only (EXP-20): its `id` and `title`, the roles it `fixed`, and whether a change of an operation's colour in one document is explained to the person who asks and recorded with the request (`overrides`: `explained`) or made with neither (`free`). |
+| `profile` | In a profile's file only (EXP-20): its `id` and `title`, the roles it `fixed`, whether a change of an operation's colour in one document is explained to the person who asks and recorded with the request (`overrides`: `explained`) or made with neither (`free`), and whether the motion rules about what a learner can follow are rules (`motion`: `rules`, which a file that does not say takes) or advice (`advice`). |
 | `easings` | Named curves, each a cubic bezier `[x1, y1, x2, y2]`. `linear` always exists. |
 | `motion.durations` | Default seconds for each kind of motion: `appear`, `draw`, `fade`, `travel`, `lag`, `hold`. |
 | `motion.easings` | The default curve, by name, for `appear`, `draw`, `fade` and `travel`. |

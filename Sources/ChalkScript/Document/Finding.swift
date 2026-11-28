@@ -42,6 +42,9 @@ public struct DocumentFinding: Equatable, Hashable, Sendable, CustomStringConver
         /// An operation's colour changed in a document of the maths profile. Always a warning
         /// (EXP-6).
         case override
+        /// A motion a learner may not follow: an error in a profile whose `motion` is `rules`, a
+        /// warning in one whose `motion` is `advice` (EXP-11, EXP-18, EXP-20).
+        case motion
     }
 
     public var severity: Severity

@@ -567,3 +567,158 @@ struct PlanesTests {
 extension CGPoint {
     fileprivate func distance(to other: CGPoint) -> CGFloat { hypot(x - other.x, y - other.y) }
 }
+
+// Two flat gears turning on the ground while a tilted camera goes round them (EXP-11, EXP-18, EXP-20): a
+// document of the open profile reads with a `motion` warning and plays, and the maths profile refuses it.
+
+struct GearsOnPlanesTests {
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer",
+          "version": "1.0",
+          "profile": "open",
+          "id": "gears",
+          "title": "Two gears",
+          "sourceLocale": "en-US",
+          "requires": ["drawing.planes", "drawing.turn"],
+          "params": {},
+          "samples": [{}],
+          "appearances": ["dark"],
+          "areas": [{ "layout": "stage", "ratio": [1.6, 1.9] }],
+          "layouts": { "stage": { "size": [1420, 800], "camera": true } },
+          "let": { "ax": 560, "ay": 400, "bx": 714, "by": 400 },
+          "elements": {
+            "gridAcross": {
+              "kind": "line", "repeat": 21, "ink": "line", "width": 2, "z": -5,
+              "from": [-200, "100 * i - 600"], "to": [1600, "100 * i - 600"]
+            },
+            "floorDown": {
+              "kind": "line", "repeat": 19, "ink": "line", "width": 2, "z": -5,
+              "from": ["100 * i - 200", -600], "to": ["100 * i - 200", 1400]
+            },
+            "bigBody": { "kind": "shape", "ellipse": ["ax - 120", "ay - 120", 240, 240], "fill": "sun", "ink": "line", "width": 3 },
+            "bigTeeth": {
+              "kind": "shape", "repeat": 16, "rect": ["ax - 11", "ay - 137", 22, 22], "corner": 4, "fill": "sun",
+              "pivot": ["ax", "ay"], "turn": "22.5 * i"
+            },
+            "bigSpoke": {
+              "kind": "line", "repeat": 3, "from": ["ax", "ay"], "to": ["ax", "ay - 92"], "ink": "text", "width": 10,
+              "pivot": ["ax", "ay"], "turn": "120 * i", "z": 1
+            },
+            "bigHub": { "kind": "shape", "ellipse": ["ax - 22", "ay - 22", 44, 44], "fill": "text", "z": 2 },
+            "big": { "kind": "group", "members": "bigTeeth + bigBody + bigSpoke + bigHub", "start": { "opacity": 0 } },
+            "smallBody": { "kind": "shape", "ellipse": ["bx + 42 - 60", "by - 60", 120, 120], "fill": "earth", "ink": "line", "width": 3 },
+            "smallTeeth": {
+              "kind": "shape", "repeat": 8, "rect": ["bx + 42 - 11", "by - 77", 22, 22], "corner": 4, "fill": "earth",
+              "pivot": ["bx + 42", "by"], "turn": "22.5 + 45 * i"
+            },
+            "smallSpoke": {
+              "kind": "line", "repeat": 2, "from": ["bx + 42", "by"], "to": ["bx + 42", "by - 40"], "ink": "text", "width": 8,
+              "pivot": ["bx + 42", "by"], "turn": "180 * i", "z": 1
+            },
+            "smallHub": { "kind": "shape", "ellipse": ["bx + 42 - 14", "by - 14", 28, 28], "fill": "text", "z": 2 },
+            "small": { "kind": "group", "members": "smallTeeth + smallBody + smallSpoke + smallHub", "start": { "opacity": 0 } },
+            "bigName": { "kind": "text", "at": ["ax", "ay + 185"], "anchor": "middle", "style": "body", "text": "bigName", "start": { "opacity": 0 } },
+            "smallName": { "kind": "text", "at": ["bx + 42", "by + 125"], "anchor": "middle", "style": "body", "text": "smallName", "start": { "opacity": 0 } }
+          },
+          "parts": {
+            "gears": "big + small"
+          },
+          "shots": {
+            "flat": { "frame": ["gears"], "margin": 70 },
+            "machine": { "frame": ["gears"], "margin": 50, "tilt": 55 },
+            "round": { "frame": ["gears"], "margin": 50, "tilt": 55, "up": "300" }
+          },
+          "opening": "flat",
+          "sequence": ["meet", "tip", "together", "flatAgain"],
+          "steps": {
+            "meet": {
+              "say": "meet",
+              "actions": {
+                "bigIn": { "do": "appear", "dur": 0.6, "target": "big + bigName" },
+                "smallIn": { "at": "end(bigIn) + 0.3", "do": "appear", "dur": 0.6, "target": "small + smallName" }
+              }
+            },
+            "tip": {
+              "say": "tip",
+              "shot": "machine",
+              "actions": {
+                "bigTurn": { "do": "turn", "target": "big", "to": 90, "dur": 3, "ease": "easeInOut" },
+                "smallTurn": { "do": "turn", "target": "small", "to": -180, "dur": 3, "ease": "easeInOut" }
+              }
+            },
+            "together": {
+              "say": "together",
+              "actions": {
+                "bigTurn": { "do": "turn", "target": "big", "to": 450, "dur": 7, "ease": "easeInOut" },
+                "smallTurn": { "do": "turn", "target": "small", "to": -900, "dur": 7, "ease": "easeInOut" },
+                "swing": { "do": "frame", "shot": "round", "at": 0.5, "dur": 6, "ease": "easeInOut" }
+              }
+            },
+            "flatAgain": {
+              "say": "flatAgain",
+              "shot": "flat",
+              "hold": 1
+            }
+          },
+          "wording": {
+            "en-US": {
+              "everyday": {
+                "meet": "Here are two gears, a big one and a small one.",
+                "tip": "Let's look at them from the side. When the big gear turns, it pushes the small gear the other way.",
+                "together": "The small gear has half as many teeth, so it turns twice for every turn of the big gear.",
+                "flatAgain": "From above, they are the same two gears."
+              },
+              "shared": {
+                "bigName": { "text": "Big gear", "visual": true },
+                "smallName": { "text": "Small gear", "visual": true }
+              }
+            }
+          },
+          "colours": {
+            "earth": { "cue": "the small gear", "dark": "#6390FF", "light": "#247BEA" },
+            "sun": { "cue": "the big gear", "dark": "#FCA200", "light": "#CF6900" }
+          },
+          "planes": {}
+        }
+        """#
+
+    /// The document, declaring `profile` in place of open, or none.
+    static func text(profile: String?) -> String {
+        source.replacingOccurrences(of: #""profile": "open","#, with: profile.map { #""profile": "\#($0)","# } ?? "")
+    }
+
+    /// What reading the document finds, and what resolving it for its one sample finds or refuses it with.
+    static func read(profile: String?) throws -> (reading: [DocumentFinding], resolved: [DocumentFinding], plays: Bool) {
+        let reading = ExplainerDocument.read(Data(text(profile: profile).utf8))
+        let doc = try #require(reading.document)
+        do {
+            let e = try DocumentExplainer(document: doc, problem: [:])
+            return (Array(reading.findings), e.resolved.findings, true)
+        } catch {
+            return (Array(reading.findings), error.findings, false)
+        }
+    }
+
+    @Test func theGearsDeclaredOpenReadWithTheMotionWarningAndNoFindingButTheirColoursAndPlay() throws {
+        for profile in ["open", nil] {
+            let found = try Self.read(profile: profile)
+            #expect(found.plays, "\(profile ?? "none"): \(found.resolved)")
+            #expect(found.reading.errors.isEmpty && found.resolved.errors.isEmpty, "\(found.reading) \(found.resolved)")
+            let motion = found.resolved.filter { $0.code == .motion }
+            let swing = try #require(motion.first)
+            #expect(motion.count == 1 && swing.severity == .warning && swing.path == "/steps/together/actions/swing", "\(motion)")
+            #expect(swing.message.contains("bigTurn") && swing.message.contains("smallTurn") && swing.message.contains("the maths profile refuses this"), "\(swing.message)")
+            let others = (found.reading + found.resolved).filter { $0.code != .motion && $0.code != .colour }
+            #expect(others.isEmpty, "\(others)")
+        }
+    }
+
+    @Test func theGearsDeclaredMathsAreRefusedNamingTheCameraMoveAndTheTurns() throws {
+        let found = try Self.read(profile: "maths")
+        #expect(!found.plays)
+        let refusal = try #require(found.resolved.errors.first)
+        #expect(refusal.code == .motion && refusal.path == "/steps/together/actions/bigTurn", "\(refusal)")
+        #expect(refusal.message.contains("swing") && refusal.message.contains("bigTurn") && refusal.message.contains("smallTurn"), "\(refusal.message)")
+    }
+}
