@@ -1015,26 +1015,37 @@ camera, as it holds every motion. With Reduce Motion the step shows its still. A
 `follow` that changes no value that the shot follows, or whose layout has no camera, is framed as any
 other shot is. The camera between two checked values is between the two framings either side of the
 value, as it moves between two shots. A step in which a shot follows a value has no other motion
-(EXP-11), and the following is refused with an `eval` finding that names the step, unless:
+(EXP-11). Five limits keep what the shot follows one change at a time. The first is an `eval` error
+that names the step in every profile, and a player has no definition of the camera without it; each
+of the others is a `motion` finding (section 21), an error where the document's profile takes the
+motion rules as rules, as `maths` does, and a warning where it takes them as advice, as `open` does
+and as a document with no profile does (section 16.4). A warning gives the same words as the error,
+then why a learner may not follow the motion, and that the `maths` profile refuses it.
 
-1. the step has one `set` of the value;
+1. the step has one `set` of the value (`eval`);
 2. that `set` lasts at least the camera's move, the style's camera `duration` (section 12.5);
 3. no other action of the step, other than `say`, runs while it does: an action whose span overlaps
-   the `set`'s is an error naming both, and one that takes no time and happens from the `set`'s start
-   to before its end is one too;
+   the `set`'s, or one that takes no time and happens from the `set`'s start to before its end, is
+   named, with every other that does, in one finding at the `set`. A `frame` that overlaps the `set`
+   is an `eval` error in every profile, since the camera would have two sources;
 4. the larger side of the region the shot frames, with its margin, changes steadily over the change,
-   in one direction, and by at least a quarter of the smaller of its first and last values; the
-   shot's region does not travel with the value as the ring that marks the Moon does, because a camera
-   that followed it would hold it still and move everything else past it, so the change would be moved
-   onto what does not change: the finding says to frame the whole path instead, by removing `follow`.
-   The finding names the cause it found: that the larger side keeps its size over the whole change;
-   that it grows and shrinks, with the values at which it turns; or that it grows by less than a
-   quarter, with, where it keeps its size over a stretch of the change, the range of the value
-   that stretch covers;
+   in one direction, and by at least a quarter of the smaller of its first and last values. It is
+   steady if it never turns back by more than 2 percent of the largest size it has reached, so that
+   a stem's hook straightening, which shrinks the region by a fraction of a percent, is followed. The
+   shot's region does not travel with the value as the ring that marks the Moon does, because a
+   camera that followed it would hold it still and move everything else past it, so the change
+   would be moved onto what does not change: the finding names the two forms that work, which are
+   to frame the whole path instead, by removing `follow`, and to draw the view from the traveller,
+   with the thing it travels past turning round it. The finding names the cause it found: that the
+   larger side keeps its size over the whole change; that it grows and shrinks, with the sizes and the
+   values at which it grows and where it first falls back; or that it grows by less than a quarter,
+   with, where it keeps its size over a stretch of the change, the range of the value that stretch
+   covers;
 5. the larger of the region's sides, without its margin, as a share of the view's matching side,
    changes in the same direction by at least a quarter between the start and the end, so that the
    change stays visible: a shot with no margin that frames a growing region holds it at the full size
-   of the picture throughout, and the finding asks for a margin.
+   of the picture throughout, and the finding asks for a margin. A step for which limit 4 is found
+   gives no finding for this one, since it would describe the same fault twice.
 
 A `follow` that names no `vars` value is a `ref` error. One that no step playing in the shot changes
 is a `ref` warning.
@@ -1373,16 +1384,21 @@ where a `set` changes a value, and at the values the step begins with otherwise;
 not follow a value (section 10.4). A `frame` to the shot the camera holds changes nothing. In a layout
 without the camera it changes nothing, and its span still passes.
 
-A camera move and a step's own motion never run at once (EXP-11), so each of these is an `eval` error
-that names the step and both actions:
+A camera move and a step's own motion do not run at once (EXP-11). Two of the four refusals below are
+`motion` findings (section 21), which are errors in a profile whose `motion` is `rules` and warnings in
+one whose `motion` is `advice` (section 16.4); the other two are `eval` errors in every profile, since
+without them the camera has no one place to be. Each names the step and the actions:
 
-1. an action other than `say` whose span overlaps a `frame`'s, a `frame` among them, or one that takes
-   no time and happens from the `frame`'s start to before its end;
-2. two `frame`s that start at the same moment;
+1. an action other than `say` whose span overlaps a `frame`'s, or one that takes no time and happens
+   from the `frame`'s start to before its end, is a `motion` finding at the `frame` (an error naming the
+   first such action, in a profile of rules), which names every such action; a `frame` among them is
+   an `eval` error, since two moves at once give the camera no one place to be;
+2. two `frame`s that start at the same moment are an `eval` error;
 3. a `say` with `wait: "voice"` or a wait for a mark strictly inside a `frame`'s span, which would stop
-   the camera part way (a wait at the `frame`'s start, its own included, holds before the move);
+   the camera part way, is a `motion` finding at the wait (a wait at the `frame`'s start, its own
+   included, holds before the move);
 4. in a step whose shot follows a value the step changes (section 10.4), a `frame` that starts before
-   that change ends.
+   that change ends is an `eval` error.
 
 A `frame` is one of a step's own `actions`: it is a `schema` error in an `each`'s `then`, in an
 `act`'s `then` and in `why`, and with a `target` or `mark`. The step's still is framed on the shot of
@@ -1673,12 +1689,15 @@ format does not change.
 | `profile.title` | A short name for people. |
 | `profile.fixed` | The roles whose meaning the profile fixes, each with a sentence saying what it means. |
 | `profile.overrides` | `explained` or `free`: whether a change of an operation's colour in one document is explained to the person who asks and recorded with the request, or made with neither (section 16.7). |
+| `profile.motion` | `rules` or `advice`: whether a breach of a motion rule about what a learner can follow (sections 10.4 and 13.15) is an error or a warning, with the code `motion` (section 21). A file that does not give it is read as `rules`; an unknown value is listed with its path and read as `rules`. |
 | `palette.light.suggested`, `palette.dark.suggested` | Named colours, each one `#RRGGBB` value, offered as the first choice when a person asks for colours without naming them. As for an operation role, the ink is also the fill, and the soft form is the ink at 16% over the light sheet and 18% over the dark sheet. |
 
 Two profiles are bundled. `maths` fixes the six operation roles (`subtract` taking away, `trade`
 trading or regrouping, `result` the answer, `add` adding or joining, `multiply` groups of, `divide`
-sharing) and offers no suggested colour. `open` fixes none and suggests `orange`, `green` and
-`purple`.
+sharing), offers no suggested colour, and takes the motion rules as rules. `open` fixes none, suggests
+`orange`, `green` and `purple`, and takes the motion rules as advice. The rules a player needs in order
+to draw a document are errors in every profile; so is Reduce Motion's showing of stills and cuts,
+which no profile changes.
 
 ### 16.5 A document's profile and colours
 
@@ -1909,7 +1928,8 @@ A reader and a validator report *findings*. Each has:
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording; a mark that is malformed, is twice in a text, is in a `visual` entry or a phrase, or is in the shown text but not the spoken (errors); a translation, form or case that lacks a mark an action waits for (a warning). |
-| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. One that a `frame` refuses (section 13.15) names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that changes more than once in the step, or frames no part or region, or in which a `frame` runs while the camera follows, names the step (section 10.4). A `frame` that starts with another or overlaps another, or starts before the change a following shot follows ends (section 13.15), names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. |
+| `motion` | A motion a learner may not follow (sections 10.4 and 13.15): a `frame` with another action running during it, or a wait for the voice inside it; a followed change with another action running, or shorter than the camera's move; a followed region that does not change steadily by a quarter, or whose share of the view does not (section 10.4). An error in a profile whose `motion` is `rules`, and a warning in one whose `motion` is `advice`, which gives the reason and says that the `maths` profile refuses it. It has the problem's `values`. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |

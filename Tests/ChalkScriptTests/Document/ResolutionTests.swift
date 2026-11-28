@@ -1229,7 +1229,18 @@ struct FrameTests {
 // What a profile says of the motion rules (EXP-20): `rules` refuses a document that breaks one about what a
 // learner can follow, and `advice` reports it as a warning.
 
+@MainActor
 struct MotionProfileTests {
+    @Test func theTwoExamplesResolveAtEverySampleWithNoMotionFinding() throws {
+        for document in [DocumentFixture.subtraction, DocumentFixture.equalGroups] {
+            #expect(!document.samples.isEmpty)
+            for sample in document.samples {
+                let e = try DocumentExplainer(document: document, problem: sample)
+                #expect(e.resolved.findings.isEmpty, "\(document.id) at \(sample): \(e.resolved.findings)")
+            }
+        }
+    }
+
     @Test func theBundledProfilesStateTheirMotion() throws {
         #expect(try #require(ExplainerStyle.profiles["maths"]?.profile).motion == .rules)
         #expect(try #require(ExplainerStyle.profiles["open"]?.profile).motion == .advice)

@@ -121,10 +121,9 @@ extension Resolver {
             if overlaps { running.append(a) }
         }
         if let other = running.first {
-            let list = running.map { "\($0.path) runs from \(seconds($0.start)) s to \(seconds($0.end)) s" }.joined(separator: ", ")
             try motionRule(
                 path: other.path, warningPath: first.action.path,
-                found: "step \(step): \(list) while \(first.action.path) changes \(value), which the camera follows in shot \(shot)",
+                found: "step \(step): \(Self.running(running)) while \(first.action.path) changes \(value), which the camera follows in shot \(shot)",
                 reason: "a learner watching the camera follow a change may not also follow what else moves",
                 rule: "nothing else runs while the camera follows")
         }

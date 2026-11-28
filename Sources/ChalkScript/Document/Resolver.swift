@@ -169,6 +169,13 @@ final class Resolver: EvaluationScope {
     /// Warnings found while resolving.
     var findings: [DocumentFinding] = []
 
+    /// The actions in `actions` and when each runs, as a clause: "a runs from 0 s to 1 s and b runs from ...".
+    static func running(_ actions: [ResolvedAction]) -> String {
+        let each = actions.map { "\($0.path) runs from \(Canonical.number($0.start)) s to \(Canonical.number($0.end)) s" }
+        guard let last = each.last, each.count > 1 else { return each.first ?? "" }
+        return each.dropLast().joined(separator: ", ") + " and " + last
+    }
+
     /// Whether the document's profile takes the motion rules about what a learner can follow as
     /// advice. A profile that does not say, or is not known, takes them as rules (EXP-20).
     var motionIsAdvice: Bool { ExplainerStyle.profiles[doc.profileID]?.profile?.motion == .advice }
@@ -1064,10 +1071,9 @@ final class Resolver: EvaluationScope {
                 if overlaps { running.append(a) }
             }
             if let first = running.first {
-                let list = running.map { "\($0.path) runs from \(seconds($0.start)) s to \(seconds($0.end)) s" }.joined(separator: ", ")
                 try motionRule(
                     path: first.path, warningPath: f.path,
-                    found: "\(what), and \(list)",
+                    found: "\(what), and \(Self.running(running))",
                     reason: "a learner watching the camera move may not also follow what moves in the picture",
                     rule: "nothing else runs while the camera moves")
             }
