@@ -21,6 +21,8 @@ public struct ResolvedExplainer: Sendable {
     public var steps: [ResolvedStep]
     /// Entries the locale lacks, filled from the source locale instead (section 14.7).
     public var fallbacks: [String]
+    /// Warnings found while resolving, for this problem (section 21).
+    public var findings: [DocumentFinding] = []
 
     public var stepNames: [String] { steps.map(\.name) }
 }

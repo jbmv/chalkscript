@@ -1538,6 +1538,45 @@ struct MarkTests {
         #expect(en.resolved.steps[0].markWaits.count == 1)
     }
 
+    /// The step `meet` with a second action, at `moonAt` s, that waits for `mark`.
+    private static func moonEdits(at moonAt: String, waiting mark: String = "@moon", line: String = "Here is the Sun. {@earth}Here is our Earth. And {@moon}here is the Moon.") -> [String: String?] {
+        [
+            "/steps/meet/actions/moonIn": #"{"do": "appear", "target": "moon", "at": \#(moonAt), "dur": 0.5, "wait": "\#(mark)"}"#,
+            "/wording/en-US/plain/meet": "\"\(line)\"",
+        ]
+    }
+
+    @Test func twoActionsAtOneMomentThatWaitForDifferentMarksAreWarnedOf() throws {
+        let r = try MarkFixture.explainer(Self.moonEdits(at: "0.5")).resolved
+        let found = r.findings.filter { $0.code == .eval }
+        #expect(found.count == 1, "\(r.findings)")
+        let f = try #require(found.first)
+        #expect(f.severity == .warning && f.path == "/steps/meet/actions/moonIn/wait" && f.time == 0.5)
+        for text in ["step meet", "earthIn", "moonIn", "@earth", "@moon", "0.5 s", "both start when the voice reaches @moon", "start moonIn at end(earthIn)"] {
+            #expect(f.message.contains(text), "\(text) not in: \(f.message)")
+        }
+        // The timeline holds them one after the other, as it did.
+        #expect(r.steps[0].markWaits == [MarkWait(time: 0.5, mark: "earth"), MarkWait(time: 0.5, mark: "moon")])
+    }
+
+    @Test func theWarningNamesTheActionOfTheLaterMarkWhateverTheOrderWritten() throws {
+        // The Moon's action is written second but waits for the earlier mark, so the Earth's is the one to move.
+        let edits = Self.moonEdits(at: "0.5", waiting: "@earth").merging(["/steps/meet/actions/earthIn/wait": #""@moon""#]) { $1 }
+        let found = try MarkFixture.explainer(edits).resolved.findings
+        #expect(found.count == 1 && found[0].path == "/steps/meet/actions/earthIn/wait", "\(found)")
+        #expect(found[0].message.contains("start earthIn at end(moonIn)"), "\(found)")
+    }
+
+    @Test func actionsThatWaitAtDifferentMomentsOrForOneMarkAreNotWarnedOf() throws {
+        // The second starts at the end of the first, as the remedy says.
+        let apart = try MarkFixture.explainer(Self.moonEdits(at: #""end(earthIn)""#)).resolved
+        #expect(apart.findings.isEmpty && apart.steps[0].markWaits.count == 2, "\(apart.findings)")
+        // Two waits for one mark are released together.
+        let same = try MarkFixture.explainer(Self.moonEdits(at: "0.5", waiting: "@earth")).resolved
+        #expect(same.findings.isEmpty, "\(same.findings)")
+        #expect(try MarkFixture.explainer().resolved.findings.isEmpty)
+    }
+
     @Test func aWaitHoldsAChangingValueAtItsMomentJustBeforeTheWait() throws {
         let e = try MarkFixture.explainer()
         let go = e.resolved.steps[1]

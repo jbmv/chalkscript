@@ -1031,7 +1031,8 @@ for the voice at each iteration and has no wait for a mark, which is a `schema` 
   wait.
 - Two waits at the same moment hold one after the other, and the actions at that moment start
   after the last of them. To time several actions to different points of one line, give them
-  different `at`.
+  different `at`. A reader reports as an `eval` warning, for a problem, two actions at one moment that
+  wait for different marks (section 21): both start when the voice reaches the later mark.
 - A wait for a mark, like a wait for the voice, is refused inside a `frame`'s span, which it would
   stop part way (section 13.15).
 
@@ -1772,7 +1773,7 @@ A reader and a validator report *findings*. Each has:
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording; a mark that is malformed, is twice in a text, is in a `visual` entry or a phrase, or is in the shown text but not the spoken (errors); a translation, form or case that lacks a mark an action waits for (a warning). |
-| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. One that a `frame` refuses (section 13.15) names the step and both actions. |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. One that a `frame` refuses (section 13.15) names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |

@@ -166,6 +166,8 @@ final class Resolver: EvaluationScope {
     var state: [DocumentInstance: InstanceState] = [:]
     var nested: EvalFailure?
     var fallbacks: Set<String> = []
+    /// Warnings found while resolving.
+    var findings: [DocumentFinding] = []
 
     // The step being resolved.
     var stepActions: [String: (action: JSONObject, path: String)] = [:]
@@ -599,6 +601,7 @@ final class Resolver: EvaluationScope {
             // of the step has the mark, as in a wording or translation that lacks it, the action waits
             // for the lines begun, as a wait for the voice does (section 14.4).
             var markWaits: [MarkWait] = []
+            var held: [(action: ResolvedAction, mark: String)] = []
             var lacking = Set<String>()
             for a in markWaiters {
                 guard let mark = a.waitsForMark else { continue }
@@ -608,6 +611,7 @@ final class Resolver: EvaluationScope {
                     lacking.insert(a.path)
                 } else if carrying.contains(where: { $0.time <= a.start + 1e-9 }) {
                     markWaits.append(MarkWait(time: a.start, mark: mark))
+                    held.append((a, mark))
                 } else {
                     let at = Canonical.number(carrying.map(\.time).min() ?? 0)
                     throw EvalFailure(
@@ -615,6 +619,7 @@ final class Resolver: EvaluationScope {
                         message: "step \(name): \(a.name) waits for @\(mark) at \(Canonical.number(a.start)) s, and the line with it begins at \(at) s, after it")
                 }
             }
+            findings += Self.sameMomentMarkWarnings(step: name, held: held, lines: lines, values: problem)
             try checkChanges(actions)
             applyEffects(actions)
 
@@ -644,7 +649,41 @@ final class Resolver: EvaluationScope {
         let guided = (root["intro"]?["guided"]?.string).flatMap { try? fill($0, at: "/intro/guided") }
         return ResolvedExplainer(
             problem: problem, layout: layout, size: size, camera: cameraOn, wording: wordingName, locale: filler.locale,
-            playback: playback, intro: intro, guidedIntro: guided ?? intro, steps: steps, fallbacks: fallbacks.sorted())
+            playback: playback, intro: intro, guidedIntro: guided ?? intro, steps: steps, fallbacks: fallbacks.sorted(), findings: findings)
+    }
+
+    /// A warning for each action that waits for a mark at the moment of another that waits for a later
+    /// one: the holds follow one another, so both start when the voice reaches the later mark (section 12.6).
+    static func sameMomentMarkWarnings(
+        step: String, held: [(action: ResolvedAction, mark: String)], lines: [ResolvedLine], values: [String: DocumentValue]
+    ) -> [DocumentFinding] {
+        // Where the voice reaches a mark: in the first line that has it, at the mark's place in the line.
+        func reached(_ mark: String) -> (Double, Int, Int) {
+            let carrying = lines.enumerated().filter { $0.element.spoken && $0.element.entry.marks.contains { $0.name == mark } }
+            guard let first = carrying.min(by: { ($0.element.time, $0.offset) < ($1.element.time, $1.offset) }) else { return (0, 0, 0) }
+            return (first.element.time, first.offset, first.element.entry.marks.first { $0.name == mark }?.offset ?? 0)
+        }
+        func earlier(_ a: String, _ b: String) -> Bool { reached(a) < reached(b) }
+        var out: [DocumentFinding] = []
+        var done = Set<Int>()
+        for (k, first) in held.enumerated() where !done.contains(k) {
+            let group = held.indices.filter { abs(held[$0].action.start - first.action.start) < 1e-9 }
+            done.formUnion(group)
+            let marks = Set(group.map { held[$0].mark })
+            guard marks.count > 1, let later = marks.max(by: earlier) else { continue }
+            let last = held[group.first { held[$0].mark == later }!]
+            var seen = Set<String>()
+            for i in group where held[i].mark != later && seen.insert(held[i].mark).inserted {
+                let a = held[i]
+                let moment = Canonical.number(a.action.start)
+                var f = DocumentFinding(
+                    .warning, .eval, last.action.path + "/wait", values: values,
+                    "step \(step): \(a.action.name) waits for @\(a.mark) and \(last.action.name) waits for @\(last.mark), both at \(moment) s, so the holds follow one another and both start when the voice reaches @\(last.mark); start \(last.action.name) at end(\(a.action.name))")
+                f.time = a.action.start
+                out.append(f)
+            }
+        }
+        return out
     }
 
     /// The mark a `wait` names, without its `@`: nil for a wait for the voice or none.

@@ -577,6 +577,27 @@ struct CreateDocumentTests {
         #expect(model.madeFor == [.square])
     }
 
+    @Test func theCheckReportsAWarningOfTwoWaitsForDifferentMarksAtOneMoment() throws {
+        func document(moonAt: String) -> String {
+            """
+            {"format": "chalkscript-explainer", "version": "1.0", "id": "marks", "title": "Marks", "sourceLocale": "en-US",
+             "params": {"a": {"type": "int", "min": 1, "max": 3}}, "samples": [{"a": 1}],
+             "elements": {"earth": {"kind": "shape", "ellipse": [200, 160, 40, 40], "fill": "text", "start": {"opacity": 0}},
+                          "moon": {"kind": "shape", "ellipse": [300, 160, 20, 20], "fill": "text", "start": {"opacity": 0}}},
+             "sequence": ["meet"],
+             "steps": {"meet": {"say": "meet", "actions": {
+               "earthIn": {"do": "appear", "target": "earth", "wait": "@earth"},
+               "moonIn": {"do": "appear", "target": "moon", "at": \(moonAt), "wait": "@moon"}}}},
+             "wording": {"en-US": {"shared": {}, "plain": {"meet": "{@earth}Here is our Earth. And {@moon}here is the Moon."}}}}
+            """
+        }
+        let together = DocumentCheck.findings(of: ExplainerDocument.read(Data(document(moonAt: "0").utf8)))
+        #expect(together.errors.isEmpty)
+        #expect(together.warnings.contains { $0.code == .eval && $0.path == "/steps/meet/actions/moonIn/wait" && $0.message.contains("@earth") && $0.message.contains("@moon") }, "\(together)")
+        let apart = DocumentCheck.findings(of: ExplainerDocument.read(Data(document(moonAt: #""end(earthIn)""#).utf8)))
+        #expect(apart.isEmpty, "\(apart)")
+    }
+
     @Test func theStarterIsReadWithNoFindingsAndIsMadeForSquareAtItsOwnSize() throws {
         let json = DocumentStarter.starter(id: "reading-the-clock", title: "Reading the clock")
         let reading = ExplainerDocument.read(Data(DocumentText.format(json).utf8))

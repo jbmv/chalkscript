@@ -53,9 +53,10 @@ public struct StudioDocument: Sendable {
 /// The findings a studio shows and reports for a document.
 public enum DocumentCheck {
     /// The reader's findings, then, for a document without an error, what refuses any sample in
-    /// any wording: an evaluation error or something the player does not draw (section 6.6). A
-    /// fault at one path is reported once, for the first problem it is found with. Errors come
-    /// first; otherwise the order is the reader's, then the samples'.
+    /// any wording: an evaluation error or something the player does not draw (section 6.6), and the
+    /// warnings that resolving a sample gives. A fault at one path is reported once, for the first
+    /// problem it is found with. Errors come first; otherwise the order is the reader's, then the
+    /// samples'.
     public static func findings(of reading: DocumentReading) -> [DocumentFinding] {
         var out = reading.findings
         if let document = reading.document, !reading.findings.hasErrors {
@@ -63,7 +64,8 @@ public enum DocumentCheck {
             for sample in document.samples {
                 for wording in document.wordings.isEmpty ? [""] : document.wordings {
                     do {
-                        _ = try DocumentExplainer(document: document, problem: sample, wording: wording.isEmpty ? nil : wording)
+                        let explainer = try DocumentExplainer(document: document, problem: sample, wording: wording.isEmpty ? nil : wording)
+                        for f in explainer.resolved.findings where seen.insert(f.code.rawValue + " " + f.path).inserted { out.append(f) }
                     } catch {
                         for f in error.findings where seen.insert(f.code.rawValue + " " + f.path).inserted {
                             out.append(f)
