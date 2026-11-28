@@ -149,6 +149,16 @@ extension StudioModel {
                 if let drawn = picture.drawn { reply["drawn"] = .number(Canonical.number((drawn * 100).rounded() / 100)) }
                 reply["appearance"] = .string(picture.appearance.used.rawValue)
                 if let at { reply["at"] = .number(Canonical.number(at)) }
+                // Each value a `set` changes, as the picture draws it.
+                if let e = shaped?.shown {
+                    let values = moment.map { e.values(step: shown.index, at: StepTimeline.clock(e, step: shown.index, atPlayed: $0)) }
+                        ?? e.values(step: shown.index, at: .infinity)
+                    if !values.isEmpty {
+                        var object = WireObject()
+                        for (key, v) in values.sorted(by: { $0.key < $1.key }) { object[key] = .number(Canonical.number((v * 10_000).rounded() / 10_000)) }
+                        reply["values"] = .object(object)
+                    }
+                }
                 if picture.appearance.differs { reply["notMadeFor"] = .string(picture.appearance.asked.rawValue) }
             }
             note("show \(name) \(shown.step)", client: client)

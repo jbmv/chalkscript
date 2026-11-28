@@ -100,6 +100,19 @@ public struct DocumentExplainer: Explainer {
         return film.values(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
     }
 
+    /// The changes of `vars` values that step `step`'s `set` actions make, in the order they start.
+    public func valueChanges(step: Int) -> [ValueChange] {
+        film.valueTracks[step].map {
+            ValueChange(
+                name: $0.name, from: $0.from, to: $0.to, start: $0.start, end: $0.start + $0.duration, ease: $0.easingName, mark: $0.mark, path: $0.path,
+                follows: $0.follows)
+        }
+    }
+
+    /// How long before a wait for the voice the clock's picture is held, in seconds: the `t` of
+    /// `values(step:at:)` for a moment inside the hold is the wait's time less this.
+    public static var heldBeforeWait: Double { Motion.beforeWait }
+
     public func laidOutExplainer(for area: CGSize) -> any Explainer {
         (try? DocumentExplainer(
             document: document, problem: problem, wording: resolved.wording, locale: resolved.locale, playback: resolved.playback, area: area))

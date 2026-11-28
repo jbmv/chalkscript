@@ -53,7 +53,7 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"show","description":"Play a step in the window: the first without step, the current problem without problem. Returns its timeline. With image, also a picture at second at or of its end, at ratio (width/height) and appearance or the window's.",
+    {"name":"show","description":"Play a step in the window: the first without step, the current problem without problem. Returns its timeline. With image, also a picture at second at or of its end (ratio, appearance) and the values it changes.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":"number","minimum":0},"image":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. Its name comes from the title; name sets one, from copies a document. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
@@ -224,6 +224,12 @@ public enum HelperTools {
                 if case .number(let drawn)? = result["drawn"] {
                     text += "; \(ratio) is not a shape the document is made for; drawn at \(drawn) inside it"
                 }
+            }
+            if result["image"] != nil, let values = result["values"]?.object, !values.isEmpty {
+                text += "; values " + values.members.compactMap { m -> String? in
+                    if case .number(let n) = m.value { return "\(m.key) \(n)" }
+                    return nil
+                }.joined(separator: ", ")
             }
             if let timeline = result["timeline"]?.string, !timeline.isEmpty { text += "\n" + timeline }
             var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]

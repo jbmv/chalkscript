@@ -43,7 +43,9 @@ header gives the step's place among the problem's steps, the problem, and the st
 the studio plays it, with the length on the step's own clock when that differs. A row gives a
 span in seconds from the step's start, then what happens: each line said, with its spoken form;
 each time the clock holds for the voice; each action, with its verb, its targets as runs such as
-`nums[0-11]`, and the text a `tag`, `set` or `appear` shows. An `each` has a row, then one
+`nums[0-11]`, and the text a `tag`, `set` or `appear` shows; a `set` of a number (topic `steps`) has
+the row `0.3-3.3 sweep set p 3 to 4, easeInOut; follows: viewLit, ring`, which gives the number's
+range and curve and the elements that follow it. An `each` has a row, then one
 indented row for each iteration, and consecutive iterations that do nothing are one row that says
 so. The times use the studio's stand-in voice, so the end of a line is an estimate. Read it
 instead of asking for an `image` when the question is when something happens, how long a step
@@ -53,7 +55,10 @@ When the question is how something looks part-way through a step, such as where 
 while it grows, take a moment from the timeline and ask for one picture at it: `show` with
 `image` and `at`. A moment while the clock is held for the voice shows the picture as it stands
 before the wait, and a moment past the step's length is refused with the length. One picture at a
-chosen moment answers more than several taken blind.
+chosen moment answers more than several taken blind. When the document changes a number during the
+step, the result also gives `values`, each such number as the picture draws it: to check that a
+sweep is half done at its middle, ask for the moment half way along the row's span and read the
+number there (`{"p": 3.5}`) beside the picture, in place of judging it from the picture alone.
 
 An `at`, a `dur`, `hold` or `duration` in a document is on the step's own clock, which stops
 while the clock is held for the voice. The timeline's times are the played ones, so a second read

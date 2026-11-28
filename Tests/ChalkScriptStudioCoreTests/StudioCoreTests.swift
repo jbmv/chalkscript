@@ -1339,3 +1339,52 @@ struct OverrideNoticeTests {
         #expect(model.overrideNotices.isEmpty)
     }
 }
+
+/// The step's timeline names each change of a value, and `show` with a picture returns the values at
+/// its moment.
+@MainActor
+struct ChangingValueShowTests {
+    private let source = #"""
+    {"format":"chalkscript-explainer","version":"1.0","id":"sweep","title":"Sweep","sourceLocale":"en-US","requires":["drawing.follow","drawing.turn"],"params":{"phase":{"type":"int","min":0,"max":7}},"samples":[{"phase":3},{"phase":0}],"vars":{"p":"phase"},"elements":{"disc":{"kind":"shape","ellipse":[335,520,210,210],"ink":"line","width":2,"z":1},"lit":{"kind":"shape","closed":true,"fill":"result","z":2,"let":{"side":"mod(p, 8) <= 4 ? 1 : -1"},"points":[{"arc":[440,625,"105 * side",105],"from":0,"to":180},{"arc":[440,625,"105 * side * cos(45 * p)",105],"from":180,"to":0}]},"view":{"kind":"group","members":"disc + lit","z":1},"ring":{"kind":"outline","style":"ring","ink":"result","z":3,"let":{"rx":"440 + 170 * sin(270 - 45 * p)","ry":"270 - 170 * cos(270 - 45 * p)"},"rect":["rx - 46","ry - 46",92,92]},"box":{"kind":"outline","style":"box","ink":"result","around":"ring","pad":4},"sight":{"kind":"arrow","ink":"result","z":3,"let":{"b":"270 - 45 * p"},"from":["440 + 40 * sin(b)","270 - 40 * cos(b)"],"to":["440 + 120 * sin(b)","270 - 120 * cos(b)"]},"hand":{"kind":"line","from":[440,625],"to":[440,540],"ink":"line","turn":"45 * p","pivot":[440,625]},"day":{"kind":"text","at":[590,540],"text":"dayText","let":{"night":"round(29.5 * mod(p, 8) / 8)"}}},"sequence":["nextNight","month"],"steps":{"nextNight":{"say":"nextNight","actions":{"sweep":{"do":"set","value":"p","to":"phase + 1","dur":3,"at":0.3}}},"month":{"say":"month","actions":{"sweep":{"do":"set","value":"p","to":"phase + 8","dur":8,"ease":"linear"}}}},"wording":{"en-US":{"shared":{"dayText":{"text":"Night {night}","visual":true}},"plain":{"nextNight":"The next night.","month":"A whole month."}}}}
+    """#
+
+    private func project() throws -> TemporaryProject {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("sweep-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("sweep.explainer")
+        try Data(source.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try TemporaryProject(examples: [file])
+    }
+
+    private func show(_ model: StudioModel, _ text: String) throws -> ChalkScriptMCP.JSONValue {
+        try #require(model.respond(to: Studio.Method.show, params: try params(text), client: nil).result)
+    }
+
+    @Test func theTimelineGivesEachSetOfAValueItsRangeItsCurveAndWhatFollowsIt() throws {
+        let model = try openModel(try project())
+        let r = try show(model, #"{"doc":"sweep","step":"nextNight","problem":{"phase":3}}"#)
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows[0].hasPrefix("step nextNight (1 of 2), phase 3: "), "\(rows)")
+        #expect(rows.contains("0.3-3.3 sweep set p 3 to 4, easeInOut; follows: box, day, hand, view, lit, ring, sight"), "\(rows)")
+        let month = try show(model, #"{"doc":"sweep","step":"month","problem":{"phase":3}}"#)
+        let monthRows = try #require(month["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(monthRows.contains { $0.hasSuffix(" sweep set p 4 to 11, linear; follows: box, day, hand, view, lit, ring, sight") }, "\(monthRows)")
+    }
+
+    @Test func showAtAMomentWithAPictureReturnsTheValueThen() throws {
+        let model = try openModel(try project())
+        let step = #""doc":"sweep","step":"nextNight","problem":{"phase":3},"image":true"#
+        let middle = try show(model, "{\(step),\"at\":1.8}")
+        #expect(middle["image"] != nil)
+        #expect(middle["values"] == .object(["p": .number("3.5")]), "\(String(describing: middle["values"]))")
+        #expect(try show(model, "{\(step),\"at\":0}")["values"] == .object(["p": .number("3")]))
+        // The still has the value at the step's end, and no picture no values.
+        #expect(try show(model, "{\(step)}")["values"] == .object(["p": .number("4")]))
+        #expect(try show(model, #"{"doc":"sweep","step":"nextNight","problem":{"phase":3},"at":1.8}"#)["values"] == nil)
+        // A document that changes nothing has none.
+        let plain = try openModel(try TemporaryProject())
+        let r = try show(plain, #"{"doc":"subtraction","image":true}"#)
+        #expect(r["image"] != nil && r["values"] == nil)
+    }
+}

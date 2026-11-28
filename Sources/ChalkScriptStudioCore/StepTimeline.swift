@@ -48,6 +48,19 @@ enum StepTimeline {
             length = max(script.duration + offset, free)
         }
 
+        /// The step-clock time whose picture is shown `moment` seconds into the step as played: inside a
+        /// hold, the moment just before the wait.
+        func clock(atPlayed moment: Double, before wait: Double) -> Double {
+            var offset = 0.0
+            for h in holds {
+                let from = h.at + offset
+                if moment < from { break }
+                if moment < from + h.length { return max(0, h.at - wait) }
+                offset += h.length
+            }
+            return moment - offset
+        }
+
         /// The played time of step-clock time `t`. An action that starts at a wait begins after
         /// its hold; one that ends there ends before it.
         func played(_ t: Double, starting: Bool) -> Double {
@@ -57,9 +70,16 @@ enum StepTimeline {
         }
     }
 
+    /// The step-clock time that the picture `moment` seconds into step `k` as played shows, in the
+    /// seconds `DocumentExplainer.values(step:at:)` takes.
+    static func clock(_ explainer: DocumentExplainer, step k: Int, atPlayed moment: Double) -> Double {
+        Played(explainer.script(for: k)).clock(atPlayed: moment, before: DocumentExplainer.heldBeforeWait)
+    }
+
     static func make(_ explainer: DocumentExplainer, step k: Int) -> Result {
         let step = explainer.resolved.steps[k]
         let played = Played(explainer.script(for: k))
+        let changes = explainer.valueChanges(step: k)
         var rows: [(time: Double, text: String)] = []
         func add(_ time: Double, _ text: String) { rows.append((time, text)) }
 
@@ -100,7 +120,7 @@ enum StepTimeline {
             let start = played.played(a.start, starting: true)
             let end = played.played(a.end, starting: false)
             guard a.verb == "each" else {
-                add(start, actionText(a, played))
+                add(start, actionText(a, played, changes))
                 continue
             }
             var head = "\(f(start))-\(f(end)) \(a.name) each \(targets(a.targets)), \(a.iterations.count) times"
@@ -120,7 +140,7 @@ enum StepTimeline {
                     counted[x.path]?.removeFirst()
                     return countText(s, who: x.name)
                 }
-                let parts = it.actions.filter { $0.verb != "say" }.map { actionText($0, played) }
+                let parts = it.actions.filter { $0.verb != "say" }.map { actionText($0, played, changes) }
                 if it.actions.isEmpty {
                     empty.append(it.index)
                     continue
@@ -149,10 +169,16 @@ enum StepTimeline {
         return Result(text: ([head] + ordered).joined(separator: "\n"), length: played.length)
     }
 
-    private static func actionText(_ a: ResolvedAction, _ played: Played) -> String {
+    private static func actionText(_ a: ResolvedAction, _ played: Played, _ changes: [ValueChange]) -> String {
         let start = played.played(a.start, starting: true)
         let end = played.played(a.end, starting: false)
         var row = "\(f(start))" + (end > start ? "-\(f(end))" : "") + " \(a.name) \(a.verb)"
+        // A set of a value: the value, its range and curve, and the elements that follow it.
+        if let name = a.value, let c = changes.first(where: { $0.path == a.path && abs($0.start - a.start) < 1e-9 }) {
+            row += " \(name) \(Canonical.number(c.from)) to \(Canonical.number(c.to)), \(c.ease)"
+            row += c.follows.isEmpty ? "; follows nothing" : "; follows: " + c.follows.joined(separator: ", ")
+            return row
+        }
         if !a.targets.isEmpty { row += " " + targets(a.targets) }
         if a.stagger > 0 { row += ", one every \(f(a.stagger))" }
         if let text = a.text, ["tag", "set", "appear"].contains(a.verb) { row += " " + quoted(text.shown) }

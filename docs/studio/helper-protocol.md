@@ -277,6 +277,7 @@ document if it is not already shown, and answers once the step has started, not 
 | `drawn` | no | Present with `image` only when the document declares shapes and not `ratio`: the ratio of the shape the document is drawn at inside the area, to two decimals. |
 | `appearance` | no | Present with `image`: the appearance the picture is drawn in. |
 | `at` | no | Present with `image` when `at` was given: the moment asked for. |
+| `values` | no | Present with `image` only when the document changes a number during a step with `set` and `value` (the format reference, section 9.7): an object of each changing value's name to its number, to four decimals, as the picture draws it: at the moment `at` gives, or at the step's end for the still. A moment inside a hold gives the values just before the wait, as the picture does. |
 | `notMadeFor` | no | Present with `image` only when the document is not made for the appearance asked for: that appearance. The picture is then drawn as a player draws the document, in the appearance it is made for (the format reference, section 16.6). |
 
 A picture at a moment is the picture the window shows that many seconds after the step starts,
@@ -305,6 +306,10 @@ that voice, to within a frame. It is a few lines of text:
 - A row for each action, `<start>-<end> <name> <verb> <targets>`, with the times mapped through the
   holds, a run of indices written as `nums[0-11]`, a stagger as `one every 0.4`, and the text a
   `tag`, `set` or `appear` shows. Rows are ordered by start.
+- For a `set` that changes a value (the format reference, section 13.9), the row is
+  `<start>-<end> <name> set <value> <from> to <to>, <curve>; follows: <elements>`: the value's name,
+  the number it holds as the change starts and the one it ends at, the name of its curve, and the
+  elements that follow the value, in draw order, or `follows nothing`. It has no targets.
 - For an `each`, a row `<start>-<end> <name> each <targets>, <n> times`, then one indented row for
   each iteration, `<start> [<i>] ...`, that gives the lines and actions of that iteration.
   Consecutive iterations in which nothing runs are one row, `<start>-<end> [<first>-<last>] nothing:

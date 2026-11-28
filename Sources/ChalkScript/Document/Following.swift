@@ -27,6 +27,24 @@ struct ValueTrack: Sendable {
     }
 }
 
+/// One `set` of a value in a step, as a player plays it (section 13.9): what a timeline and a tool that
+/// reads the step report. Times are on the step's clock.
+public struct ValueChange: Equatable, Sendable {
+    public var name: String
+    /// The value as the change starts, and the one it ends at.
+    public var from: Double
+    public var to: Double
+    public var start: Double
+    public var end: Double
+    /// The name of the curve.
+    public var ease: String
+    public var mark: Bool
+    /// The JSON Pointer of the action.
+    public var path: String
+    /// The elements that follow the value, in draw order.
+    public var follows: [String]
+}
+
 /// Evaluates the instances that follow a changing value again, for the values given. It holds the
 /// resolver the film was built with, so a picture at a moment evaluates the document for them.
 ///
