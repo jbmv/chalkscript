@@ -742,6 +742,16 @@ struct PlanesTests {
         #expect(reading(flat).conforms, "\(reading(flat).findings)")
         has(reading(flat.setting("/shots/sky/backdrop", .string("text"))), .error, .capability, "/shots/sky/backdrop", "drawing.planes")
     }
+
+    @Test func aColourDrawnOnlyAsABackdropIsNotHeldToTheSheet() throws {
+        // A colour close to both sheets: as a fill it is hard to see, and as a backdrop it takes the sheet's place.
+        let pale = Self.json.setting("/colours", try JSONValue.parse(##"{ "haze": { "cue": "the sky", "light": "#FCFCFB", "dark": "#1E2124" } }"##))
+        func sheetWarnings(_ json: JSONValue) -> [DocumentFinding] {
+            reading(json).findings.filter { $0.path == "/colours/haze" && $0.message.contains("sheet") }
+        }
+        #expect(!sheetWarnings(pale.setting("/elements/card/fill", .string("haze"))).isEmpty)
+        #expect(sheetWarnings(pale.setting("/shots/sky/backdrop", .string("haze"))).isEmpty)
+    }
 }
 
 extension CGPoint {
