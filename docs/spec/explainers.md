@@ -122,7 +122,7 @@ A document of the maths profile may change the colour of one operation, for that
 ## EXP-20. A document declares a style profile, and its colours can be seen by everyone
 
 status: draft
-governs: Sources/ChalkScript/Resources/profiles/, Sources/ChalkScript/Drawing/ColourVision.swift, Sources/ChalkScript/Style/ExplainerStyle.swift
+governs: Sources/ChalkScript/Resources/profiles/*.json, Sources/ChalkScript/Drawing/ColourVision.swift, Sources/ChalkScript/Style/ExplainerStyle.swift
 
 A document declares the style profile it is made for: `maths` or `open`, or a later profile added as a style file. A document that declares none is made for `open`. A profile says which colours have a fixed meaning and offers suggested colours. The maths profile fixes the operation colours (EXP-6) and offers none. The open profile fixes none, lets a document change an operation's colour with no explanation (EXP-6), and suggests `orange`, `green` and `purple`. In a profile that fixes no colour, a document may give colours of its own, each by light and dark values or by naming a suggested colour, and states for each what tells its marks apart without colour.
 
