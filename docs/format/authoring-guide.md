@@ -412,6 +412,7 @@ line, not seconds guessed for it. The studio plays with a stand-in voice that sa
 | `pulse` | appear | Grows to 1.15 and back, about its `pivot` if it has one, and else its middle; a group pulses as one. |
 | `say` | instant | Queues the entry `line`; `count: true` for a count; `caption`. |
 | `each` | none | For each instance of `target`, runs `then` every `gap` seconds, with `i` and its `let`. |
+| `frame` | camera | Moves the camera to the shot `shot` at `at`, over the camera's move (0.9 s) unless `dur` is given; `dur: 0` cuts. No `target` and no `mark`; only among a step's own actions. See topic `camera`. |
 
 `each` counts instances, or sets a number that changes within the step. It names a `target`, a
 `gap` in seconds, optional `let` locals evaluated with `i`, the instance's position from 0, in
@@ -503,7 +504,19 @@ step's still and what Reduce Motion shows. Follow only something that grows or s
 over at least the camera's move (0.9 s), with a margin and with nothing else running during the change, though a `say`
 may; a shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is refused, because the
 camera would hold the ring still and move everything else past it: frame its whole path instead, with no `follow`.
-A shot that follows a value does not follow it in a step that does not change it. To see where the camera
+A shot that follows a value does not follow it in a step that does not change it.
+
+To move the camera more than once in a step, as in "zoom into the Earth, then look up", give the step one
+line and a `frame` action for each move after the first: `"zoom": {"do": "frame", "shot": "earth"}`,
+`"town": {"do": "appear", "target": "town", "at": "end(zoom)"}`, `"up": {"do": "frame", "shot": "sky",
+"at": "end(town) + 0.3"}`. The step's own `shot` still gives the move before its actions; each `frame` then
+moves from the shot the camera holds to its own, over 0.9 s by default, or at once with `"dur": 0`. Nothing
+else may run while a `frame` moves, though a `say` may; start the next action at `end(...)` of the
+`frame`. The step's still, and the start of the next step, are on the last `frame`'s shot, and a next step
+with no `shot` stays there. A step that cuts with `"camera": "cut"` cuts only its first move. In a step
+whose shot follows a value, a `frame` comes after the change. `show` lists each `frame` as `1-1.9 camera
+moves to earth (zoom)`. To see where the camera
+
 is at a moment without watching, ask `show` for `image` and `at`: its `camera` gives the `view` in the
 drawing's units and the `follows` value, with `values` giving the number then.
 
@@ -622,7 +635,7 @@ the problem's values, a time, then the message.
 | `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`). A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. One that names a `frame` says that another action runs while the camera moves (start it at `end(...)` of the `frame`), that two `frame`s start together, that a wait for the voice would stop the camera part way, or that a `frame` comes before a change the camera follows. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |

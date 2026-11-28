@@ -885,6 +885,11 @@ value, as it moves between two shots. A step in which a shot follows a value has
 A `follow` that names no `vars` value is a `ref` error. One that no step playing in the shot changes
 is a `ref` warning.
 
+*A move within a step.* A `frame` action (section 13.15) moves the camera again, at a time in the
+step, from the shot it holds then to the one it names, by the move above, or at once with no duration.
+The step's shot gives its lead as before. The step ends in the shot of its last `frame`: its still is
+framed on that shot, the next step's move begins from it, and a next step without `shot` plays in it.
+
 ## 11. Steps
 
 A step is one change to the picture with one line.
@@ -892,7 +897,7 @@ A step is one change to the picture with one line.
 | Key | Holds |
 |---|---|
 | `when` | A truth value: whether this problem has the step. By default `true`. |
-| `shot` | The shot the step plays in. Without it, the camera keeps its shot. |
+| `shot` | The shot the step plays in. Without it, the camera keeps its shot: the step before's, or the shot of its last `frame` (section 13.15). |
 | `camera` | `"cut"`: the camera goes to the step's shot at once, with no lead (section 10.4). By default the camera moves. |
 | `doShot` | The shot the viewer acts in, where that differs (section 15). |
 | `say` | The step's line: an entry said and shown as the step begins. Required, here or through `like`. |
@@ -964,6 +969,7 @@ time in the step is moved later by the lead. The step's length is the lead plus 
 A step that cuts (section 10.4) has no lead: its length is its own length, and every time in it is as
 written. The move is to the shot as section 10.3 frames it for the step: over the change where a `set` changes
 a value, and, for a shot that follows the value (section 10.4), with the value as the change begins.
+A `frame` (section 13.15) is timed as any action is, after the lead.
 
 ### 12.6 Waiting for the voice
 
@@ -994,7 +1000,8 @@ Each verb belongs to a *kind*, which gives its default duration and curve from t
 16): `appear`, `draw`, `fade` or `travel`, or *instant* (no duration and no curve). The defaults of
 the standard style are, in seconds and by curve name: `appear` 0.3 `linear`, `draw` 0.4 `easeOut`,
 `fade` 0.35 `linear`, `travel` 1.2 `easeInOut`. The verb `turn` (section 13.14) is part of the
-capability `drawing.turn` and is of kind `travel`.
+capability `drawing.turn` and is of kind `travel`. The verb `frame` (section 13.15) moves the camera,
+and takes the style's camera `duration` and `easing` (0.9 `smooth`).
 
 For each verb, *start* is what an instance is at the action's start and *end* is what it is at the
 action's end. Anything not named is unchanged. There is no verb that removes an element.
@@ -1164,6 +1171,40 @@ as the step begins, so a turn without `to` in the same step returns to the angle
 
 The turn is about the instance's pivot (section 9.5), which stays still while it turns.
 
+### 13.15 `frame`
+
+No target. It moves the camera, within the step, from the shot the camera holds as it starts to
+`shot`, by the camera's move (section 10.4), so that a step can look at several things with one line.
+
+| Parameter | Holds |
+|---|---|
+| `shot` | The name of a shot. Required. |
+| `dur` | Seconds. By default the style's camera `duration`. With 0 the camera goes to the shot at once, a cut. |
+| `ease` | A curve. By default the style's camera `easing`. |
+| `at`, `when`, `wait` | As for every action (section 12.1). `each`, `reverse` and `target` do not apply, and a `frame` is not a `mark`: the camera's move is not undone. |
+
+Its span is `at` to `at` + `dur`, on the step's timeline after the lead (section 12.5). Its shot is framed
+as section 10.3 frames the step's own shot for the step: over the checked values of the step's changes
+where a `set` changes a value, and at the values the step begins with otherwise; a `frame`'s shot does
+not follow a value (section 10.4). A `frame` to the shot the camera holds changes nothing. In a layout
+without the camera it changes nothing, and its span still passes.
+
+A camera move and a step's own motion never run at once (EXP-11), so each of these is an `eval` error
+that names the step and both actions:
+
+1. an action other than `say` whose span overlaps a `frame`'s, a `frame` among them, or one that takes
+   no time and happens from the `frame`'s start to before its end;
+2. two `frame`s that start at the same moment;
+3. a `say` with `wait: "voice"` strictly inside a `frame`'s span, which would stop the camera part way
+   (a wait at the `frame`'s start, its own included, holds before the move);
+4. in a step whose shot follows a value the step changes (section 10.4), a `frame` that starts before
+   that change ends.
+
+A `frame` is one of a step's own `actions`: it is a `schema` error in an `each`'s `then`, in an
+`act`'s `then` and in `why`, and with a `target` or `mark`. The step's still is framed on the shot of
+its last `frame` (section 10.4). With Reduce Motion the camera cuts, as it does to every shot (EXP-18).
+A touch on the drawing holds a `frame` as it holds the lead, and no mark is read until it has landed.
+
 ### 14.1 Lines
 
 Every step has one line, said and shown as the step begins. Other lines are said by `say` actions,
@@ -1290,7 +1331,9 @@ player's and the consuming app's to decide; the document declares which steps ca
 | `interrupts` | `true` if a line said on a mark cuts off the one before, as in counting by touch. |
 | `misses` | Lines for marks the step cannot use (section 15.4). |
 
-While the viewer acts, the camera holds `doShot`, or the step's `shot`.
+While the viewer acts, the camera holds `doShot`, or the step's `shot`. A `frame` among the actions
+that a right mark or `done` plays (section 15.3) moves the camera as in the watched part, and the next
+mark is read once it has landed.
 
 ### 15.3 Right marks
 
@@ -1657,7 +1700,7 @@ A reader and a validator report *findings*. Each has:
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording. |
-| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. One that a `frame` refuses (section 13.15) names the step and both actions. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, that is the same colour as another under two names, that stands in for an operation's colour in a step that also draws it, or that has no `cue` (warnings; section 16.5). |

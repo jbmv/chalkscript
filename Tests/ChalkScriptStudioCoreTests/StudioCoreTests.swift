@@ -1463,6 +1463,19 @@ struct CameraShowTests {
         #expect(!rows.contains { $0.contains("camera moves") })
     }
 
+    @Test func aFrameHasARowAsTheLeadDoesAndShowNamesItsShot() throws {
+        let text = source()
+            .replacingOccurrences(of: #""shots":{"close":{"#, with: #""shots":{"ground":{"region":[150,380,500,60]},"close":{"#)
+            .replacingOccurrences(of: #""ease":"easeOut"}}}}"#, with: #""ease":"easeOut"},"look":{"do":"frame","shot":"ground","at":"end(grow)"}}}}"#)
+        let model = try openModel(try project(text))
+        let r = try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220},"image":true,"at":6.2}"#)
+        let rows = try #require(r["timeline"]?.string).split(separator: "\n").map(String.init)
+        #expect(rows.contains("0-0.9 camera moves to close, framed at g 0"), "\(rows)")
+        #expect(rows.contains("5.9-6.8 camera moves to ground, framed over g 0 to 1 (look)"), "\(rows)")
+        #expect(!rows.contains { $0.contains("look frame") }, "\(rows)")
+        #expect(r["camera"]?["shot"]?.string == "ground" && r["camera"]?["follows"] == nil, "\(String(describing: r["camera"]))")
+    }
+
     @Test func aShotThatDoesNotFollowIsFramedOverTheChangeAndSaysSo() throws {
         let model = try openModel(try project(source(follow: false)))
         let rows = try #require(try show(model, #"{"doc":"sprout","step":"grow","problem":{"height":220}}"#)["timeline"]?.string).split(separator: "\n").map(String.init)

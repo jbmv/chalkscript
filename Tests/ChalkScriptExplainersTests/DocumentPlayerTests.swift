@@ -710,3 +710,88 @@ struct FollowingPlayerTests {
         #expect(at == before && after != before)
     }
 }
+
+// Two camera moves within one step with one line (section 13.15 of the format's reference, EXP-18): the
+// Moon explainer's zoom into the Earth, then a look up at the sky, played in the engine's player.
+
+@MainActor
+struct FramePlayerTests {
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "moonframes", "title": "Zoom and look up", "sourceLocale": "en-US",
+          "params": { "a": { "type": "int", "min": 1, "max": 1 } }, "samples": [{ "a": 1 }],
+          "layouts": { "stage": { "size": [880, 800], "camera": true } },
+          "elements": {
+            "orbit": { "kind": "shape", "ellipse": [140, 100, 600, 600], "ink": "line" },
+            "earth": { "kind": "shape", "ellipse": [400, 360, 80, 80], "fill": "text" },
+            "town": { "kind": "shape", "rect": [432, 352, 16, 10], "fill": "result", "start": { "opacity": 0 } },
+            "moon": { "kind": "shape", "ellipse": [420, 80, 40, 40], "fill": "text" }
+          },
+          "parts": { "earth": "earth + town", "moon": "moon" },
+          "shots": { "onEarth": { "frame": ["earth"], "margin": 30 }, "sky": { "frame": ["moon"], "margin": 60 } },
+          "sequence": ["intro", "zoomUp"],
+          "steps": {
+            "intro": { "say": "intro", "actions": { "ring": { "do": "draw", "target": "orbit" } } },
+            "zoomUp": { "say": "zoomUp", "actions": {
+              "zoom": { "do": "frame", "shot": "onEarth" },
+              "town": { "do": "appear", "target": "town", "at": "end(zoom)" },
+              "up": { "do": "frame", "shot": "sky", "at": "end(town) + 0.3", "dur": 1.2 },
+              "glow": { "do": "pulse", "target": "moon", "at": "end(up)" }
+            } }
+          },
+          "wording": { "en-US": { "plain": {
+            "intro": "The Moon goes round the Earth.", "zoomUp": "Stand on the Earth and look up, and there is the Moon."
+          } } }
+        }
+        """#
+
+    static func explainer() throws -> DocumentExplainer {
+        let r = ExplainerDocument.read(Data(source.utf8))
+        let d = try #require(r.document)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+        return try DocumentExplainer(document: d, problem: ["a": .number(1)])
+    }
+
+    @Test func theTwoMovesPlayInOrderWithinTheStep() throws {
+        let e = try Self.explainer()
+        #expect(e.stepCount == 2 && e.script(for: 1).events.filter { if case .say = $0.action { true } else { false } }.count == 1)
+        let voice = RecordingVoice()
+        let player = ExplainerPlayer(explainer: e, voice: voice, drivesItself: false)
+        player.primary()
+        player.playToPause(voice)
+        player.primary()
+        #expect(player.phase == .playing(1))
+        // The camera's shot frame by frame: the whole drawing, then the Earth, then the sky, each held.
+        var shots: [String] = []
+        var widths: [CGFloat] = []
+        var frames = 0
+        while case .playing = player.phase, frames < 10_000 {
+            let camera = try #require(player.scene.camera)
+            let shot = camera.shot ?? "whole"
+            if shots.last != shot { shots.append(shot) }
+            widths.append(camera.view.width)
+            player.advance(by: 1.0 / 60)
+            voice.finish()
+            frames += 1
+        }
+        #expect(shots == ["whole", "onEarth", "sky"], "\(shots)")
+        #expect(player.scene.camera == e.film.camera("sky"))
+        // The view narrows into the Earth and then widens to the sky, so it is not one move.
+        let earth = try #require(e.film.camera("onEarth")).view.width
+        let narrowest = try #require(widths.firstIndex { abs($0 - earth) < 1e-6 })
+        #expect(widths[0] > earth && widths.last! > earth && narrowest > 0 && narrowest < widths.count - 1)
+        #expect(voice.said.map(\.key) == ["intro", "zoomUp"])
+    }
+
+    @Test func withReduceMotionTheStepShowsItsStillOnTheLastShot() throws {
+        let e = try Self.explainer()
+        let voice = RecordingVoice()
+        let player = ExplainerPlayer(explainer: e, voice: voice, reduceMotion: true, drivesItself: false)
+        player.primary()
+        player.playToPause(voice)
+        player.primary()
+        #expect(player.scene.camera == e.film.camera("sky"))
+        player.playToPause(voice)
+        #expect(player.phase == .paused(1) && player.scene.camera == e.film.camera("sky"))
+    }
+}
