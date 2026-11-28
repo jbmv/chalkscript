@@ -1383,11 +1383,14 @@ final class DocumentChecker {
             error(.schema, p + "/do", "a frame moves the camera among a step's own actions, and this action is not one of them")
             return
         }
-        for (k, why) in [("target", "it moves the camera, not an element"), ("mark", "the camera's move is not undone, so it is not a mark")] where o[k] != nil {
+        for (k, why) in [
+            ("target", "it moves the camera, not an element"), ("mark", "the camera's move is not undone, so it is not a mark"),
+            ("cut", "give it \"dur\": 0 to cut"), ("camera", "\"camera\": \"cut\" is a step's key; give the frame \"dur\": 0 to cut"),
+        ] where o[k] != nil {
             error(.schema, DocumentPath.join(p, k), "a frame has no \(k): \(why)")
         }
-        // `target` and `mark` are named above, so they are not reported again as unknown keys.
-        object(.object(o), p, known: ["do", "shot", "at", "when", "wait", "dur", "ease", "target", "mark"], required: ["shot"])
+        // The keys named above are not reported again as unknown keys.
+        object(.object(o), p, known: ["do", "shot", "at", "when", "wait", "dur", "ease", "target", "mark", "cut", "camera"], required: ["shot"])
         nameRef(o, "shot", p, in: shots, what: "shot")
         var plain = scope
         plain.actions = nil

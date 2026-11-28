@@ -1129,6 +1129,9 @@ struct FrameTests {
         has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "nowhere", "at": 1"#)]), .error, .ref, "/steps/look/actions/zoom/shot", "no shot")
         has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "onEarth", "at": 1, "target": "earth""#)]), .error, .schema, "/steps/look/actions/zoom/target")
         has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "onEarth", "at": 1, "mark": true"#)]), .error, .schema, "/steps/look/actions/zoom/mark", "not a mark")
+        // A cut written the way a step writes it, or as a key of its own, is refused with the way to write it.
+        has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "onEarth", "at": 1, "cut": true"#)]), .error, .schema, "/steps/look/actions/zoom/cut", "\"dur\": 0")
+        has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "onEarth", "at": 1, "camera": "cut""#)]), .error, .schema, "/steps/look/actions/zoom/camera", "\"dur\": 0")
         has(reading([(#""ping": { "do": "pulse", "target": "star" }"#,
             #""ping": { "do": "each", "target": "star", "gap": 1, "then": { "go": { "do": "frame", "shot": "onEarth" } } }"#)]),
             .error, .schema, "/steps/after/actions/ping/then/go/do", "each")

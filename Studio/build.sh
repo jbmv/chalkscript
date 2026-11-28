@@ -12,5 +12,7 @@ xcodegen generate --quiet
 xcodebuild -project ChalkScriptStudio.xcodeproj -scheme ChalkScriptStudio -configuration "$configuration" \
     -derivedDataPath build/DerivedData -quiet build
 app="$PWD/build/DerivedData/Build/Products/$configuration/ChalkScript Studio.app"
+# The bundle's own date is the day it was first made; set it to now, so Finder shows when it was built.
+touch "$app"
 echo "$app"
 Extension/build-extension.sh "$app"
