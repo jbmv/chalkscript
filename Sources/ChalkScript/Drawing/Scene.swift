@@ -21,6 +21,9 @@ public struct Scene: Equatable, Sendable {
     /// The operations a document draws in a colour of its choosing (EXP-6), which the stage draws
     /// in place of the style's. Empty for every scene but that of a document with an override.
     public var operationColours: [ExplainerOperation: DocumentColour]
+    /// The planes the drawing's elements are placed on, for a document that requires `drawing.planes`
+    /// (EXP-18); nil for every scene but such a document's.
+    public var space: PlaneSpace?
 
     public init(
         elements: [SceneElement] = [], size: CGSize = Scene.stage, camera: Camera? = nil,

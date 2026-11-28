@@ -38,7 +38,10 @@ struct FollowCamera: Sendable {
 extension CameraFraming {
     /// The camera that holds `frame`, for the shot `shot`.
     func camera(_ frame: Frame, shot: String?, dim: Double) -> Camera {
-        Camera(viewport: viewport, view: frame.view, focus: frame.region, dim: dim, shot: shot, up: frame.up)
+        var camera = Camera(viewport: viewport, view: frame.view, focus: frame.region, dim: dim, shot: shot, up: frame.up)
+        camera.tilt = frame.tilt
+        camera.plane = frame.plane
+        return camera
     }
 }
 

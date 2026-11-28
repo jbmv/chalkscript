@@ -58,6 +58,23 @@ enum OutlineEntry: Equatable, Sendable {
 }
 
 extension Resolver {
+    /// The plane element `name` lies on (`drawing.planes`); nil for the ground.
+    func plane(ofElement name: String) -> String? {
+        guard let plane = root["elements"]?[name]?["plane"]?.string, plane != PlaneSpace.ground else { return nil }
+        return plane
+    }
+
+    /// An error where `other`, which an element of `name` is drawn to or round, lies on another
+    /// plane than that element: a drawing's points are in its own plane's units (EXP-18).
+    func requireSamePlane(_ other: DocumentInstance, as name: String, path: String) throws(EvalFailure) {
+        let (mine, theirs) = (plane(ofElement: name), plane(ofElement: other.element))
+        guard mine != theirs else { return }
+        func say(_ p: String?) -> String { p.map { "the plane \($0)" } ?? "the ground" }
+        throw EvalFailure(
+            path: path,
+            message: "\(name) lies on \(say(mine)) and \(other) on \(say(theirs)); an element is drawn to or round elements of its own plane, so put them on one plane")
+    }
+
     /// The entries of shape instance `instance`'s `points` (section 9.3): `[x, y]` points, and arcs
     /// `{"arc": [cx, cy, r], "from", "to"}` or `[cx, cy, rx, ry]`.
     func outlineEntries(_ instance: DocumentInstance, locals l: [String: DocumentValue]) throws(EvalFailure) -> [OutlineEntry] {
@@ -119,6 +136,7 @@ extension Resolver {
                 guard s.count == 1, let one = s.instances.first else {
                     throw EvalFailure(path: p + "/" + key, message: "an arrow's \(key) selects \(s.count) instances, not one")
                 }
+                try requireSamePlane(one, as: name, path: p + "/" + key)
                 let b = try bounds(one)
                 return CGPoint(x: b.midX, y: b.minY - 8)
             }
@@ -157,6 +175,7 @@ extension Resolver {
                 let s = try selection(p + "/around", locals: l)
                 var u: CGRect?
                 for inst in s.instances {
+                    try requireSamePlane(inst, as: name, path: p + "/around")
                     let r = try bounds(inst.whole)
                     u = u.map { $0.union(r) } ?? r
                 }
@@ -314,8 +333,14 @@ struct CameraFraming {
         /// was made round, and do not make two frames differ.
         var core: CGRect?
         var grown: CGRect?
+        /// How far the camera is raised from looking straight down, and the plane the view and the
+        /// region lie on, in that plane's own drawing; nil for the ground (`drawing.planes`).
+        var tilt: Double = 0
+        var plane: String?
 
-        static func == (a: Frame, b: Frame) -> Bool { a.view == b.view && a.region == b.region && a.up == b.up }
+        static func == (a: Frame, b: Frame) -> Bool {
+            a.view == b.view && a.region == b.region && a.up == b.up && a.tilt == b.tilt && a.plane == b.plane
+        }
     }
 
     let resolver: Resolver
@@ -349,11 +374,13 @@ struct CameraFraming {
     /// The box round the bounds of every instance that is not fixed, at its place and, with `up`, as a
     /// picture turned to show `up` at its top shows them; over `samples`, round the boxes at each.
     /// Only an instance that follows a changing value has other bounds at another sample.
-    static func extent(_ r: Resolver, samples: [[String: Double]], up: Double) -> CGRect? {
+    ///
+    /// Only the instances on `plane` count: the ground, for nil (`drawing.planes`).
+    static func extent(_ r: Resolver, samples: [[String: Double]], up: Double, plane: String? = nil) -> CGRect? {
         var extent: CGRect?
         let following = r.following.following
         r.atEachSample(samples) { k in
-            for (name, el) in r.root["elements"]?.object?.entries ?? [] where el["fixed"] != .bool(true) {
+            for (name, el) in r.root["elements"]?.object?.entries ?? [] where el["fixed"] != .bool(true) && r.plane(ofElement: name) == plane {
                 if k > 0, !following.contains(name) { continue }
                 let n = (try? r.instanceCount(name)) ?? 0
                 let repeated = el["repeat"] != nil
@@ -375,6 +402,78 @@ struct CameraFraming {
     func frame(_ shot: String?) throws(EvalFailure) -> Frame {
         guard let shot, let spec = resolver.root["shots"]?[shot]?.object else { return framing(drawing, focused: false) }
         let p = DocumentPath.join("/shots", shot)
+        guard resolver.doc.requires.contains("drawing.planes") else { return try flatFrame(spec, p) }
+        let plane = spec["plane"]?.string.flatMap { $0 == PlaneSpace.ground ? nil : $0 }
+        let tilt = try resolver.number(p + "/tilt", default: 0, what: "tilt")
+        guard (0...90).contains(tilt) else {
+            throw EvalFailure(path: p + "/tilt", message: "shot \(shot)'s tilt is \(Canonical.number(tilt)), and a tilt is from 0 (looking down) to 90 (looking level)")
+        }
+        try checkPlane(of: shot, spec, plane: plane)
+        var f: Frame
+        if let plane { f = try planeFrame(spec, p, plane: plane) } else { f = try flatFrame(spec, p) }
+        f.tilt = tilt
+        f.plane = plane
+        return f
+    }
+
+    /// An error where the parts a shot frames do not all lie on the plane the shot is on (EXP-18).
+    func checkPlane(of shot: String, _ spec: JSONObject, plane: String?) throws(EvalFailure) {
+        let name = plane ?? PlaneSpace.ground
+        var found: [(part: String, plane: String)] = []
+        for part in spec["frame"]?.array?.compactMap(\.string) ?? [] {
+            var seen = Set<String>()
+            try resolver.forEachSample(samples) { () throws(EvalFailure) in
+                for inst in try resolver.selection(DocumentPath.join("/parts", part)).instances {
+                    seen.insert(resolver.plane(ofElement: inst.element) ?? PlaneSpace.ground)
+                }
+            }
+            for s in seen.sorted() { found.append((part, s)) }
+        }
+        let planes = Set(found.map(\.plane))
+        let path = DocumentPath.join("/shots", shot, "frame")
+        if planes.count > 1 {
+            let list = found.map { "\($0.part) lies on \($0.plane == PlaneSpace.ground ? "the ground" : "the plane \($0.plane)")" }.joined(separator: ", ")
+            throw EvalFailure(
+                path: path,
+                message: "shot \(shot) frames parts on more than one plane (\(list)); a shot frames parts of one plane and may still show the others, so frame the parts of one plane in each shot")
+        }
+        if let only = planes.first, only != name {
+            let there = only == PlaneSpace.ground ? "the ground" : "the plane \(only)"
+            let part = found[0].part
+            let fix = only == PlaneSpace.ground ? "remove its \"plane\"" : "give it \"plane\": \"\(only)\""
+            throw EvalFailure(
+                path: path,
+                message: "shot \(shot) is on \(name == PlaneSpace.ground ? "the ground" : "the plane \(name)"), and the part \(part) it frames lies on \(there); \(fix), or frame parts of its plane")
+        }
+    }
+
+    /// A shot on a plane: framed in that plane's own drawing, round its parts and region and the
+    /// plane's extent, and not slid against the ground's; `up` gives only the way the camera faces.
+    func planeFrame(_ spec: JSONObject, _ p: String, plane: String) throws(EvalFailure) -> Frame {
+        var region: CGRect?
+        for part in spec["frame"]?.array?.compactMap(\.string) ?? [] {
+            if let r = try resolver.region(ofPart: part, over: samples) { region = region.map { $0.union(r) } ?? r }
+        }
+        if resolver.doc.expressions[p + "/region/0"] != nil {
+            let r = CGRect(
+                x: try resolver.number(p + "/region/0", what: "x"), y: try resolver.number(p + "/region/1", what: "y"),
+                width: try resolver.number(p + "/region/2", what: "width"), height: try resolver.number(p + "/region/3", what: "height"))
+            region = region.map { $0.union(r) } ?? r
+        }
+        let margin = try resolver.number(p + "/margin", default: resolver.cameraMargin, what: "margin")
+        let extent = Self.extent(resolver, samples: extentSamples, up: 0, plane: plane) ?? drawing
+        let grown = (region ?? extent).insetBy(dx: -margin, dy: -margin)
+        var f = framing(grown, within: grown, focused: true)
+        f.core = region
+        f.grown = grown
+        var up = try resolver.number(p + "/up", default: 0, what: "up").truncatingRemainder(dividingBy: 360)
+        if up < 0 { up += 360 }
+        f.up = up
+        return f
+    }
+
+    /// A shot on the ground, framed in the drawing.
+    func flatFrame(_ spec: JSONObject, _ p: String) throws(EvalFailure) -> Frame {
         var up = try resolver.number(p + "/up", default: 0, what: "up").truncatingRemainder(dividingBy: 360)
         if up < 0 { up += 360 }
         if up != 0 { return try turnedFrame(spec, p, up: up) }

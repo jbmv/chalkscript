@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 /// An explainer document that has been read (EXP-19): its JSON, and every expression in it parsed
@@ -8,7 +9,7 @@ public struct ExplainerDocument: Sendable {
     /// The version of the format this reader implements.
     public static let readerVersion = (major: 1, minor: 0)
     /// The capabilities this reader implements (section 2.3).
-    public static let capabilities: Set<String> = ["components.arithmetic", "drawing.turn", "drawing.follow"]
+    public static let capabilities: Set<String> = ["components.arithmetic", "drawing.turn", "drawing.follow", "drawing.planes"]
 
     public let json: JSONValue
     /// The document's findings when it was read.
@@ -153,6 +154,28 @@ public struct ExplainerDocument: Sendable {
     /// The wording the document suggests for a control (section 17), if it suggests one.
     public func suggestedWording(for control: DocumentPlayback.Control) -> String? {
         root["plays"]?[control.rawValue]?.string
+    }
+
+    /// The planes the document places, the plane of each element and the lens its shots are seen
+    /// through; nil unless the document requires `drawing.planes`.
+    var planeSpace: PlaneSpace? {
+        guard requires.contains("drawing.planes") else { return nil }
+        func number(_ v: JSONValue?) -> Double? { if case let .number(n)? = v { n } else { nil } }
+        func point(_ v: JSONValue?) -> CGPoint? {
+            guard let a = v?.array, a.count == 2, let x = number(a[0]), let y = number(a[1]) else { return nil }
+            return CGPoint(x: x, y: y)
+        }
+        var space = PlaneSpace()
+        for (name, p) in root["planes"]?.object?.entries ?? [] {
+            space.planes[name] = PlanePlacement(
+                origin: point(p["origin"]) ?? .zero, at: point(p["at"]) ?? .zero, height: number(p["height"]) ?? 0,
+                toward: number(p["toward"]) ?? 0, tilt: number(p["tilt"]) ?? 0, scale: number(p["scale"]) ?? 1)
+        }
+        for (name, el) in root["elements"]?.object?.entries ?? [] {
+            if let plane = el["plane"]?.string, plane != PlaneSpace.ground { space.planeOf[name] = plane }
+        }
+        space.lens = number(root["style"]?["motion"]?["camera"]?["lens"]) ?? PlaneSpace.defaultLens
+        return space
     }
 
     /// The problems a reviewer is shown (section 5.4).

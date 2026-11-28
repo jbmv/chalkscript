@@ -76,6 +76,13 @@ enum PlayerRefusal {
     static let total = "this player draws a total centred and in the result role only"
     static let runInk = "this player draws a run's own role only in an equation, and only the result role or a colour of the document's"
     static func outlineInk(_ style: String) -> String { "this player draws a \(style) outline only in its own role" }
+    /// A step that reads a touch (`act`) in a shot seen in space; `why` says how the shot is.
+    static func actInSpace(step: String, shot: String, why: String) -> String {
+        "step \(step) has an act, and its shot \(shot) \(why); a touch is read on the flat drawing only (EXP-18), so give the step a shot that is on the ground and not tilted, or remove the act"
+    }
+    static func followInSpace(shot: String, why: String) -> String {
+        "shot \(shot) follows a value and \(why); a shot that follows a value is framed on the flat drawing only (EXP-18), so remove follow, or the tilt and plane"
+    }
     static let tintNeedsRun = "this player tints only a run of a text element, not "
     static let tintHue = "this player tints only in an operation role or a colour of the document's named alone"
     static let tintEquation = "this player tints a run only in an equation"
@@ -154,6 +161,7 @@ final class DocumentChecker {
     var layoutAdded: [String: Set<String>] = [:]
     var parts: Set<String> = []
     var shots: Set<String> = []
+    var planes: Set<String> = []
     var steps: [String: JSONObject] = [:]
     var roles: Set<String> = []
     var easings: Set<String> = []
@@ -656,7 +664,7 @@ final class DocumentChecker {
         object(.object(root), "", known: [
             "format", "version", "requires", "id", "title", "about", "sourceLocale", "params", "let", "vars", "samples", "kind",
             "appearances", "areas", "layouts", "elements", "parts", "shots", "opening", "intro", "sequence", "steps", "try", "whatIf", "style", "plays",
-            "wording", "extensions", "profile", "colours",
+            "wording", "extensions", "profile", "colours", "planes",
         ], required: ["format", "version", "id", "title", "sourceLocale", "params", "samples", "elements", "sequence", "steps", "wording"])
         gatherNames()
         checkHeader()
@@ -667,6 +675,7 @@ final class DocumentChecker {
         checkValues()
         checkLayouts()
         checkAreas()
+        checkPlanes()
         checkElements()
         checkElementLetCycles()
         checkPartsAndShots()
@@ -724,6 +733,7 @@ final class DocumentChecker {
         }
         parts = Set(root["parts"]?.object?.keys ?? [])
         shots = Set(root["shots"]?.object?.keys ?? [])
+        planes = Set(root["planes"]?.object?.keys ?? [])
         for (k, v) in root["steps"]?.object?.entries ?? [] { steps[k] = v.object ?? JSONObject() }
         roles = Self.neutralRoles.union(Self.coreOperationRoles)
         if capabilities.contains("components.arithmetic") || (root["requires"]?.array ?? []).contains(.string("components.arithmetic")) {
@@ -926,7 +936,7 @@ final class DocumentChecker {
                 if el["kind"] == nil { error(.schema, p, "element \(name) has no 'kind', which it requires") }
                 continue
             }
-            let common = ["kind", "repeat", "when", "z", "fixed", "start", "let"]
+            let common = ["kind", "repeat", "when", "z", "fixed", "start", "let", "plane"]
             let byKind: [String: (known: [String], required: [String])] = [
                 "text": (["at", "text", "runs", "style", "ink", "size", "anchor", "vanchor"], ["at"]),
                 "line": (["from", "to", "style", "ink", "width", "turn", "pivot"], ["from", "to"]),
@@ -977,6 +987,13 @@ final class DocumentChecker {
                 if el["turn"] != nil { used.append(("drawing.turn", p + "/turn")) }
             }
             bool(el, "fixed", p)
+            if let plane = string(el, "plane", p) {
+                used.append(("drawing.planes", p + "/plane"))
+                if plane != PlaneSpace.ground && !planes.contains(plane) { error(.ref, p + "/plane", "there is no plane '\(plane)'") }
+                if el["fixed"] == .bool(true) {
+                    error(.schema, p + "/plane", "\(name) is fixed, outside the camera, and lies on no plane")
+                }
+            }
             if Self.strokedKinds.contains(kind) { width(el["width"], p + "/width", scope) }
             if let start = object(el["start"], p + "/start", known: kind == "group" ? ["opacity"] : ["opacity", "progress"]) {
                 slot(start["opacity"], p + "/start/opacity", .number, scope)
@@ -1121,7 +1138,8 @@ final class DocumentChecker {
         let steady = SlotScope(values: .all, unchanging: steadyNames)
         for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, steady) }
         for (_, v, p) in map(root["shots"], "/shots") {
-            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow"]) else { continue }
+            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow", "tilt", "plane"]) else { continue }
+            checkSpace(of: o, p)
             if let f = o["follow"] {
                 if let name = f.string {
                     if root["vars"]?[name] == nil {
@@ -1213,6 +1231,57 @@ final class DocumentChecker {
                 actions(why["actions"], p + "/why/actions", names: Set(why["actions"]?.object?.keys ?? []), part: .guided)
                 slot(why["hold"], p + "/why/hold", .number, scope)
             }
+        }
+    }
+
+    /// The planes the document places (`drawing.planes`): each one's name and placement.
+    func checkPlanes() {
+        guard let value = root["planes"] else { return }
+        used.append(("drawing.planes", "/planes"))
+        for (name, v, p) in map(value, "/planes") {
+            if name == PlaneSpace.ground { error(.schema, p, "'\(name)' is the ground, which every drawing lies on, and cannot name a plane") }
+            guard let o = object(v, p, known: ["origin", "at", "height", "toward", "tilt", "scale"], required: ["at"]) else { continue }
+            for key in ["origin", "at"] {
+                guard let point = o[key] else { continue }
+                guard case let .array(a) = point, a.count == 2, a.allSatisfy({ if case .number = $0 { true } else { false } }) else {
+                    error(.schema, DocumentPath.join(p, key), "\(key) is not a point [x, y] of numbers")
+                    continue
+                }
+            }
+            for key in ["height", "toward"] { plainNumber(o, key, p) }
+            plainNumber(o, "tilt", p, min: 0)
+            if case let .number(t)? = o["tilt"], t > 90 {
+                error(.schema, p + "/tilt", "tilt is \(Canonical.number(t)), and a plane is raised from 0 (lying flat) to 90 (standing upright)")
+            }
+            plainNumber(o, "scale", p)
+            if case let .number(s)? = o["scale"], !(s > 0 && s.isFinite) {
+                error(.schema, p + "/scale", "scale is \(Canonical.number(s)), not a number above 0")
+            }
+        }
+    }
+
+    /// Whether a shot is seen in space: it is on a plane, or its `tilt` is not the number 0.
+    func isSeenInSpace(_ shot: JSONObject) -> String? {
+        if let plane = shot["plane"]?.string, plane != PlaneSpace.ground { return "is on the plane \(plane)" }
+        if let tilt = shot["tilt"], tilt != .number(0) { return "is tilted" }
+        return nil
+    }
+
+    /// A shot's `tilt` and `plane` (`drawing.planes`), and why a shot that follows a value has neither.
+    func checkSpace(of o: JSONObject, _ p: String) {
+        if o["tilt"] != nil {
+            used.append(("drawing.planes", p + "/tilt"))
+            slot(o["tilt"], p + "/tilt", .number, SlotScope(values: .all, unchanging: steadyNames))
+            if case let .number(t)? = o["tilt"], !(0...90).contains(t) {
+                error(.schema, p + "/tilt", "tilt is \(Canonical.number(t)), and a tilt is from 0 (looking down) to 90 (looking level)")
+            }
+        }
+        if let plane = string(o, "plane", p) {
+            used.append(("drawing.planes", p + "/plane"))
+            if plane != PlaneSpace.ground && !planes.contains(plane) { error(.ref, p + "/plane", "there is no plane '\(plane)'") }
+        }
+        if o["follow"] != nil, let why = isSeenInSpace(o) {
+            error(.capability, p + "/follow", PlayerRefusal.followInSpace(shot: shotName(p), why: why))
         }
     }
 
@@ -1437,10 +1506,36 @@ final class DocumentChecker {
         }
     }
 
+    /// The shots each step plays in, by step: the one it names or the one the step before held, and
+    /// the shots its own `frame`s move to; and the shots the camera may hold when the step ends.
+    func shotsPlayed() -> [String: [String]] {
+        var out: [String: [String]] = [:]
+        var holding = (root["opening"]?.string).map { [$0] } ?? []
+        for case let .string(name) in root["sequence"]?.array ?? [] {
+            let eff = effectiveStep(name)
+            var playing = (eff["shot"]?.string).map { [$0] } ?? holding
+            var framed: [String] = []
+            for (_, a) in eff["actions"]?.object?.entries ?? [] where a["do"] == .string("frame") {
+                if let shot = a["shot"]?.string { framed.append(shot) }
+            }
+            if let doShot = eff["doShot"]?.string { playing.append(doShot) }
+            out[name] = playing + framed
+            holding = framed.isEmpty ? (eff["shot"]?.string).map { [$0] } ?? holding : framed
+        }
+        return out
+    }
+
     func checkInteraction() {
+        let played = shotsPlayed()
         for (name, s) in steps.sorted(by: { $0.key < $1.key }) {
             let p = DocumentPath.join("/steps", name)
             guard let actObject = s["act"] else { continue }
+            for shot in played[name] ?? [] {
+                if let spec = root["shots"]?[shot]?.object, let why = isSeenInSpace(spec) {
+                    error(.capability, p + "/act", PlayerRefusal.actInSpace(step: name, shot: shot, why: why))
+                    break
+                }
+            }
             guard let act = object(actObject, p + "/act", known: [
                 "input", "say", "targets", "need", "many", "order", "bind", "keep", "ink", "tally", "pad", "begin", "then", "done",
                 "interrupts", "misses",
@@ -1580,8 +1675,15 @@ final class DocumentChecker {
             if let e = object(motion["easings"], "/style/motion/easings", known: ["appear", "draw", "fade", "travel"]) {
                 for k in e.keys { ease(e, k, "/style/motion/easings") }
             }
-            if let c = object(motion["camera"], "/style/motion/camera", known: ["at", "duration", "easing", "margin", "dim"]) {
+            if let c = object(motion["camera"], "/style/motion/camera", known: ["at", "duration", "easing", "margin", "dim", "lens"]) {
                 for k in ["at", "duration", "margin", "dim"] { plainNumber(c, k, "/style/motion/camera", min: 0) }
+                if c["lens"] != nil {
+                    used.append(("drawing.planes", "/style/motion/camera/lens"))
+                    plainNumber(c, "lens", "/style/motion/camera")
+                    if case let .number(l)? = c["lens"], !(10...120).contains(l) {
+                        error(.schema, "/style/motion/camera/lens", "lens is \(Canonical.number(l)), and a lens is a vertical angle of view from 10 to 120 degrees")
+                    }
+                }
                 ease(c, "easing", "/style/motion/camera")
             }
         }

@@ -62,6 +62,7 @@ struct DocumentFilm: Sendable {
         let (instances, adjusted) = follow.adjusted(looks, at: values)
         var p = DocumentPainter(roles: painter.roles, instances: instances, size: painter.size, camera: painter.camera)
         p.groups = painter.groups
+        p.space = painter.space
         return p.scene(adjusted, camera: camera)
     }
 
@@ -118,9 +119,7 @@ extension DocumentFilm {
         var cams: [String: Camera] = [:]
         let framing = resolved.camera ? CameraFraming(r, size: resolved.size) : nil
         if let framing {
-            func camera(_ f: CameraFraming.Frame, _ name: String?) -> Camera {
-                Camera(viewport: framing.viewport, view: f.view, focus: f.region, dim: style.camera.dim, shot: name, up: f.up)
-            }
+            func camera(_ f: CameraFraming.Frame, _ name: String?) -> Camera { framing.camera(f, shot: name, dim: style.camera.dim) }
             for name in r.root["shots"]?.object?.keys ?? [] {
                 do { cams[name] = camera(try framing.frame(name), name) } catch { failures.append(error) }
             }
@@ -154,6 +153,8 @@ extension DocumentFilm {
         }
         var painter = DocumentPainter(roles: roles, instances: instances, size: resolved.size, camera: resolved.camera)
         painter.groups = groups
+        painter.space = doc.planeSpace
+        if let space = painter.space { failures += Self.crossingPlanes(space, instances: instances) }
         self.painter = painter
 
         // The values a `set` changes, as they are before the first step, and the instances that
@@ -216,6 +217,31 @@ extension DocumentFilm {
         self.stepCameras = stepCameras
         self.followCameras = followCameras
         self.frameMoves = frameMoves
+    }
+
+    /// The failures for each pair of planes whose drawn extents cross (EXP-18): the box round the
+    /// bounds of the instances on each plane, which are not fixed, as the film begins.
+    static func crossingPlanes(_ space: PlaneSpace, instances: [DrawnInstance]) -> [EvalFailure] {
+        var extent: [String: CGRect] = [:]
+        for inst in instances where !inst.fixed {
+            guard let plane = space.planeOf[inst.instance.element], !inst.bounds.isNull else { continue }
+            extent[plane] = extent[plane].map { $0.union(inst.bounds) } ?? inst.bounds
+        }
+        let ground = instances.filter { !$0.fixed && space.planeOf[$0.instance.element] == nil && !$0.bounds.isNull }
+            .map(\.bounds).reduce(nil) { (u: CGRect?, b: CGRect) in u.map { $0.union(b) } ?? b }
+        var named = extent.map { (plane: String?($0.key), box: $0.value) }.sorted { ($0.plane ?? "") < ($1.plane ?? "") }
+        if let ground { named.insert((nil, ground), at: 0) }
+        var out: [EvalFailure] = []
+        for (k, a) in named.enumerated() {
+            for b in named[(k + 1)...] where space.cross(a.plane, a.box, b.plane, b.box) {
+                let (x, y) = (a.plane ?? PlaneSpace.ground, b.plane ?? PlaneSpace.ground)
+                let on = b.plane ?? a.plane ?? ""
+                out.append(EvalFailure(
+                    path: DocumentPath.join("/planes", on),
+                    message: "the drawings on the planes \(x) and \(y) cross each other, and a plane is drawn whole, in front of or behind another; move or tilt one of them so that they touch along an edge at most"))
+            }
+        }
+        return out
     }
 
     /// A step's `frame`s, each landing on its shot framed as the step's own shot is framed for the step

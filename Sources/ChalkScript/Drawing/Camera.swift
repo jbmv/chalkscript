@@ -29,6 +29,14 @@ public struct Camera: Equatable, Sendable {
     /// The direction in the drawing shown at the top of the picture, in degrees clockwise from
     /// twelve; 0 shows the drawing unturned.
     public var up: Double
+    /// How far the camera is raised from looking straight down, in degrees (`drawing.planes`): 0 is
+    /// the flat camera, and 90 looks level along `up`.
+    public var tilt: Double = 0
+    /// The plane the view and the focus lie on, in that plane's own drawing; nil for the ground.
+    public var plane: String?
+    /// The two cameras this one is between, when it is between two seen in space: it is then moved
+    /// in space, not across the drawing.
+    public var blend: CameraBlend?
 
     public init(viewport: CGRect, view: CGRect, focus: CGRect? = nil, dim: Double = 0, shot: String? = nil, up: Double = 0) {
         self.viewport = viewport
@@ -158,8 +166,14 @@ public struct Camera: Equatable, Sendable {
         let dimB = b.focus == nil ? 0 : b.dim
         let dim = mix(dimA, dimB, p)
         let up = a.up == b.up ? b.up : a.up + turn(from: a.up, to: b.up) * p
-        return Camera(
-            viewport: b.viewport, view: view, focus: dim > 0 ? rect(fa, fb) : nil, dim: dim, shot: b.shot, up: up)
+        var c = Camera(viewport: b.viewport, view: view, focus: dim > 0 ? rect(fa, fb) : nil, dim: dim, shot: b.shot, up: up)
+        // A move to or from a shot seen in space is a move of the camera in space.
+        if a.isSpatial || b.isSpatial {
+            c.tilt = a.tilt + (b.tilt - a.tilt) * p
+            c.plane = p < 0.5 ? a.plane : b.plane
+            c.blend = CameraBlend(a, b, p)
+        }
+        return c
     }
 
     /// How strongly `element` is dimmed, 0 to `dim`: by how far its middle lies out of focus, as

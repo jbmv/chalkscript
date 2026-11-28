@@ -465,6 +465,12 @@ final class Resolver: EvaluationScope {
             let el = root["elements"]?[m.element]?.object
             if el?["kind"] == .string("group") { throw EvalFailure(path: p, message: "\(m) is a group, and groups do not nest") }
             if el?["fixed"] == .bool(true) { throw EvalFailure(path: p, message: "\(m) is fixed, and a member of a group must not be") }
+            if plane(ofElement: m.element) != plane(ofElement: group.element) {
+                func say(_ name: String) -> String { plane(ofElement: name).map { "the plane \($0)" } ?? "the ground" }
+                throw EvalFailure(
+                    path: p,
+                    message: "\(m) lies on \(say(m.element)) and its group \(group) on \(say(group.element)); a group's members lie on the group's plane (EXP-18), so put them on one plane")
+            }
             out.append(m)
         }
         guard !out.isEmpty else { throw EvalFailure(path: p, message: "\(group) has no members: its members select nothing") }

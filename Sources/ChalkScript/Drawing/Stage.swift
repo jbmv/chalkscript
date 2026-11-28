@@ -110,6 +110,11 @@ public struct ExplainerStage: View {
         context.translateBy(x: origin.x, y: origin.y)
         context.scaleBy(x: s, y: s)
         var seen = context
+        if let camera = scene.camera, let space = scene.space, PlaneStage.draws(scene) {
+            seen.clip(to: Path(camera.viewport))
+            PlaneStage.draw(scene, camera: camera, space: space, seen: seen, fixed: context, with: drawing)
+            return
+        }
         if let camera = scene.camera {
             seen.clip(to: Path(camera.viewport))
             seen.concatenate(camera.transform)

@@ -214,14 +214,18 @@ struct DocumentPainter: Sendable {
     /// The members of each group instance, as indices of `instances`: they are drawn inside the
     /// group's layer and not on their own.
     var groups: [Int: [Int]] = [:]
+    /// The planes the document places its elements on, when it requires `drawing.planes`.
+    var space: PlaneSpace?
 
     func scene(_ looks: [InstanceLook], camera cam: Camera?) -> Scene {
         var out: [SceneElement] = []
         var tags: [SceneElement] = []
         var fixed: [SceneElement] = []
         let members = Set(groups.values.flatMap { $0 })
-        // A turned camera's text is turned back, so that it reads level (section 10.3).
-        let up = camera ? cam?.up ?? 0 : 0
+        // A turned camera's text is turned back, so that it reads level (section 10.3). A camera seen in
+        // space keeps its text level where it draws it.
+        let seenInSpace = cam.map { c in space.map { !$0.planes.isEmpty || c.isSpatial } ?? false } ?? false
+        let up = camera && !seenInSpace ? cam?.up ?? 0 : 0
         for (k, inst) in instances.enumerated() {
             let l = looks[k]
             let isFixed = inst.fixed && camera
@@ -244,7 +248,9 @@ struct DocumentPainter: Sendable {
                 tags.append(up != 0 && !isFixed ? Self.upright(element, turnedBy: up) : element)
             }
         }
-        return Scene(elements: out + tags + fixed, size: size, camera: camera ? cam : nil, operationColours: roles.overrides)
+        var scene = Scene(elements: out + tags + fixed, size: size, camera: camera ? cam : nil, operationColours: roles.overrides)
+        scene.space = space
+        return scene
     }
 
     /// `element` turned by `up` about its anchor when it is text or a tag (and so for each text in

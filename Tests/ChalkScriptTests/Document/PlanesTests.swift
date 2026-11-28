@@ -1,0 +1,488 @@
+import CoreGraphics
+import Foundation
+import SwiftUI
+import Testing
+@testable import ChalkScript
+import struct ChalkScript.Scene
+
+// Planes, and a shot that tilts (capability `drawing.planes`, EXP-18): a document places named planes
+// in space, puts elements on them, and a shot may tilt and be on a plane. The reader and the film
+// refuse what cannot be drawn, the painter draws each plane through the camera's projection, and the
+// camera moves with the eye in a straight line when the tilt or the plane changes.
+
+struct PlanesTests {
+    /// The Earth, its orbit and a ground grid, as the diagram lies on the ground, and a panel
+    /// that stands on it west of the Earth: what we see from the Earth. Four shots: the whole
+    /// diagram from above, a turned look into the Earth, a level look at the panel, and an
+    /// oblique look at the diagram with the panel standing beyond it.
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "sky", "title": "Sky", "sourceLocale": "en-US",
+          "requires": ["drawing.planes"],
+          "params": {}, "samples": [{}],
+          "layouts": { "stage": { "size": [1420, 800], "camera": true } },
+          "planes": { "sky": { "origin": [815, 815], "at": [295, 260], "toward": 270, "tilt": 90 } },
+          "elements": {
+            "grid": { "kind": "line", "repeat": 5, "from": [-400, "100 * i + 100"], "to": [1900, "100 * i + 100"], "ink": "line", "width": 2, "z": -5 },
+            "earth": { "kind": "shape", "ellipse": [758, 228, 64, 64], "fill": "text" },
+            "orbit": { "kind": "shape", "points": [{ "arc": [790, 260, 150], "from": 270, "to": -90 }], "ink": "muted", "width": 2 },
+            "labelEarth": { "kind": "text", "at": [790, 330], "anchor": "middle", "style": "body", "text": "label" },
+            "card": { "kind": "shape", "rect": [490, 450, 650, 365], "corner": 18, "fill": "sheet", "ink": "line", "width": 3, "plane": "sky", "z": -1 },
+            "disc": { "kind": "shape", "ellipse": [615, 530, 190, 190], "fill": "muted", "ink": "line", "plane": "sky" },
+            "seeLabel": { "kind": "text", "at": [710, 505], "anchor": "middle", "style": "note", "text": "label", "plane": "sky" }
+          },
+          "parts": { "home": "earth", "top": "earth + orbit + labelEarth", "sky": "card + disc + seeLabel" },
+          "shots": {
+            "system": { "frame": ["top"], "margin": 30 },
+            "dive": { "frame": ["home"], "margin": 12, "up": 270 },
+            "sky": { "frame": ["sky"], "margin": 15, "plane": "sky", "up": 270, "tilt": 90 },
+            "overview": { "frame": ["top"], "margin": 20, "up": 270, "tilt": 55 }
+          },
+          "opening": "system",
+          "sequence": ["meet", "dive", "look", "back"],
+          "steps": {
+            "meet": { "say": "line", "shot": "system" },
+            "dive": { "say": "line", "shot": "dive" },
+            "look": { "say": "line", "shot": "sky" },
+            "back": { "say": "line", "shot": "overview" }
+          },
+          "wording": { "en-US": { "shared": { "label": { "text": "Earth", "visual": true } }, "plain": { "line": "Look." } } }
+        }
+        """#
+
+    static let json = try! JSONValue.parse(source)
+
+    func explainer(_ json: JSONValue = Self.json) throws -> DocumentExplainer {
+        let reading = ExplainerDocument.read(json.data)
+        let doc = try #require(reading.document)
+        #expect(reading.findings.errors.isEmpty, "\(reading.findings)")
+        return try DocumentExplainer(document: doc, problem: [:])
+    }
+
+    /// The findings of the reader for `json`.
+    func reading(_ json: JSONValue) -> DocumentReading { ExplainerDocument.read(json.data) }
+
+    /// The findings the film's construction refuses `json` with, when the reader accepts it.
+    func refusal(_ json: JSONValue) throws -> [DocumentFinding] {
+        let reading = reading(json)
+        let doc = try #require(reading.document)
+        #expect(reading.findings.errors.isEmpty, "\(reading.findings)")
+        do { _ = try DocumentExplainer(document: doc, problem: [:]); return [] } catch { return error.findings }
+    }
+
+    func near(_ a: CGPoint, _ b: CGPoint, _ tolerance: CGFloat = 1e-6) -> Bool { abs(a.x - b.x) < tolerance && abs(a.y - b.y) < tolerance }
+
+    func space(_ e: DocumentExplainer) throws -> PlaneSpace { try #require(e.film.painter.space) }
+
+    func camera(_ e: DocumentExplainer, _ shot: String) throws -> Camera { try #require(e.film.camera(shot)) }
+
+    // MARK: reading
+
+    @Test func aDocumentThatRequiresPlanesPlacesThemAndHasTiltedShots() throws {
+        let r = reading(Self.json)
+        #expect(r.conforms, "\(r.findings)")
+        let e = try explainer()
+        let s = try space(e)
+        #expect(s.planes["sky"] == PlanePlacement(origin: CGPoint(x: 815, y: 815), at: CGPoint(x: 295, y: 260), height: 0, toward: 270, tilt: 90, scale: 1))
+        #expect(s.planeOf == ["card": "sky", "disc": "sky", "seeLabel": "sky"])
+        #expect(s.lens == PlaneSpace.defaultLens)
+        let sky = try camera(e, "sky")
+        #expect(sky.tilt == 90 && sky.plane == "sky" && sky.up == 270)
+        let overview = try camera(e, "overview")
+        #expect(overview.tilt == 55 && overview.plane == nil && overview.up == 270)
+        #expect(try camera(e, "system").isSpatial == false)
+    }
+
+    @Test func theCapabilityIsListedAndAnythingThatUsesItNeedsIt() throws {
+        #expect(ExplainerDocument.capabilities.contains("drawing.planes"))
+        let bare = Self.json.setting("/requires", nil)
+        let r = reading(bare)
+        // Reported once, at the first use.
+        #expect(r.findings.errors.filter { $0.code == .capability }.count == 1, "\(r.findings)")
+        has(r, .error, .capability, "/planes", "drawing.planes")
+        has(reading(Self.json.setting("/planes", nil).setting("/elements/card/plane", nil).setting("/elements/disc/plane", nil)
+            .setting("/elements/seeLabel/plane", nil).setting("/shots/sky/plane", nil).setting("/requires", nil)),
+            .error, .capability, "/shots/overview/tilt", "drawing.planes")
+        has(reading(Self.json.setting("/requires", nil).setting("/planes", nil)), .error, .capability, "/elements/card/plane", "drawing.planes")
+        // A player without it refuses the document and names it.
+        has(ExplainerDocument.read(Self.json.data, capabilities: []), .error, .capability, "/requires/0", "drawing.planes")
+        // The style's lens is part of the capability.
+        let lens = Self.json.setting("/requires", nil).setting("/style", try JSONValue.parse(#"{ "motion": { "camera": { "lens": 30 } } }"#))
+        has(reading(lens), .error, .capability, "/planes", "drawing.planes")
+    }
+
+    @Test func aPlaneHasItsPlacementAndNoOtherKey() throws {
+        func faulty(_ pointer: String, _ value: String) throws -> DocumentReading { reading(Self.json.setting("/planes/sky" + pointer, try JSONValue.parse(value))) }
+        has(try faulty("/at", "[1]"), .error, .schema, "/planes/sky/at", "not a point")
+        has(try faulty("/origin", #"["a", 2]"#), .error, .schema, "/planes/sky/origin", "not a point")
+        has(try faulty("/tilt", "95"), .error, .schema, "/planes/sky/tilt", "0 (lying flat) to 90")
+        has(try faulty("/tilt", "-1"), .error, .schema, "/planes/sky/tilt")
+        has(try faulty("/scale", "0"), .error, .schema, "/planes/sky/scale", "above 0")
+        has(try faulty("/height", #""high""#), .error, .schema, "/planes/sky/height", "not a number")
+        has(try faulty("/toward", #""270""#), .error, .schema, "/planes/sky/toward", "not a number")
+        has(try faulty("/roll", "3"), .warning, .unknown, "/planes/sky/roll")
+        has(reading(Self.json.setting("/planes/sky/at", nil)), .error, .schema, "/planes/sky", "'at'")
+        has(reading(Self.json.setting("/planes/ground", try JSONValue.parse(#"{ "at": [0, 0] }"#))), .error, .schema, "/planes/ground", "the ground")
+        let fine = Self.json.setting("/planes/sky", try JSONValue.parse(#"{ "at": [0, 0], "height": 20, "toward": 450, "tilt": 0, "scale": 2.5 }"#))
+        #expect(reading(fine).conforms, "\(reading(fine).findings)")
+    }
+
+    @Test func anElementIsOnAPlaneThatExistsAndNotFixed() throws {
+        has(reading(Self.json.setting("/elements/card/plane", .string("roof"))), .error, .ref, "/elements/card/plane", "no plane 'roof'")
+        has(reading(Self.json.setting("/elements/card/fixed", .bool(true))), .error, .schema, "/elements/card/plane", "fixed")
+        has(reading(Self.json.setting("/elements/card/plane", .number(1))), .error, .schema, "/elements/card/plane", "not a string")
+        // The ground is named `ground`.
+        #expect(reading(Self.json.setting("/elements/earth/plane", .string("ground"))).conforms)
+    }
+
+    @Test func aShotsTiltIsFromLookingDownToLookingLevelAndItsPlaneExists() throws {
+        has(reading(Self.json.setting("/shots/overview/tilt", .number(91))), .error, .schema, "/shots/overview/tilt", "0 (looking down) to 90")
+        has(reading(Self.json.setting("/shots/overview/tilt", .number(-5))), .error, .schema, "/shots/overview/tilt")
+        has(reading(Self.json.setting("/shots/overview/plane", .string("roof"))), .error, .ref, "/shots/overview/plane", "no plane 'roof'")
+        // A tilt is a number or an expression, as `up` is, and a name it uses must be known.
+        has(reading(Self.json.setting("/shots/overview/tilt", .string("nothing"))), .error, .expr, "/shots/overview/tilt")
+        #expect(reading(Self.json.setting("/shots/overview/tilt", .string("40 + 15"))).conforms)
+        // An expression that comes out of range is refused when the shot is framed.
+        let found = try refusal(Self.json.setting("/shots/overview/tilt", .string("40 * 3")))
+        #expect(found.map(\.path) == ["/shots/overview/tilt"] && found[0].message.contains("0 (looking down) to 90"), "\(found)")
+    }
+
+    @Test func aShotThatFollowsAValueIsNotTiltedAndNotOnAPlane() throws {
+        let vars = Self.json.setting("/vars", try JSONValue.parse(#"{ "g": 0 }"#))
+            .setting("/requires", try JSONValue.parse(#"["drawing.follow", "drawing.planes"]"#))
+            .setting("/steps/dive/actions", try JSONValue.parse(#"{ "grow": { "do": "set", "value": "g", "to": 1, "dur": 3 } }"#))
+        #expect(reading(vars.setting("/shots/dive/follow", .string("g"))).findings.errors.filter { $0.code == .capability }.isEmpty)
+        let tilted = vars.setting("/shots/overview/follow", .string("g"))
+        has(reading(tilted), .error, .capability, "/shots/overview/follow", "follows a value and is tilted")
+        has(reading(vars.setting("/shots/sky/follow", .string("g"))), .error, .capability, "/shots/sky/follow", "is on the plane sky")
+    }
+
+    /// Step `s` with a tap act that targets the Earth, in the shot `shot`.
+    func acting(in shot: String, _ extra: JSONValue = .null) throws -> JSONValue {
+        var doc = Self.json.setting("/steps/dive/shot", .string(shot))
+            .setting("/steps/dive/act", try JSONValue.parse(#"{ "input": "tap", "targets": "earth" }"#))
+        if extra != .null { doc = doc.setting("/steps/dive/actions", extra) }
+        return doc
+    }
+
+    @Test func aStepWithAnActIsNotInAShotThatIsTiltedOrOnAPlane() throws {
+        let allowed = reading(try acting(in: "system"))
+        #expect(allowed.findings.errors.isEmpty, "\(allowed.findings)")
+        has(reading(try acting(in: "overview")), .error, .capability, "/steps/dive/act", "its shot overview is tilted")
+        has(reading(try acting(in: "sky")), .error, .capability, "/steps/dive/act", "its shot sky is on the plane sky")
+        // A step that names no shot is in the one the step before held.
+        let holding = try acting(in: "system").setting("/steps/meet/shot", .string("overview")).setting("/steps/dive/shot", nil)
+        has(reading(holding), .error, .capability, "/steps/dive/act", "overview")
+        // And so is one that moves the camera to such a shot with a frame.
+        let framed = try acting(in: "system", try JSONValue.parse(#"{ "look": { "do": "frame", "shot": "overview" } }"#))
+        has(reading(framed), .error, .capability, "/steps/dive/act", "overview")
+        // The message says what to change.
+        let found = reading(try acting(in: "overview")).findings.filter { $0.path == "/steps/dive/act" }
+        #expect(found.first?.message.contains("not tilted") == true && found.first?.message.contains("EXP-18") == true, "\(found)")
+    }
+
+    // MARK: the film's refusals
+
+    @Test func twoPlanesWhoseDrawingsCrossAreRefusedAndOneThatTouchesTheGroundIsNot() throws {
+        #expect(try refusal(Self.json).isEmpty, "the panel stands on the ground along an edge")
+        // A second panel whose drawing reaches below the ground it stands on crosses it.
+        let through = Self.json
+            .setting("/planes/under", try JSONValue.parse(#"{ "origin": [0, 0], "at": [500, 300], "toward": 0, "tilt": 90 }"#))
+            .setting("/elements/post", try JSONValue.parse(#"{ "kind": "shape", "rect": [0, -50, 40, 100], "fill": "text", "plane": "under" }"#))
+        let found = try refusal(through)
+        #expect(found.count == 1 && found[0].path == "/planes/under", "\(found)")
+        #expect(found.first?.message.contains("planes ground and under cross each other") == true, "\(found)")
+        // Two upright panels that cut through each other cross; two that stand clear do not.
+        let panels = Self.json
+            .setting("/planes/wall", try JSONValue.parse(#"{ "origin": [0, 0], "at": [300, 300], "toward": 0, "tilt": 90 }"#))
+            .setting("/planes/fence", try JSONValue.parse(#"{ "origin": [0, 0], "at": [300, 300], "toward": 90, "tilt": 90 }"#))
+            .setting("/elements/a", try JSONValue.parse(#"{ "kind": "shape", "rect": [-100, 0, 200, 80], "fill": "text", "plane": "wall" }"#))
+            .setting("/elements/b", try JSONValue.parse(#"{ "kind": "shape", "rect": [-100, 0, 200, 80], "fill": "text", "plane": "fence" }"#))
+        let crossing = try refusal(panels)
+        #expect(crossing.count == 1 && crossing.first?.message.contains("planes fence and wall cross each other") == true, "\(crossing)")
+        let clear = panels.setting("/planes/fence/at", try JSONValue.parse("[300, 700]"))
+        #expect(try refusal(clear).isEmpty)
+    }
+
+    @Test func aGroupHasMembersOnOneplaneOnly() throws {
+        let group = Self.json.setting("/elements/panel", try JSONValue.parse(#"{ "kind": "group", "members": "card + disc", "plane": "sky" }"#))
+        #expect(try refusal(group).isEmpty)
+        let across = Self.json.setting("/elements/panel", try JSONValue.parse(#"{ "kind": "group", "members": "card + earth", "plane": "sky" }"#))
+        let found = try refusal(across)
+        #expect(found.count == 1 && found[0].path == "/elements/panel/members", "\(found)")
+        #expect(found[0].message.contains("earth lies on the ground and its group panel on the plane sky"), "\(found)")
+        // A group on the ground with a member on a plane is across planes too.
+        let other = Self.json.setting("/elements/panel", try JSONValue.parse(#"{ "kind": "group", "members": "earth + disc" }"#))
+        #expect(try refusal(other).first?.message.contains("disc lies on the plane sky and its group panel on the ground") == true)
+    }
+
+    @Test func aShotFramesPartsOfOnePlaneAndIsOnThatPlane() throws {
+        // Parts on two planes.
+        let both = Self.json.setting("/shots/overview/frame", try JSONValue.parse(#"["top", "sky"]"#))
+        let found = try refusal(both)
+        #expect(found.count == 1 && found[0].path == "/shots/overview/frame", "\(found)")
+        #expect(found[0].message.contains("more than one plane") && found[0].message.contains("top lies on the ground")
+            && found[0].message.contains("sky lies on the plane sky"), "\(found)")
+        // Parts on a plane, in a shot that is not.
+        let ground = try refusal(Self.json.setting("/shots/sky/plane", nil))
+        #expect(ground.count == 1 && ground[0].message.contains("is on the ground, and the part sky it frames lies on the plane sky")
+            && ground[0].message.contains(#"give it "plane": "sky""#), "\(ground)")
+        // Parts on the ground, in a shot on a plane.
+        let wrong = try refusal(Self.json.setting("/shots/overview/plane", .string("sky")))
+        #expect(wrong.first?.message.contains("is on the plane sky, and the part top it frames lies on the ground") == true
+            && wrong.first?.message.contains(#"remove its "plane""#) == true, "\(wrong)")
+        // A shot of a region alone is on whatever plane it names, and an arrow or outline reaches elements of its plane only.
+        let region = Self.json.setting("/shots/sky", try JSONValue.parse(#"{ "region": [500, 460, 600, 340], "plane": "sky", "tilt": 90, "up": 270 }"#))
+        #expect(try refusal(region).isEmpty)
+        let arrow = Self.json.setting("/elements/pointer", try JSONValue.parse(#"{ "kind": "arrow", "from": "earth", "to": [700, 200], "ink": "result", "plane": "sky" }"#))
+        #expect(try refusal(arrow).first?.message.contains("pointer lies on the plane sky and earth on the ground") == true)
+    }
+
+    // MARK: the camera
+
+    @Test func aFlatShotInADocumentWithPlanesIsSeenAsTheFlatCameraSeesIt() throws {
+        let e = try explainer()
+        let s = try space(e)
+        for shot in ["system", "dive"] {
+            let c = try camera(e, shot)
+            let pose = c.pose(in: s)
+            #expect(pose.tilt == 0 && pose.heading == c.up)
+            for p in [CGPoint(x: 100, y: 100), CGPoint(x: 790, y: 260), CGPoint(x: 1500, y: -40), CGPoint(x: c.view.midX, y: c.view.midY)] {
+                let flat = p.applying(c.transform)
+                let seen = try #require(pose.project(PlanePlacement.ground.world(p)))
+                #expect(near(flat, seen, 1e-6), "\(shot): \(p) is at \(flat) on the flat camera and \(seen) in space")
+            }
+        }
+    }
+
+    @Test func aTiltedShotRecedesAndItsRegionFitsThePicture() throws {
+        let e = try explainer()
+        let s = try space(e)
+        let c = try camera(e, "overview")
+        let pose = c.pose(in: s)
+        // Facing west and raised by 55 degrees: the eye is east of what it looks at, and above the ground.
+        #expect(pose.eye.x > pose.look.x && pose.eye.z > 0 && abs(pose.eye.y - pose.look.y) < 1e-9)
+        // Two equal steps along the ground, one farther away than the other: the far one is drawn shorter.
+        let nearStep = try #require(pose.project(Vec3(900, 300, 0))).distance(to: #require(pose.project(Vec3(900, 400, 0))))
+        let farStep = try #require(pose.project(Vec3(300, 300, 0))).distance(to: #require(pose.project(Vec3(300, 400, 0))))
+        #expect(farStep < nearStep * 0.9, "\(farStep) against \(nearStep)")
+        // The region as the picture shows it fits the viewport, and fills it along one side.
+        let focus = try #require(c.focus)
+        let shown = c.corners(of: focus).map { pose.project(PlanePlacement.ground.world($0))! }
+        let (x0, x1) = (shown.map(\.x).min()!, shown.map(\.x).max()!)
+        let (y0, y1) = (shown.map(\.y).min()!, shown.map(\.y).max()!)
+        #expect(x0 >= c.viewport.minX - 1e-6 && x1 <= c.viewport.maxX + 1e-6 && y0 >= c.viewport.minY - 1e-6 && y1 <= c.viewport.maxY + 1e-6)
+        #expect(abs((x1 - x0) / c.viewport.width - 1) < 1e-6 || abs((y1 - y0) / c.viewport.height - 1) < 1e-6)
+        // The picture is centred on that box.
+        #expect(abs((x0 + x1) / 2 - c.viewport.midX) < 1e-6 && abs((y0 + y1) / 2 - c.viewport.midY) < 1e-6)
+    }
+
+    @Test func aShotOnAnUprightPlaneIsSeenFromTheEarthLookingLevel() throws {
+        let e = try explainer()
+        let s = try space(e)
+        let c = try camera(e, "sky")
+        let pose = c.pose(in: s)
+        // Facing west, level: the panel, which faces west too, is read the right way up. The camera
+        // stands east of the panel's foot by the distance at which the lens shows the view's height,
+        // level with the panel's middle, and on the line across its middle.
+        #expect(pose.tilt == 90 && pose.heading == 270)
+        let distance = Double(c.view.height) / 2 / tan(s.lens * .pi / 360)
+        #expect(abs(pose.eye.x - (295 + distance)) < 1e-6 && abs(pose.eye.y - 260) < 1e-6, "\(pose.eye)")
+        #expect(abs(pose.eye.z - (815 - Double(c.view.midY))) < 1e-6, "\(pose.eye)")
+        // Level, the panel is not foreshortened: its corners make the same rectangle the flat view of its region would.
+        let focus = try #require(c.focus)
+        let place = s.placement("sky")
+        let shown = place.corners(of: focus).map { pose.project($0)! }
+        #expect(abs(shown[0].x - shown[3].x) < 1e-6 && abs(shown[0].y - shown[1].y) < 1e-6, "an upright rectangle stays one")
+        #expect(shown[0].x < shown[1].x && shown[0].y < shown[3].y, "and is the right way up")
+    }
+
+    // MARK: the move
+
+    func straight(_ points: [Vec3], tolerance: Double = 1e-6) -> Bool {
+        guard let a = points.first, let b = points.last else { return true }
+        let line = b - a
+        return points.allSatisfy { ($0 - a).cross(line).length < tolerance * max(1, line.length) }
+    }
+
+    @Test func theEyeMovesInAStraightLineWhenTheTiltChanges() throws {
+        let e = try explainer()
+        let s = try space(e)
+        let from = try camera(e, "dive")
+        let to = try camera(e, "sky")
+        let eyes = (0...10).map { Camera.between(from, to, Double($0) / 10).pose(in: s).eye }
+        #expect(straight(eyes), "\(eyes)")
+        #expect(near(CGPoint(x: eyes[0].x, y: eyes[0].y), CGPoint(x: from.pose(in: s).eye.x, y: from.pose(in: s).eye.y), 1e-6))
+        #expect(abs(eyes[10].z - to.pose(in: s).eye.z) < 1e-6 && abs(eyes[10].x - to.pose(in: s).eye.x) < 1e-6)
+        // The point looked at does not: the tilt would lift the camera and swing it forward.
+        let looks = (0...10).map { Camera.between(from, to, Double($0) / 10).pose(in: s).look }
+        #expect(!straight(looks, tolerance: 1e-3), "the point looked at moves round the eye")
+        // The tilt itself changes evenly.
+        let tilts = (0...10).map { Camera.between(from, to, Double($0) / 10).tilt }
+        #expect(zip(tilts, tilts.dropFirst()).allSatisfy { abs(($1 - $0) - 9) < 1e-9 })
+        // A move that changes the plane and not the tilt moves the eye in a straight line too.
+        let level = Self.json.setting("/shots/dive/tilt", .number(90)).setting("/shots/dive/plane", nil)
+        let eLevel = try explainer(level)
+        let a = try camera(eLevel, "dive"), b = try camera(eLevel, "sky")
+        #expect(a.tilt == b.tilt && a.plane != b.plane)
+        #expect(straight((0...10).map { Camera.between(a, b, Double($0) / 10).pose(in: try! space(eLevel)).eye }))
+    }
+
+    @Test func theMoveIsTodaysMoveWhenTheTiltAndThePlaneStay() throws {
+        let e = try explainer()
+        let s = try space(e)
+        // On the ground at no tilt it is the flat camera's, as it was.
+        let a = try camera(e, "system")
+        let b = try camera(e, "dive")
+        let mid = Camera.between(a, b, 0.5)
+        #expect(mid.isSpatial == false && mid.blend == nil && mid.tilt == 0)
+        let cx = (a.view.midX + b.view.midX) / 2, cy = (a.view.midY + b.view.midY) / 2
+        #expect(abs(mid.view.midX - cx) < 1e-9 && abs(mid.view.midY - cy) < 1e-9)
+        #expect(abs(mid.view.width - (a.view.width * b.view.width).squareRoot()) < 1e-9)
+        // At one tilt the point looked at moves in a straight line, and the distance changes geometrically.
+        let one = try camera(e, "overview")
+        var other = one
+        other.view = other.view.offsetBy(dx: 200, dy: 100).insetBy(dx: 60, dy: 30)
+        other.focus = other.view
+        let (pa, pb) = (one.pose(in: s), other.pose(in: s))
+        let looks = (0...8).map { Camera.between(one, other, Double($0) / 8).pose(in: s).look }
+        #expect(straight(looks) && abs(looks[8].x - pb.look.x) < 1e-6)
+        let mid2 = Camera.between(one, other, 0.5).pose(in: s)
+        #expect(abs(mid2.distance - (pa.distance * pb.distance).squareRoot()) < 1e-9)
+        #expect(abs(mid2.look.x - (pa.look.x + pb.look.x) / 2) < 1e-9 && abs(mid2.look.y - (pa.look.y + pb.look.y) / 2) < 1e-9)
+        // The step's own camera is the shot's at both ends, and between them in space.
+        let step = try #require(e.resolved.steps.firstIndex { $0.name == "look" })
+        let lead = e.resolved.steps[step].lead
+        #expect(lead > 0)
+        let start = try #require(e.camera(step, at: e.film.cameraMove.at))
+        let end = try #require(e.camera(step, at: lead))
+        #expect(abs(start.pose(in: s).eye.x - from(e, "dive", s).eye.x) < 1e-6)
+        #expect(abs(end.pose(in: s).eye.z - from(e, "sky", s).eye.z) < 1e-6)
+        let halfway = try #require(e.camera(step, at: e.film.cameraMove.at + e.film.cameraMove.duration / 2))
+        #expect(halfway.blend != nil && halfway.tilt > 0 && halfway.tilt < 90)
+    }
+
+    func from(_ e: DocumentExplainer, _ shot: String, _ s: PlaneSpace) -> CameraPose { (try? camera(e, shot).pose(in: s)) ?? CameraPose(look: Vec3(0, 0, 0), distance: 1, heading: 0, tilt: 0, k: 1, centre: .zero) }
+
+    // MARK: the painter
+
+    @Test func aDocumentWithoutPlanesIsDrawnAsBeforeAndNeverInSpace() throws {
+        for doc in [DocumentFixture.subtraction, DocumentFixture.equalGroups] {
+            #expect(doc.planeSpace == nil)
+        }
+        let e = try DocumentExplainer(document: DocumentFixture.subtraction, problem: DocumentFixture.values(("a", 52), ("b", 17)))
+        for k in 0..<e.stepCount { #expect(e.still(after: k).space == nil && !PlaneStage.draws(e.still(after: k))) }
+        // A document that requires the capability is drawn in space where it places planes or tilts.
+        let planes = try explainer()
+        #expect(PlaneStage.draws(planes.still(after: 0)))
+        // One that requires it and places none is drawn in space only where a shot tilts.
+        let flat = Self.json.setting("/planes", nil).setting("/shots/sky", nil).setting("/steps/look", nil)
+            .setting("/sequence", try JSONValue.parse(#"["meet", "dive", "back"]"#))
+            .setting("/elements/card/plane", nil).setting("/elements/disc/plane", nil).setting("/elements/seeLabel/plane", nil)
+        let f = try explainer(flat)
+        #expect(!PlaneStage.draws(f.still(after: 1)) && PlaneStage.draws(f.still(after: 2)))
+    }
+
+    @Test func textStaysLevelAtTheSizeThePictureShowsItsPlaneAndStrokesNarrowWithDistance() throws {
+        let e = try explainer()
+        let s = try space(e)
+        let scene = e.still(after: 3)
+        #expect(scene.camera?.up == 270 && scene.camera?.tilt == 55)
+        // Text is not turned about its anchor to read upright, since it is drawn level where it is shown.
+        let label = try #require(scene.element("labelEarth"))
+        #expect(label.transform == .identity)
+        let plan = PlaneStage(
+            pose: try #require(scene.camera).pose(in: s), space: s,
+            drawing: StageDrawing(palette: ExplainerStyle.standard.palette(dark: true), fonts: .system), camera: try #require(scene.camera))
+        // The nearer label is drawn larger than the one farther off on the same ground.
+        // The camera faces west from the east, so a point farther west is farther off.
+        let near = try #require(plan.scale(at: CGPoint(x: 1000, y: 300), on: .ground))
+        let far = try #require(plan.scale(at: CGPoint(x: 300, y: 300), on: .ground))
+        #expect(near > far * 1.2, "\(near) against \(far)")
+        // A stroke of one width, painted on the ground, is narrower where it is farther.
+        func width(at x: CGFloat) throws -> CGFloat {
+            var p = Path()
+            p.move(to: CGPoint(x: x, y: 250))
+            p.addLine(to: CGPoint(x: x, y: 350))
+            let outline = p.strokedPath(StrokeStyle(lineWidth: 10))
+            return try #require(plan.project(outline, .identity, .ground, closing: true)).boundingRect.width
+        }
+        #expect(try width(at: 300) < width(at: 1000) * 0.8)
+    }
+
+    @Test func planesAreDrawnBackToFrontWhateverTheirDocumentOrder() throws {
+        let e = try explainer()
+        let s = try space(e)
+        let scene = e.still(after: 3)
+        let camera = try #require(scene.camera)
+        let plan = PlaneStage(pose: camera.pose(in: s), space: s,
+            drawing: StageDrawing(palette: ExplainerStyle.standard.palette(dark: true), fonts: .system), camera: camera)
+        // The ground is drawn before the panel that stands on it, seen from the front, from above and from level.
+        let moving = scene.elements.filter { $0.isVisible && !$0.fixed }
+        #expect(plan.order(moving) == [nil, "sky"])
+        // A plane lying above the ground is drawn after it when the eye is above both, and before it when below.
+        var stacked = s
+        stacked.planes["roof"] = PlanePlacement(at: CGPoint(x: 0, y: 0), height: 100)
+        stacked.planeOf["ceiling"] = "roof"
+        let ceiling = SceneElement("ceiling", .shape(.lines([CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 100)], closed: true), Paint(fill: .text)))
+        let above = PlaneStage(pose: camera.pose(in: stacked), space: stacked, drawing: plan.drawing, camera: camera)
+        #expect(above.order([ceiling] + moving.filter { stacked.plane(ofElement: $0.id) == nil }.prefix(1)) == [nil, "roof"])
+        var below = camera.pose(in: stacked)
+        below.look = Vec3(below.look.x, below.look.y, -500)
+        let under = PlaneStage(pose: below, space: stacked, drawing: plan.drawing, camera: camera)
+        #expect(under.order([ceiling] + moving.filter { stacked.plane(ofElement: $0.id) == nil }.prefix(1)) == ["roof", nil])
+    }
+
+    @Test func whatIsOutsideTheShotIsDimmedAsThePictureShowsItOnEveryPlane() throws {
+        let e = try explainer()
+        let s = try space(e)
+        // In the overview the standing panel, outside the shot, is dimmed, and the Earth, in it, is not.
+        let scene = e.still(after: 3)
+        let camera = try #require(scene.camera)
+        #expect(camera.dim > 0)
+        let plan = PlaneStage(pose: camera.pose(in: s), space: s,
+            drawing: StageDrawing(palette: ExplainerStyle.standard.palette(dark: true), fonts: .system), camera: camera)
+        #expect(plan.dimming(of: try #require(scene.element("earth"))) == 0)
+        #expect(plan.dimming(of: try #require(scene.element("disc"))) > 0)
+        // Looking at the panel, the Earth, which lies on the ground, is out of shot and dimmed, and the panel is not.
+        let sky = e.still(after: 2)
+        let skyCamera = try #require(sky.camera)
+        let there = PlaneStage(pose: skyCamera.pose(in: s), space: s,
+            drawing: StageDrawing(palette: ExplainerStyle.standard.palette(dark: true), fonts: .system), camera: skyCamera)
+        #expect(there.dimming(of: try #require(sky.element("disc"))) == 0)
+        #expect(there.dimming(of: try #require(sky.element("earth"))) > 0)
+        // During the move the dimming is between the two shots'.
+        let step = try #require(e.resolved.steps.firstIndex { $0.name == "look" })
+        let moving = try #require(e.scene(step: step, at: e.film.cameraMove.at + e.film.cameraMove.duration / 2).camera)
+        let between = PlaneStage(pose: moving.pose(in: s), space: s,
+            drawing: StageDrawing(palette: ExplainerStyle.standard.palette(dark: true), fonts: .system), camera: moving)
+        let earth = try #require(sky.element("earth"))
+        let before = PlaneStage(pose: try #require(e.still(after: 1).camera).pose(in: s), space: s, drawing: plan.drawing, camera: try #require(e.still(after: 1).camera))
+        let (d0, d1, dm) = (before.dimming(of: earth), there.dimming(of: earth), between.dimming(of: earth))
+        #expect(dm > min(d0, d1) - 1e-9 && dm < max(d0, d1) + 1e-9, "\(d0) \(dm) \(d1)")
+    }
+
+    @MainActor
+    @Test func aTiltedSceneIsDrawnThroughThePlanePainter() throws {
+        let e = try explainer()
+        let scene = e.still(after: 3)
+        func pixels(_ scene: Scene) throws -> [UInt8] {
+            let renderer = ImageRenderer(content: ExplainerStage(scene: scene).frame(width: 710, height: 400))
+            renderer.scale = 1
+            let image = try #require(renderer.cgImage)
+            let data = try #require(image.dataProvider?.data)
+            return Array(CFDataGetBytePtr(data)!.withMemoryRebound(to: UInt8.self, capacity: CFDataGetLength(data)) {
+                UnsafeBufferPointer(start: $0, count: CFDataGetLength(data))
+            })
+        }
+        let tilted = try pixels(scene)
+        var flat = scene
+        flat.space = nil
+        #expect(tilted != (try pixels(flat)), "the flat painter draws it differently")
+        #expect(Set(tilted).count > 8, "something is drawn")
+    }
+}
+
+extension CGPoint {
+    fileprivate func distance(to other: CGPoint) -> CGFloat { hypot(x - other.x, y - other.y) }
+}
