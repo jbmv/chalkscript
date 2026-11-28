@@ -27,6 +27,8 @@ enum StepPicture {
         var layout: String
         /// The appearance asked for and the one drawn in.
         var appearance: AppearanceUse
+        /// What the camera shows in the picture, and how much of the area the layout fills.
+        var camera: DocumentExplainer.CameraReport?
     }
 
     /// The longest the stand-in player's clock moves at once on its way to a moment, in seconds.
@@ -76,7 +78,10 @@ enum StepPicture {
         CGImageDestinationAddImage(out, image, nil)
         guard CGImageDestinationFinalize(out) else { return nil }
         let differs = drawn.map { abs($0 - ratio) >= 0.005 } ?? false
-        return Picture(png: data as Data, ratio: ratio, drawn: differs ? drawn : nil, layout: laid.shown.resolved.layout, appearance: appearance)
+        let clock = moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
+        let camera = laid.shown.cameraReport(step: step, at: clock, areaRatio: ratio)
+        return Picture(
+            png: data as Data, ratio: ratio, drawn: differs ? drawn : nil, layout: laid.shown.resolved.layout, appearance: appearance, camera: camera)
     }
 }
 #endif

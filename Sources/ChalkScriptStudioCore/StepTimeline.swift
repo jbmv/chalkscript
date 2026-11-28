@@ -116,11 +116,27 @@ enum StepTimeline {
             add(at, "\(f(at))-\(f(at + h.length)) held for the voice")
         }
 
+        // The camera's lead, which moves the camera to the step's shot before the step's own timeline
+        // (section 12.5), and where the shot follows a value, what it follows.
+        let following = explainer.cameraFollowing(step: k)
+        if step.lead > 0 {
+            var row = "0-\(f(step.lead)) camera moves to " + (step.shot ?? "the whole drawing")
+            if let following {
+                row += ", framed at \(following.value) \(Canonical.number(following.from))"
+            } else if explainer.resolved.camera, !changes.isEmpty {
+                row += ", framed over " + changes.map { "\($0.name) \(Canonical.number($0.from)) to \(Canonical.number($0.to))" }.joined(separator: ", ")
+            }
+            add(0, row)
+        }
+
         for a in step.actions where a.verb != "say" {
             let start = played.played(a.start, starting: true)
             let end = played.played(a.end, starting: false)
             guard a.verb == "each" else {
                 add(start, actionText(a, played, changes))
+                if let following, a.value == following.value, abs(a.start - following.start) < 1e-9 {
+                    add(start, cameraText(following, start: start, end: end))
+                }
                 continue
             }
             var head = "\(f(start))-\(f(end)) \(a.name) each \(targets(a.targets)), \(a.iterations.count) times"
@@ -183,6 +199,14 @@ enum StepTimeline {
         if a.stagger > 0 { row += ", one every \(f(a.stagger))" }
         if let text = a.text, ["tag", "set", "appear"].contains(a.verb) { row += " " + quoted(text.shown) }
         return row
+    }
+
+    /// The row of a camera that follows a value: the span of the change, and how far the view goes.
+    private static func cameraText(_ c: DocumentExplainer.CameraFollowing, start: Double, end: Double) -> String {
+        func size(_ r: CGRect) -> String { "\(Int(r.width.rounded())) by \(Int(r.height.rounded()))" }
+        let ratio = c.lastView.width / max(c.firstView.width, 1e-9)
+        let zoom = ratio >= 1 ? "zooming out \(f(ratio)) times" : "zooming in \(f(1 / ratio)) times"
+        return "\(f(start))-\(f(end)) camera follows \(c.value) in \(c.shot): view \(size(c.firstView)) to \(size(c.lastView)) at the end, \(zoom)"
     }
 
     private static func lineText(_ s: Played.Said, who: String) -> String {

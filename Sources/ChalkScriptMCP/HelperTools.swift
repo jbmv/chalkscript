@@ -53,7 +53,7 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"show","description":"Play a step in the window: the first without step, the current problem without problem. Returns its timeline. With image, also a picture at second at or of its end (ratio, appearance) and the values it changes.",
+    {"name":"show","description":"Play a step in the window: the first without step, the current problem without problem. Returns its timeline. With image, also a picture at second at or of its end (ratio, appearance), its values and the camera.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":"number","minimum":0},"image":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. Its name comes from the title; name sets one, from copies a document. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
@@ -230,6 +230,17 @@ public enum HelperTools {
                     if case .number(let n) = m.value { return "\(m.key) \(n)" }
                     return nil
                 }.joined(separator: ", ")
+            }
+            if result["image"] != nil, let camera = result["camera"]?.object {
+                var parts: [String] = []
+                if let shot = camera["shot"]?.string { parts.append(shot + (camera["follows"]?.string.map { " following \($0)" } ?? "")) }
+                if let view = camera["view"]?.array {
+                    let numbers = view.compactMap { v -> String? in if case .number(let n) = v { return n } else { return nil } }
+                    if numbers.count == 4 { parts.append("view \(numbers[0]) \(numbers[1]) \(numbers[2]) by \(numbers[3])") }
+                }
+                if case .number(let scale)? = camera["scale"] { parts.append("scale \(scale)") }
+                if case .number(let fills)? = camera["fills"] { parts.append("fills \(fills) of the area") }
+                if !parts.isEmpty { text += "; camera " + parts.joined(separator: ", ") }
             }
             if let timeline = result["timeline"]?.string, !timeline.isEmpty { text += "\n" + timeline }
             var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]

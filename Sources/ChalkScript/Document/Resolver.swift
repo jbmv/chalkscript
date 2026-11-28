@@ -394,6 +394,15 @@ final class Resolver: EvaluationScope {
 
     // MARK: the watched part
 
+    /// The numbers the `vars` that a `set` changes hold now.
+    func currentValues() -> [String: Double] {
+        var out: [String: Double] = [:]
+        for name in following.changing {
+            if case let .number(n)? = try? value(of: name) { out[name] = n }
+        }
+        return out
+    }
+
     func resolve() throws(EvalFailure) -> ResolvedExplainer {
         let size = try drawingSize()
         let cameraOn = root["layouts"]?[layout]?["camera"] == .bool(true)
@@ -407,6 +416,10 @@ final class Resolver: EvaluationScope {
         var steps: [ResolvedStep] = []
         var holding: String? = root["opening"]?.string
         let frames = cameraOn ? CameraFraming(self, size: size) : nil
+        // The values the document starts with, and the frame the camera holds when the step before was
+        // framed over its changes; nil where it holds its shot's frame at the values now.
+        let initialValues = currentValues()
+        var heldFrame: CameraFraming.Frame?
         for name in doc.sequence {
             let own = root["steps"]?[name]?.object ?? JSONObject()
             if !(try truth(DocumentPath.join("/steps", name, "when"))) { continue }
@@ -418,9 +431,6 @@ final class Resolver: EvaluationScope {
                 own[key] ?? (key == "when" ? nil : base.flatMap { root["steps"]?[$0]?[key] })
             }
             let shot = value("shot")?.string ?? holding
-            var lead = 0.0
-            if let frames, try frames.frame(holding) != frames.frame(shot) { lead = cameraAt + cameraDuration }
-            holding = shot
 
             // The actions, timed in their own order of dependency.
             stepActions = [:]
@@ -435,6 +445,32 @@ final class Resolver: EvaluationScope {
             // already timed; listed in the document's order.
             for k in timingOrder(actionObject.keys) { _ = try resolveTopLevel(k) }
             let actions = actionObject.keys.compactMap { resolvedActions[$0] }
+
+            // The camera's lead: a move if the shot frames differently from the one the camera holds
+            // (section 12.5). A step in which a `set` changes a value is framed over every checked
+            // value of its changes, as the film frames it (section 10.3), and the camera holds that
+            // frame when the next step begins. A shot that follows a value the step changes is framed
+            // at the value as it begins, and the camera then holds it framed at the value as it ends
+            // (section 10.4).
+            var lead = 0.0
+            if let frames {
+                let carried = currentValues()
+                let to: CameraFraming.Frame
+                var next: CameraFraming.Frame?
+                if let followed = try followedChange(step: name, shot: shot, actions: actions, carried: carried, initial: initialValues, size: size) {
+                    to = followed.frames[0]
+                    next = followed.frames[followed.frames.count - 1]
+                } else {
+                    let samples = ChangeSpan.samples(carried: carried, initial: initialValues, ChangeSpan.of(actions, from: carried).map(\.span))
+                    to = try frames.frame(shot, over: samples)
+                    next = samples.isEmpty ? nil : to
+                }
+                let held: CameraFraming.Frame
+                if let heldFrame { held = heldFrame } else { held = try frames.frame(holding) }
+                if held != to { lead = cameraAt + cameraDuration }
+                heldFrame = next
+            }
+            holding = shot
 
             let durationPath = source("duration") + "/duration"
             let latest = actions.map(\.end).max() ?? 0

@@ -547,6 +547,24 @@ struct ShowResultTextTests {
             == "showing trade (3 of 7); the picture is at ratio 1.1 in the layout stage, drawn dark; the document is not made for light")
     }
 
+    @Test func theCameraIsNamedAfterTheValuesWithItsViewScaleAndHowMuchOfTheAreaItFills() throws {
+        var result: JSONObject = ["step": .string("grow"), "index": .int(2), "count": .int(2),
+                                  "image": .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")]),
+                                  "ratio": .number("1.1"), "layout": .string("stage"), "appearance": .string("light"), "at": .number("2.9"),
+                                  "values": .object(["g": .number("0.5709")]),
+                                  "camera": .object(["shot": .string("close"), "follows": .string("g"),
+                                                     "view": .array([.number("233.8"), .number("250.2"), .number("332.4"), .number("207.8")]),
+                                                     "scale": .number("2.41"), "fills": .number("0.69")])]
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing grow (2 of 2); the picture is at 2.9 s of the step, at ratio 1.1 in the layout stage, drawn light; values g 0.5709; "
+            + "camera close following g, view 233.8 250.2 332.4 by 207.8, scale 2.41, fills 0.69 of the area")
+        // Without the camera, only how much of the area the layout fills; and no picture, no camera.
+        result["camera"] = .object(["fills": .number("0.9")])
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string?.hasSuffix("; camera fills 0.9 of the area") == true)
+        result["image"] = nil
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string == "showing grow (2 of 2)")
+    }
+
     @Test func aPictureAtAMomentSaysWhichMoment() throws {
         let prepared = try HelperTools.prepare("show", ["doc": .string("clock"), "at": .number("9.8"), "image": .bool(true)]).get()
         #expect(prepared.params["at"] == .number("9.8"))
