@@ -312,19 +312,62 @@ extension StudioModel {
         }
         if let seen = c.seen {
             camera["texts"] = .array(seen.texts.map { .object(["id": .string($0.id), "size": rounded($0.size, 10)]) })
-            camera["hidden"] = .array(seen.hidden.map { h in
-                var object: WireObject = ["id": .string(h.id)]
-                switch h.why {
-                case let .behindPlane(plane, by):
-                    object["why"] = .string("behind \(plane.map { "the plane \($0)" } ?? "the ground"), under \(by)")
-                case .outsideThePicture: object["why"] = .string("outside the picture")
-                case .behindTheCamera: object["why"] = .string("behind the camera")
-                }
-                if h.dimming >= 0.05 { object["dimmed"] = rounded(h.dimming, 100) }
-                return .object(object)
-            })
+            camera["hidden"] = hiddenObject(seen.hidden)
         }
         return camera
+    }
+
+    /// How many entries of what a tilted shot does not see `hidden` names (section 6.6 of the helper protocol).
+    static let hiddenNamed = 4
+    /// From how many instances of one element that cannot be seen they are named as one entry.
+    static let hiddenGroupedFrom = 3
+
+    /// What a shot seen in space does not see, short: the number of instances, and a few entries, a group of
+    /// instances of one element named by the element where several of it are not seen. A grid behind the camera
+    /// is one entry, not a line for each of its lines.
+    static func hiddenObject(_ hidden: [SpaceReport.Hidden]) -> WireJSON {
+        func why(_ h: SpaceReport.Hidden) -> String {
+            switch h.why {
+            case let .behindPlane(plane, by): "behind \(plane.map { "the plane \($0)" } ?? "the ground"), under \(by)"
+            case .outsideThePicture: "outside the picture"
+            case .behindTheCamera: "behind the camera"
+            }
+        }
+        /// `grid.3` is of the element `grid`, as `grid[3]` is.
+        func element(_ id: String) -> String {
+            if id.hasSuffix("]"), let open = id.lastIndex(of: "["), id[id.index(after: open)...].dropLast().allSatisfy(\.isNumber) {
+                return String(id[..<open])
+            }
+            if let dot = id.lastIndex(of: "."), id[id.index(after: dot)...].allSatisfy(\.isNumber), id.index(after: dot) < id.endIndex {
+                return String(id[..<dot])
+            }
+            return id
+        }
+        // Instances of one element not seen for the same reason, in the order the first of each is drawn.
+        var groups: [(key: String, element: String, why: String, ids: [String], dimming: Double)] = []
+        for h in hidden {
+            let name = element(h.id), reason = why(h), key = name + "\n" + reason
+            if let k = groups.firstIndex(where: { $0.key == key }) {
+                groups[k].ids.append(h.id)
+                groups[k].dimming = max(groups[k].dimming, h.dimming)
+            } else {
+                groups.append((key, name, reason, [h.id], h.dimming))
+            }
+        }
+        // The groups first, the larger first, then the other instances in the order drawn.
+        func entry(_ id: String, count: Int?, _ reason: String, _ dimming: Double) -> WireObject {
+            var object: WireObject = ["id": .string(id)]
+            if let count { object["count"] = .number(String(count)) }
+            object["why"] = .string(reason)
+            if dimming >= 0.05 { object["dimmed"] = rounded(dimming, 100) }
+            return object
+        }
+        let grouped = groups.filter { $0.ids.count >= hiddenGroupedFrom }.enumerated()
+            .sorted { ($0.element.ids.count, $1.offset) > ($1.element.ids.count, $0.offset) }.map(\.element)
+        let singles = hidden.filter { h in !grouped.contains { $0.key == element(h.id) + "\n" + why(h) } }
+        let named = grouped.map { entry($0.element, count: $0.ids.count, $0.why, $0.dimming) }
+            + singles.map { entry($0.id, count: nil, why($0), $0.dimming) }
+        return .object(["count": .number(String(hidden.count)), "named": .array(named.prefix(hiddenNamed).map { .object($0) })])
     }
 
     private static func string(_ params: WireObject, _ key: String, required: Bool = true) throws(MethodError) -> String? {

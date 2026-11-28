@@ -1774,7 +1774,7 @@ struct TiltedShowTests {
         // The texts the picture shows, with the size each is drawn at, and what cannot be seen, with why.
         let texts = try #require(camera["texts"]?.array)
         #expect(texts.contains { $0["id"] == .string("seeLabel") }, "\(texts)")
-        let hidden = try #require(camera["hidden"]?.array)
+        let hidden = try #require(camera["hidden"]?["named"]?.array)
         #expect(hidden.contains { $0["id"] == .string("labelEarth") && $0["why"] != nil && $0["dimmed"] != nil }, "\(hidden)")
         // A flat shot has none of these.
         let flat = try show(model, #"{"doc":"sky","step":"meet","image":true}"#)
@@ -1788,5 +1788,33 @@ struct TiltedShowTests {
         #expect(eyes[0].count == 3 && abs(eyes[0][0] - 790) < 5 && abs(eyes[2][0] - 837.6) < 5, "\(eyes)")
         let (first, second) = ((eyes[1][0] - eyes[0][0]) / (eyes[1][2] - eyes[0][2]), (eyes[2][0] - eyes[1][0]) / (eyes[2][2] - eyes[1][2]))
         #expect(abs(first - second) < 0.02 && eyes.allSatisfy { abs($0[1] - 260) < 0.1 }, "the eye keeps to one line: \(eyes)")
+    }
+
+    /// A grid of lines standing behind the camera as it looks west from the ground.
+    private func projectWithGridBehind() throws -> TemporaryProject {
+        let wall = #""wall":{"kind":"line","repeat":12,"from":["1100 + 40 * i",0],"to":["1100 + 40 * i",800],"ink":"line","width":2,"z":-5},"#
+        let text = source.replacingOccurrences(of: #""orbit":{"#, with: wall + #""orbit":{"#)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("grid-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("sky.explainer")
+        try Data(text.utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        return try TemporaryProject(examples: [file])
+    }
+
+    @Test func aGridBehindTheCameraIsOneEntryWithItsCountNotAnEntryForEachLine() throws {
+        let model = try openModel(try projectWithGridBehind())
+        let r = try show(model, #"{"doc":"sky","step":"look","image":true}"#)
+        let hidden = try #require(r["camera"]?["hidden"]?.object)
+        let named = try #require(hidden["named"]?.array)
+        let walls = try #require(named.first { $0["id"] == .string("wall") }, "\(named)")
+        #expect(walls["count"] == .number("12") && walls["why"] == .string("behind the camera"), "\(walls)")
+        // The number is of instances, the grid's twelve among them, and what is named is a few.
+        let count = try #require(hidden["count"]?.int)
+        #expect(count >= 12 && named.count <= 4, "\(hidden)")
+        #expect(!named.contains { $0["id"]?.string?.hasPrefix("wall[") == true }, "\(named)")
+        // A shot that hides nothing has no `hidden`.
+        let flat = try show(model, #"{"doc":"sky","step":"meet","image":true}"#)
+        #expect(flat["camera"]?["hidden"] == nil)
     }
 }

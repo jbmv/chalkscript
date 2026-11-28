@@ -259,12 +259,15 @@ public enum HelperTools {
                     }
                     text += "\ntext sizes drawn: " + each.joined(separator: ", ") + (texts.count > 12 ? ", and \(texts.count - 12) more" : "")
                 }
-                if let hidden = camera["hidden"]?.array, !hidden.isEmpty {
-                    let each = hidden.prefix(12).compactMap { h -> String? in
+                if let hidden = camera["hidden"]?.object, let count = hidden["count"]?.int, count > 0 {
+                    var named = 0
+                    let each = (hidden["named"]?.array ?? []).compactMap { h -> String? in
                         guard let id = h["id"]?.string, let why = h["why"]?.string else { return nil }
-                        return "\(id) \(why)" + (h["dimmed"] != nil ? " (dimmed)" : "")
+                        let of = h["count"]?.int
+                        named += of ?? 1
+                        return (of.map { "\($0) of " } ?? "") + "\(id) \(why)" + (h["dimmed"] != nil ? " (dimmed)" : "")
                     }
-                    text += "\nnot seen: " + each.joined(separator: "; ") + (hidden.count > 12 ? "; and \(hidden.count - 12) more" : "")
+                    text += "\nnot seen (\(count)): " + each.joined(separator: "; ") + (count > named ? "; and \(count - named) more" : "")
                 }
             }
             if let edges = result["edges"]?.array { text += "\n" + edgesText(edges) }

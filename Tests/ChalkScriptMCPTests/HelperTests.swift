@@ -575,13 +575,15 @@ struct ShowResultTextTests {
                                                      "fills": .number("1"), "eye": point("837.6", "260", "182.5"), "looksAt": point("295", "260", "182.5"),
                                                      "lens": .number("40"),
                                                      "texts": .array([.object(["id": .string("seeLabel"), "size": .number("43.4")])]),
-                                                     "hidden": .array([.object(["id": .string("labelFar"), "why": .string("behind the plane sky, under card")]),
-                                                                       .object(["id": .string("earth"), "why": .string("outside the picture"), "dimmed": .number("0.45")])])])]
+                                                     "hidden": .object(["count": .number("22"), "named": .array([
+                                                         .object(["id": .string("grid"), "count": .number("18"), "why": .string("behind the camera")]),
+                                                         .object(["id": .string("labelFar"), "why": .string("behind the plane sky, under card")]),
+                                                         .object(["id": .string("earth"), "why": .string("outside the picture"), "dimmed": .number("0.45")])])])])]
         let text = try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
         #expect(text == "showing look (3 of 4); camera sky, view 1 2 3 by 4, fills 1 of the area, tilt 90 on the plane sky, facing 270, "
             + "eye at 837.6, 260, 182.5 high, looking at 295, 260, 182.5 high, lens 40\n"
             + "text sizes drawn: seeLabel 43.4\n"
-            + "not seen: labelFar behind the plane sky, under card; earth outside the picture (dimmed)", "\(String(describing: text))")
+            + "not seen (22): 18 of grid behind the camera; labelFar behind the plane sky, under card; earth outside the picture (dimmed); and 2 more", "\(String(describing: text))")
     }
 
     @Test func aPictureAtAMomentSaysWhichMoment() throws {

@@ -608,7 +608,8 @@ nothing else may run while a `frame` moves, though a `say` may; start the next a
 `frame`. In `open`, or with no profile, an action that does, such as gears turning while the camera goes round them,
 plays and reads with one warning at the `frame` that names each action. A wait for the voice or a mark may be at a `frame`'s start
 but not inside its move (a `motion` finding, as above). Two `frame`s may not start together or overlap in any profile. The step's still, and the start of the next step, are on the last `frame`'s shot, and a next step
-with no `shot` stays there. A step that cuts with `"camera": "cut"` cuts only its first move. In a step
+with no `shot` stays there. Reduce Motion shows a step as its one still, on that last view, so
+the views a step's camera passes through before it are not seen: split the step, one view to each, where each must be seen. A step that cuts with `"camera": "cut"` cuts only its first move. In a step
 whose shot follows a value, a `frame` comes after the change. `show` lists each `frame` as `1-1.9 camera
 moves to earth (zoom)`. To see where the camera
 
@@ -681,8 +682,9 @@ then move the camera; in `open` it plays and reads with one `motion` warning at 
 
 Check a tilted shot without watching it. `show` with `image` returns the `camera` of a shot seen in space with `tilt`,
 `plane`, `eye` and `looksAt` (each `[x, y, height]`), `lens`, `texts` (each text's id and the size it is drawn at) and
-`hidden` (each element that cannot be seen, and what covers it or whether it is outside the picture or behind the
-camera, with `dimmed` where it is out of shot and meant to be dim). The timeline's row for the move says where the camera
+`hidden` (the number of instances that cannot be seen, and a few of them by name with what covers each or whether it
+is outside the picture or behind the camera, with `dimmed` where it is out of shot and meant to be dim; the instances of one
+element that share a reason, such as the lines of a grid behind the camera, are one entry with their `count`). The timeline's row for the move says where the camera
 stands at each end: `0-0.9 camera tilts to sky (tilt 0 to 90, facing 270); stands at 790, 260, 120.9 high to 837.6,
 260, 182.5 high`. To stand the camera at the Earth when it looks level at the panel, read `eye` of the panel's shot,
 and set the panel's `at` so that its `x` is the Earth's: the panel stands the camera's distance west of it. The
