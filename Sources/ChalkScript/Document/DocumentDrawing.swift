@@ -48,6 +48,10 @@ enum InstanceShape: Equatable, Sendable {
 struct DrawnInstance: Sendable {
     var instance: DocumentInstance
     var shape: InstanceShape
+    /// The element's own `z` (section 9.1), and the `z` the instance is drawn at: the same, but for a
+    /// group that gives none, which is drawn at the highest of its members' (section 9.6).
+    var z = 0.0
+    var layer = 0.0
     /// The instance's reference point at its place (section 9.1).
     var reference: CGPoint
     var bounds: CGRect
@@ -435,3 +439,4 @@ struct DocumentRoles: Sendable {
         return colours[name].map { .document($0) }
     }
 }
+

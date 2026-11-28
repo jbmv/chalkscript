@@ -34,6 +34,9 @@ public struct DocumentFinding: Equatable, Hashable, Sendable, CustomStringConver
         case range
         /// A declaration of the areas the document is made for that disagrees with its layouts.
         case areas
+        /// A draw order that no layer can keep: an instance outside a group that overlaps, as drawn, a
+        /// member its own `z` would put on the other side of it. Always a warning (section 9.6).
+        case order
         /// A patch refused.
         case patch
         /// A colour a person may not see, or tell from another colour drawn with it, or no
