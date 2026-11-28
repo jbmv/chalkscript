@@ -53,6 +53,16 @@ enum StepPicture {
         return player.scene
     }
 
+    /// The instances at an edge of the picture `png` makes, found without drawing it; nil where the layout has no
+    /// camera or the shot is seen in space.
+    @MainActor
+    static func edges(_ explainer: DocumentExplainer, step: Int, at moment: Double? = nil, reduceMotion: Bool = false, ratio: Double) -> [PictureEdge]? {
+        let area = Shapes.area(ratio: ratio, longerSide: longerSide)
+        guard let laid = ShapedExplainer(explainer, ratio: ratio).laidOutExplainer(for: area) as? ShapedExplainer else { return nil }
+        let clock = reduceMotion ? .infinity : moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
+        return laid.shown.pictureEdges(step: step, at: clock)
+    }
+
     /// The picture of step `step`: its still, or, with `moment`, the picture that many seconds
     /// into it as played. With `reduceMotion` it is the picture a player with Reduce Motion on
     /// shows while the step plays, at `moment` or at the step's start.

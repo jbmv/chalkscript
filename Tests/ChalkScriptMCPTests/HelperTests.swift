@@ -611,6 +611,25 @@ struct ShowResultTextTests {
             == "showing grow (2 of 2); timeline and picture as Reduce Motion shows the step; the picture is at ratio 1.1; values g 1")
     }
 
+    @Test func whatLiesAtThePicturesEdgeIsListedAndNothingIsSaidSo() throws {
+        func edge(_ id: String, _ side: String, _ distance: String) -> JSONValue {
+            .object(["id": .string(id), "side": .string(side), "distance": .number(distance)])
+        }
+        var result: JSONObject = ["step": .string("pick"), "index": .int(4), "count": .int(8),
+                                  "edges": .array([edge("moonLit[6]", "top", "0"), edge("orbDark[6]", "top", "-5.2")])]
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing pick (4 of 8)\nat the picture's edge, in units inside it, negative where cut: moonLit[6] top 0; orbDark[6] top -5.2")
+        result["edges"] = .array([])
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string
+            == "showing pick (4 of 8)\nnothing is at the picture's edge")
+        // The slide is part of the camera's line.
+        result["image"] = .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")])
+        result["camera"] = .object(["shot": .string("disc"), "scale": .number("1.5"), "slid": .array([.number("30"), .number("0")]),
+                                    "fills": .number("1")])
+        #expect(try #require(HelperTools.render("show", .object(result))).content[0]["text"]?.string?.contains(
+            "camera disc, scale 1.5, slid 30, 0 off the middle of its region, fills 1 of the area") == true)
+    }
+
     @Test func showSendsTheAppearanceAsked() throws {
         let prepared = try HelperTools.prepare("show", ["doc": .string("subtraction"), "appearance": .string("dark"), "image": .bool(true)]).get()
         #expect(prepared.params["appearance"] == .string("dark"))

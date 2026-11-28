@@ -179,6 +179,7 @@ extension StudioModel {
                     }
                     if let scale = c.scale { camera["scale"] = rounded(scale, 100) }
                     if c.up != 0 { camera["up"] = rounded(c.up, 10) }
+                    if let slid = c.slid { camera["slid"] = .array([rounded(Double(slid.dx), 10), rounded(Double(slid.dy), 10)]) }
                     camera["fills"] = rounded(c.fills, 100)
                     // A shot seen in space: where the camera stands and looks, and what it shows (section 6.6).
                     if let space = c.space {
@@ -206,6 +207,14 @@ extension StudioModel {
                     reply["camera"] = .object(camera)
                 }
                 if picture.appearance.differs { reply["notMadeFor"] = .string(picture.appearance.asked.rawValue) }
+            }
+            // What lies at an edge of the picture, nearest first, whether or not the picture is asked for; empty
+            // when nothing does, and absent where the layout has no camera or the shot is seen in space.
+            if let e = shaped?.made, let edges = StepPicture.edges(e, step: shown.index, at: moment, reduceMotion: reduceMotion, ratio: shape) {
+                reply["edges"] = .array(edges.map {
+                    .object(["id": .string($0.id), "side": .string($0.side.rawValue),
+                             "distance": .number(Canonical.number(($0.distance * 10).rounded() / 10 + 0))])
+                })
             }
             note("show \(name) \(shown.step)", client: client)
             return .object(reply)

@@ -53,7 +53,7 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"show","description":"Play a step in the window: by default the first, for the current problem. Returns its timeline. With image, a picture at second at or of its end, values, camera. reduceMotion: as Reduce Motion shows it.",
+    {"name":"show","description":"Play a step in the window. Returns its timeline and what lies at the picture's edge. With image, a picture at second at, or of its end, with values and camera. reduceMotion: as Reduce Motion shows it.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":"number","minimum":0},"image":{"type":"boolean"},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. Its name comes from the title; name sets one, from copies a document. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
@@ -245,6 +245,10 @@ public enum HelperTools {
                     if numbers.count == 4 { parts.append("view \(numbers[0]) \(numbers[1]) \(numbers[2]) by \(numbers[3])") }
                 }
                 if case .number(let scale)? = camera["scale"] { parts.append("scale \(scale)") }
+                if let slid = camera["slid"]?.array {
+                    let numbers = slid.compactMap { v -> String? in if case .number(let n) = v { return n } else { return nil } }
+                    if numbers.count == 2 { parts.append("slid \(numbers[0]), \(numbers[1]) off the middle of its region") }
+                }
                 if case .number(let fills)? = camera["fills"] { parts.append("fills \(fills) of the area") }
                 // A shot seen in space: the tilt, where the camera stands and looks, and the lens.
                 func point(_ key: String) -> String? {
@@ -273,6 +277,16 @@ public enum HelperTools {
                     }
                     text += "\nnot seen: " + each.joined(separator: "; ") + (hidden.count > 12 ? "; and \(hidden.count - 12) more" : "")
                 }
+            }
+            if let edges = result["edges"]?.array {
+                let each = edges.prefix(12).compactMap { e -> String? in
+                    guard let id = e["id"]?.string, let side = e["side"]?.string, case .number(let distance)? = e["distance"] else { return nil }
+                    return "\(id) \(side) \(distance)"
+                }
+                text += edges.isEmpty
+                    ? "\nnothing is at the picture's edge"
+                    : "\nat the picture's edge, in units inside it, negative where cut: " + each.joined(separator: "; ")
+                        + (edges.count > 12 ? "; and \(edges.count - 12) more" : "")
             }
             if let timeline = result["timeline"]?.string, !timeline.isEmpty { text += "\n" + timeline }
             var content: [JSONValue] = [.object(["type": .string("text"), "text": .string(text)])]

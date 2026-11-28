@@ -400,7 +400,7 @@ struct CameraFraming {
     }
 
     func frame(_ shot: String?) throws(EvalFailure) -> Frame {
-        guard let shot, let spec = resolver.root["shots"]?[shot]?.object else { return framing(drawing, focused: false) }
+        guard let shot, let spec = resolver.root["shots"]?[shot]?.object else { return whole(margin: resolver.cameraMargin) }
         let p = DocumentPath.join("/shots", shot)
         guard resolver.doc.requires.contains("drawing.planes") else { return try flatFrame(spec, p) }
         let plane = spec["plane"]?.string.flatMap { $0 == PlaneSpace.ground ? nil : $0 }
@@ -487,8 +487,8 @@ struct CameraFraming {
                 width: try resolver.number(p + "/region/2", what: "width"), height: try resolver.number(p + "/region/3", what: "height"))
             region = region.map { $0.union(r) } ?? r
         }
-        guard let r = region else { return framing(drawing, focused: false) }
         let margin = try resolver.number(p + "/margin", default: resolver.cameraMargin, what: "margin")
+        guard let r = region else { return whole(margin: margin) }
         let grown = r.insetBy(dx: -margin, dy: -margin)
         // A shot whose region contains the drawing's extent dims nothing.
         var f = framing(grown, focused: !grown.contains(drawing))
@@ -515,12 +515,12 @@ struct CameraFraming {
         let extent = turnedExtent(up)
         let f: Frame
         var grown: CGRect?
+        let margin = try resolver.number(p + "/margin", default: resolver.cameraMargin, what: "margin")
         if let r = region {
-            let margin = try resolver.number(p + "/margin", default: resolver.cameraMargin, what: "margin")
             grown = r.insetBy(dx: -margin, dy: -margin)
             f = framing(grown!, within: extent, focused: !grown!.contains(extent))
         } else {
-            f = framing(extent, within: extent, focused: false)
+            f = framing(extent.insetBy(dx: -margin, dy: -margin), within: extent, focused: false)
         }
         return Frame(view: Camera.held(f.view, up: up), region: f.region.map { Camera.held($0, up: up) }, up: up, core: region, grown: grown)
     }
@@ -530,6 +530,10 @@ struct CameraFraming {
     func turnedExtent(_ up: Double) -> CGRect {
         Self.extent(resolver, samples: extentSamples, up: up) ?? Camera.box(drawing, up: up)
     }
+
+    /// The drawing's extent grown by `margin`, which a shot with no region and a step with no shot frame, so
+    /// that nothing lies on the edge of the picture (section 10.3).
+    func whole(margin: Double) -> Frame { framing(drawing.insetBy(dx: -margin, dy: -margin), focused: false) }
 
     /// The region grown about its middle to the viewport's shape and, where it fits, slid to lie
     /// inside the box round the drawing's extent and the region; centred on that box where it
@@ -654,5 +658,125 @@ enum TextExtent {
         var leading: CGFloat = 0
         let width = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
         return (width, ascent + descent + leading)
+    }
+}
+
+// MARK: what lies at the edge of the picture
+
+/// An instance the picture shows at, or a sliver past, one of its edges, undimmed (EXP-18).
+public struct PictureEdge: Equatable, Sendable {
+    public enum Side: String, Sendable { case left, right, top, bottom }
+
+    /// The instance as a document names it, such as `moonLit[6]`.
+    public var id: String
+    public var side: Side
+    /// How far inside the edge the instance's box lies, in the drawing's units; negative where the edge cuts it.
+    public var distance: Double
+}
+
+/// Where each instance a scene draws lies against the edges of its picture, taken from the boxes the
+/// stage draws and not from the document's own bounds, so that a stroke's width, a text's size and a
+/// turned shape count as they are seen.
+enum PictureEdges {
+    /// An instance within this share of the picture's shorter side of an edge, on the inside, is at it.
+    static let touching = 0.01
+    /// An instance an edge cuts by a share of its own size between these is a cut that was probably not meant: a
+    /// smaller cut is a stroke running off the picture, and a larger one an instance entering or leaving it.
+    static let cut = 0.02...0.5
+
+    struct Item {
+        var id: String
+        /// The box the instance covers in the picture, in the scene's units; nil without a camera.
+        var box: CGRect?
+        /// The box it covers in the drawing's units, before the camera.
+        var drawn: CGRect
+        var opacity: Double
+        var dimming: Double
+    }
+
+    /// The instance `id` of a scene element as a document writes it: `moon.6` is `moon[6]`.
+    static func name(_ id: String) -> String {
+        var out = ""
+        for part in id.split(separator: ".", omittingEmptySubsequences: false) {
+            if !out.isEmpty, Int(part) != nil { out += "[\(part)]" } else { out += (out.isEmpty ? "" : ".") + part }
+        }
+        return out
+    }
+
+    /// Every visible instance of `scene` that is not fixed, a group's members one by one, other than the
+    /// ones of the elements in `excluding`.
+    static func items(_ scene: Scene, excluding: Set<String> = []) -> [Item] {
+        let camera = scene.camera
+        var out: [Item] = []
+        func visit(_ e: SceneElement, _ outer: CGAffineTransform, _ opacity: Double, _ dimming: Double, fixed: Bool) {
+            guard e.isVisible, !fixed, !e.fixed, !excluding.contains(String(e.id.split(separator: ".").first ?? "")) else { return }
+            let t = e.transform.concatenating(outer)
+            let o = opacity * e.opacity
+            if case let .group(children) = e.kind {
+                for c in children { visit(c, t, o, dimming, fixed: fixed) }
+                return
+            }
+            guard let drawn = box(e, through: t, camera: nil) else { return }
+            out.append(Item(id: e.id, box: camera.flatMap { box(e, through: t.concatenating($0.transform), camera: $0) }, drawn: drawn, opacity: o, dimming: dimming))
+        }
+        for e in scene.elements { visit(e, .identity, 1, camera?.dimming(of: e) ?? 0, fixed: false) }
+        return out
+    }
+
+    /// The box `e` covers where `m` takes its drawing: the box round its outline and half its stroke, its text as
+    /// set, or its arrow with its head. With `camera`, `m` ends in its transform, and a text in a turned picture
+    /// stays level about its anchor, as the stage turns it back.
+    private static func box(_ e: SceneElement, through m: CGAffineTransform, camera: Camera?) -> CGRect? {
+        func around(_ points: [CGPoint]) -> CGRect? {
+            guard let f = points.first else { return nil }
+            return points.dropFirst().reduce(CGRect(origin: f, size: .zero)) { $0.union(CGRect(origin: $1, size: .zero)) }
+        }
+        let k = hypot(m.a, m.b)
+        switch e.kind {
+        case let .shape(outline, paint):
+            let half = paint.stroke != nil && paint.progress > 0 ? paint.width / 2 : 0
+            return StageDrawing.path(outline).applying(m).boundingRect.insetBy(dx: -half * k, dy: -half * k)
+        case let .words(text, set):
+            let anchor = set.anchor == .leading ? "start" : set.anchor == .trailing ? "end" : "middle"
+            let local = TextExtent.box(text, at: set.at, size: set.size, display: set.display, anchor: anchor)
+            guard let camera, camera.up != 0 else { return local.applying(m) }
+            let at = set.at.applying(m)
+            return CGRect(x: at.x + (local.minX - set.at.x) * k, y: at.y + (local.minY - set.at.y) * k, width: local.width * k, height: local.height * k)
+        case let .arrow(points, _, _):
+            let width = e.strokeWidth ?? Components.tradeWidth
+            let head = Components.arrowHead(endingPath: points, scale: Components.arrowHeadScale(forWidth: width))
+            return around(points + head)?.insetBy(dx: -width / 2, dy: -width / 2).applying(m)
+        default:
+            var plain = e
+            plain.transform = .identity
+            return plain.bounds?.applying(m)
+        }
+    }
+
+    /// The box each visible instance of `scene` that is not fixed is drawn in, in the drawing's units.
+    static func bounds(in scene: Scene) -> [(id: String, box: CGRect)] {
+        items(scene).map { (name($0.id), $0.drawn) }
+    }
+
+    /// The instances of `scene` at an edge of its picture, nearest first, and nil where the picture is not
+    /// judged: no camera, or a shot seen in space, which a tilted picture's own checks cover.
+    static func edges(in scene: Scene, excluding: Set<String> = []) -> [PictureEdge]? {
+        guard let camera = scene.camera, !PlaneStage.draws(scene) else { return nil }
+        let picture = camera.viewport
+        let scale = Double(camera.scale)
+        let near = touching * Double(min(picture.width, picture.height))
+        var found: [(edge: PictureEdge, gap: Double)] = []
+        for item in items(scene, excluding: excluding) where item.opacity >= 0.05 && item.dimming < 0.01 {
+            guard let b = item.box else { continue }
+            var sides: [(PictureEdge.Side, Double)] = []
+            if b.width < picture.width { sides += [(.left, Double(b.minX - picture.minX)), (.right, Double(picture.maxX - b.maxX))] }
+            if b.height < picture.height { sides += [(.top, Double(b.minY - picture.minY)), (.bottom, Double(picture.maxY - b.maxY))] }
+            guard let (side, gap) = sides.min(by: { $0.1 < $1.1 }) else { continue }
+            let along = Double(side == .left || side == .right ? b.width : b.height)
+            let share = max(0, -gap) / max(along, 1e-9)
+            guard (gap >= -0.005 && gap < near) || cut.contains(share) else { continue }
+            found.append((PictureEdge(id: name(item.id), side: side, distance: gap / max(scale, 1e-9)), gap))
+        }
+        return found.sorted { $0.gap < $1.gap }.map(\.edge)
     }
 }

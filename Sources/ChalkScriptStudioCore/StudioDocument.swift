@@ -65,7 +65,7 @@ public enum DocumentCheck {
                 for wording in document.wordings.isEmpty ? [""] : document.wordings {
                     do {
                         let explainer = try DocumentExplainer(document: document, problem: sample, wording: wording.isEmpty ? nil : wording)
-                        for f in explainer.resolved.findings where seen.insert(f.code.rawValue + " " + f.path).inserted { out.append(f) }
+                        for f in explainer.resolved.findings + explainer.edgeFindings() where seen.insert(f.code.rawValue + " " + f.path).inserted { out.append(f) }
                     } catch {
                         for f in error.findings where seen.insert(f.code.rawValue + " " + f.path).inserted {
                             out.append(f)
