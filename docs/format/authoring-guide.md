@@ -19,9 +19,18 @@ redraws as soon as an edit is saved, so an image is rarely needed.
 - `edit {doc, base, ops}`: a JSON Patch (RFC 6902: `add`, `remove`, `replace`, `move`, `copy`,
   `test`) made against `base`, the hash you read. Every operation applies or none does. A patch
   is refused when the base is stale (read again), when a path is `""`, `/format` or `/version`,
-  when an operation fails, or when the result has an error; the refusal lists why, one finding
-  per line. Warnings do not refuse a patch. An accepted edit returns the new hash: use it as the
-  next base without reading again.
+  when an operation fails, or when the reader finds an error in the result (`json`, `format`,
+  `version`, `capability`, `schema`, `ref`, `expr`, `wording`, `range` or `areas`); the refusal
+  lists why, one finding per line. Warnings do not refuse a patch. An accepted edit returns the
+  new hash: use it as the next base without reading again.
+
+  A result that reads can still fail when the studio plays a sample: an `eval` error, a `motion`
+  error (in `maths`), or an error in drawing what the document describes (a `capability` or
+  `ref` it does not draw). The studio does not refuse such a patch, so that a document that does
+  not play can be repaired in steps, and the edit is applied. The reply counts the errors, says
+  that the document does not play and gives the first finding that stops it. Tell the person
+  that the document does not play and why; the change is made, but it is not done until `check`
+  lists no error.
 - `check {doc, pointer?}`: the findings, one per line. Counts include problems found by playing
   each sample, so an edit can be accepted and still report an error for some sample.
 - `create {title, name?, from?}`: makes a new document in the project and shows it in the window
@@ -153,10 +162,10 @@ Work in this order, one patch for each point or a few:
    1.1, and look at the narrowest and widest shape the person cares about before suggesting
    that they tick Tall or Wide.
 
-A patch is refused when its result has an error, so a document cannot pass through a broken
-state. Put together in one patch a step and the entries it names, an element and the `let` value
+A patch is refused when the reader finds an error in its result (topic `editing`), so a document
+cannot pass through a broken state of that kind. Put together in one patch a step and the entries it names, an element and the `let` value
 it uses, and a parameter and every expression that uses it. An accepted patch can still leave an
-error for one sample, which `check` lists.
+error for one sample, with a reply that says the document does not play; `check` lists it.
 
 A first patch against the starter, for dots numbered one up to a number the problem gives:
 

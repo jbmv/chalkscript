@@ -117,7 +117,7 @@ struct StudioMethodTests {
         let hash = try #require(r["hash"]?.string)
         #expect(hash != before.hash)
         #expect(r["errors"]?.int == 0)
-        #expect(r["findings"] == nil)
+        #expect(r["findings"] == nil && r["plays"] == nil)
 
         // Saved: the file reads back to the new hash, keeps its key order and stays laid out.
         let saved = ExplainerDocument.read(contentsOf: project.url("equal-groups"))
@@ -224,6 +224,11 @@ struct StudioMethodTests {
             #"{"doc":"equal-groups","base":"\#(hash)","ops":[{"op":"replace","path":"/elements/hint/around","value":"slice(dot, 0, a * b + 1)"}]}"#), client: nil).result)
         #expect(r["applied"]?.bool == true)
         #expect(r["errors"]?.int == 1)
+        // The reply says the document does not play, with the first finding that stops it.
+        #expect(r["plays"]?.bool == false)
+        let stops = try #require(r["findings"]?.array?.first.flatMap(ChalkScriptMCP.Finding.init(json:)))
+        #expect(r["findings"]?.array?.count == 1 && stops.severity == "error" && stops.code == "eval")
+        #expect(stops.path == "/elements/hint/around")
         let c = try #require(model.respond(to: Studio.Method.check, params: try params(#"{"doc":"equal-groups"}"#), client: nil).result)
         let f = try #require(c["findings"]?.array?.first.flatMap(ChalkScriptMCP.Finding.init(json:)))
         #expect(f.code == "eval")

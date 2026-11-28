@@ -39,6 +39,12 @@ final class CannedStudio: StudioHandler, @unchecked Sendable {
             let value = try! JSONValue.parse(#"{"say":"trade","dur":0.10,"actions":{"z":1,"a":2}}"#)
             return .result(.object(["hash": .string(Self.hash), "value": value]))
         case Studio.Method.patch:
+            if params["base"]?.string == Self.hash, params["ops"]?.array?.first?["path"]?.string == "/elements/broken" {
+                let stops = Finding(severity: "error", code: "eval", path: "/elements/broken/at", values: ["a": .int(2)],
+                                    message: "A slice past the last dot.")
+                return .result(.object(["applied": .bool(true), "hash": .string(Self.newHash), "errors": .int(1), "warnings": .int(1),
+                                        "plays": .bool(false), "findings": .array([stops.json])]))
+            }
             if params["base"]?.string == Self.hash {
                 return .result(.object(["applied": .bool(true), "hash": .string(Self.newHash),
                                         "errors": .int(0), "warnings": .int(1)]))

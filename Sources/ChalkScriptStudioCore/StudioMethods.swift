@@ -57,6 +57,12 @@ extension StudioModel {
                 // The counts include what the samples' evaluation finds, as `check` gives them.
                 reply["errors"] = .int(d.errors)
                 reply["warnings"] = .int(d.warnings)
+                // A result the reader accepts can still fail for a sample, which refuses nothing but means the
+                // document does not play: say so, with the first finding that stops it (errors come first).
+                if let stops = d.findings.first, stops.severity == .error {
+                    reply["plays"] = .bool(false)
+                    reply["findings"] = .array([Bridge.wire(stops.json)])
+                }
                 note("edit \(name): applied", client: client)
             } else {
                 reply["errors"] = .int(result.errors)

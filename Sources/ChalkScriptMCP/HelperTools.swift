@@ -49,7 +49,7 @@ public enum HelperTools {
      "inputSchema":{"type":"object","additionalProperties":false}},
     {"name":"read","description":"Read the part of a document to change, at a JSON Pointer such as /steps/trade, not the whole document. The first line is its hash, which edit takes as its base.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"edit","description":"Change a document by JSON Patch (RFC 6902) made against its current hash. Every operation applies or none does. Returns the new hash and counts of findings, or why the patch was refused.",
+    {"name":"edit","description":"Change a document by JSON Patch (RFC 6902) against its current hash; all operations apply or none. Returns the new hash and counts, or why it was refused. Says when the result does not play.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
@@ -214,7 +214,13 @@ public enum HelperTools {
             guard let applied = result["applied"]?.bool, let hash = result["hash"]?.string else { return nil }
             let findings = (result["findings"]?.array ?? []).compactMap(Finding.init(json:))
             if applied {
-                return .text("applied; hash \(hash); \(counts(result["errors"]?.int, result["warnings"]?.int))")
+                var text = "applied; hash \(hash); \(counts(result["errors"]?.int, result["warnings"]?.int))"
+                if result["plays"]?.bool == false {
+                    text += "\nThe edit was applied, but the document does not play for a sample; "
+                        + (findings.first.map { "the first finding that stops it: \($0.line)" } ?? "check lists what stops it")
+                        + "\nThe studio applies an edit whose result reads but does not play, so that it can be repaired in steps."
+                }
+                return .text(text)
             }
             return .text((["refused; hash \(hash)"] + lines(findings)).joined(separator: "\n"), isError: true)
         case "check":

@@ -222,8 +222,18 @@ never to `""`, `/format` or `/version`.
 |---|---|---|
 | `applied` | yes | Whether the document changed. |
 | `hash` | yes | The hash after the patch if it applied, or the current hash if it did not. |
-| `errors`, `warnings` | yes | The counts of the document's findings after the patch, or of the refused result's. |
-| `findings` | no | When refused: why, as findings (section 7), with code `patch` for a stale base, a protected path or an operation that failed, and the reader's own codes for an error in the result. When applied: omitted, or the warnings. |
+| `errors`, `warnings` | yes | The counts of the document's findings after the patch, including those found by playing the samples (section 6.5), or of the refused result's. |
+| `plays` | no | `false` when the patch applied and the document does not play for a sample, that is, when `errors` is not 0; absent otherwise, and then the document plays. |
+| `findings` | no | When refused: why, as findings (section 7), with code `patch` for a stale base, a protected path or an operation that failed, and the reader's own codes for an error in the result. When applied and `plays` is `false`: the first finding that stops it, as an array of one. Otherwise omitted. |
+
+Which errors refuse a patch. A patch is refused for an error the reader finds in the result: `json`,
+`format`, `version`, `capability`, `schema`, `ref`, `expr`, `wording`, `range` and `areas`. A
+result that reads is applied even when playing a sample finds an error: an `eval` error, a `motion`
+error (in the `maths` profile), or an error in drawing what the document describes (`capability` or
+`ref` for something the studio does not draw). The patch is applied, and counted in `errors`, so
+that a person can see what breaks and a document that does not play can be repaired in steps;
+`plays` is `false` and `findings` holds the first such finding. An agent does not report such an
+edit as done without saying that the document does not play.
 
 A stale base is refused with the current hash in `hash` and a `patch` finding, so that an edit made
 meanwhile, in the app or by another conversation, is never overwritten unseen. An accepted patch
@@ -492,7 +502,7 @@ agent receives.
 |---|---|---|
 | `list` | `documents.list` | `project <name>`, then one line per document: name, hash, `ok`, the counts or `unchecked`, and the title. |
 | `read` | `document.read` | `hash <hash>`, then the value as compact JSON on one line. |
-| `edit` | `document.patch` | `applied; hash <hash>; <counts>`, or a tool error: `refused; hash <hash>` and one line per finding. |
+| `edit` | `document.patch` | `applied; hash <hash>; <counts>`; when `plays` is `false`, a second line that the edit was applied and the document does not play for a sample, with the first finding that stops it as one line, and a third that the studio applies such an edit so that it can be repaired in steps. Or a tool error: `refused; hash <hash>` and one line per finding. |
 | `check` | `document.check` | `hash <hash>; <counts>`, then one line per finding, at most 40, and how many more there are. |
 | `show` | `step.show` | `showing <step> (<index> of <count>)`; with `reduceMotion`, that the timeline, or the timeline and picture, are as Reduce Motion shows the step; with a picture, its moment when one was asked for, its ratio, layout and appearance, and the appearance asked for when the document is not made for it; then the step's timeline on the following lines when the result has one, and the picture when one was asked for. |
 | `create` | `document.create` | `created <doc>; hash <hash>; <counts>`, then the new document as compact JSON on one line. |

@@ -139,6 +139,17 @@ struct ToolCallTests {
         #expect(request.params["base"] == .string(CannedStudio.hash))
     }
 
+    @Test func anEditThatAppliesButDoesNotPlaySaysSoWithTheFirstFinding() throws {
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let ops = try JSONValue.parse(#"[{"op":"replace","path":"/elements/broken","value":{}}]"#)
+        let call = helper.tool("edit", ["doc": .string("subtraction"), "base": .string(CannedStudio.hash), "ops": ops])
+        #expect(!call.isError, "the edit was applied, so its new hash is the next base")
+        #expect(call.text.hasPrefix("applied; hash aaaaaaaaaaaa; 1 error, 1 warning\n"))
+        #expect(call.text.contains("does not play"))
+        #expect(call.text.contains("error eval /elements/broken/at {a: 2}: A slice past the last dot."))
+    }
+
     @Test func editAgainstAStaleHashIsAToolError() throws {
         let studio = try RunningStudio()
         let helper = try HelperProcess(socket: studio.path)
