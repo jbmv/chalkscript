@@ -152,6 +152,7 @@ final class Resolver: EvaluationScope {
     var kindEasings: [String: String] = [:]
     var cameraAt = 0.0
     var cameraDuration = 0.0
+    var cameraEasing = "easeInOut"
     var cameraMargin = 12.0
 
     init(_ doc: ExplainerDocument, problem: [String: DocumentValue], layout: String, area: CGSize?, wording: String, locale: String, playback: DocumentPlayback) {
@@ -177,6 +178,7 @@ final class Resolver: EvaluationScope {
         cameraAt = camera("at", standard.camera.at)
         cameraDuration = camera("duration", standard.camera.duration)
         cameraMargin = camera("margin", standard.camera.margin)
+        cameraEasing = motion?["camera"]?["easing"]?.string ?? standard.camera.easing
     }
 
     var areaLocals: [String: DocumentValue] {
@@ -445,6 +447,8 @@ final class Resolver: EvaluationScope {
             // already timed; listed in the document's order.
             for k in timingOrder(actionObject.keys) { _ = try resolveTopLevel(k) }
             let actions = actionObject.keys.compactMap { resolvedActions[$0] }
+            // In every layout, so that a document's findings do not depend on whether it has the camera.
+            try checkFrames(step: name, shot: shot, actions)
 
             // The camera's lead: a move if the shot frames differently from the one the camera holds
             // (section 12.5). A step in which a `set` changes a value is framed over every checked
@@ -472,9 +476,15 @@ final class Resolver: EvaluationScope {
                     // A step that cuts goes to its shot at once, so its actions start at 0 (section 12.5).
                     if value("camera") == .string("cut") { cuts = true } else { lead = cameraAt + cameraDuration }
                 }
+                // A step with a `frame` ends in the last one's shot, framed for the step as its own shot is
+                // (section 13.15).
+                if let last = actions.filter({ $0.verb == "frame" }).max(by: { $0.start < $1.start }), let s = last.shot {
+                    let samples = ChangeSpan.samples(carried: carried, initial: initialValues, ChangeSpan.of(actions, from: carried).map(\.span))
+                    next = samples.isEmpty ? nil : try frames.frame(s, over: samples)
+                }
                 heldFrame = next
             }
-            holding = shot
+            holding = actions.filter { $0.verb == "frame" }.max(by: { $0.start < $1.start })?.shot ?? shot
 
             let durationPath = source("duration") + "/duration"
             let latest = actions.map(\.end).max() ?? 0
@@ -645,7 +655,12 @@ final class Resolver: EvaluationScope {
         }
         try checkTargets(verb, targets, path)
         let kind = Self.kind(of: verb)
-        let dur = kind == nil && !setsValue ? 0 : try number(path + "/dur", locals: locals, default: kind.flatMap { durations[$0] } ?? 0, what: "dur")
+        // A `frame` is a camera move: by default the style's camera duration and curve (section 13.15).
+        let frames = verb == "frame"
+        let dur =
+            frames
+            ? try number(path + "/dur", locals: locals, default: cameraDuration, what: "dur")
+            : kind == nil && !setsValue ? 0 : try number(path + "/dur", locals: locals, default: kind.flatMap { durations[$0] } ?? 0, what: "dur")
         let each = try number(path + "/each", locals: locals, default: 0, what: "each")
         let fade = verb == "cross" ? try number(path + "/fade", locals: locals, default: 0, what: "fade") : 0
         for (v, k) in [(dur, "dur"), (each, "each"), (fade, "fade")] where v < 0 {
@@ -740,7 +755,7 @@ final class Resolver: EvaluationScope {
             break
         }
         // A change of a value takes the curve of travel, by default (section 13.9).
-        let ease: String? = kind == nil && !setsValue ? nil : (o["ease"]?.string ?? kindEasings[kind ?? "travel"])
+        let ease: String? = frames ? (o["ease"]?.string ?? cameraEasing) : kind == nil && !setsValue ? nil : (o["ease"]?.string ?? kindEasings[kind ?? "travel"])
         var resolved = ResolvedAction(
             name: name, path: path, verb: verb, targets: targets, start: start, duration: dur, stagger: each, reverse: reverse, fade: fade,
             end: end, ease: ease, mark: o["mark"] == .bool(true), waitsForVoice: o["wait"] == .string("voice"), starts: starts, text: text,
@@ -749,6 +764,7 @@ final class Resolver: EvaluationScope {
             resolved.value = o["value"]?.string
             resolved.valueTo = valueTo
         }
+        if frames { resolved.shot = o["shot"]?.string }
         return resolved
     }
 
@@ -829,6 +845,58 @@ final class Resolver: EvaluationScope {
                     path: path + "/target",
                     message: "\(t.element) follows a value that a set changes, so its \(what) is set by that value and \(verb) cannot also set it; \(verb) a group that holds it instead")
             }
+        }
+    }
+
+    /// The errors that keep a step's `frame`s one change at a time (section 13.15, EXP-11): no other action
+    /// but `say` runs while one moves the camera, no two start together, no wait for the voice stops one
+    /// part way, and in a step whose shot follows a value the step changes, none starts before that change
+    /// has ended.
+    func checkFrames(step: String, shot: String?, _ actions: [ResolvedAction]) throws(EvalFailure) {
+        let frames = actions.filter { $0.verb == "frame" }.sorted { $0.start < $1.start }
+        guard !frames.isEmpty else { return }
+        var every: [ResolvedAction] = []
+        func collect(_ list: [ResolvedAction]) {
+            for a in list {
+                every.append(a)
+                for it in a.iterations { collect(it.actions) }
+            }
+        }
+        collect(actions)
+        let seconds = Canonical.number
+        for f in frames {
+            let what = "step \(step): \(f.path) moves the camera to \(f.shot ?? "") from \(seconds(f.start)) s to \(seconds(f.end)) s"
+            for a in every where a.path != f.path {
+                if a.verb == "frame", abs(a.start - f.start) < 1e-9 {
+                    throw EvalFailure(path: a.path, message: "\(what), and this frame starts at the same moment; the camera moves to one shot at a time")
+                }
+                if a.verb == "say" {
+                    // Speech is not motion, but a wait for the voice inside the move would stop the camera part way.
+                    if a.waitsForVoice, a.start > f.start + 1e-9, a.start < f.end - 1e-9 {
+                        throw EvalFailure(
+                            path: a.path + "/wait",
+                            message: "\(what), and this say waits for the voice at \(seconds(a.start)) s, which would stop the camera part way; wait before the frame or after it")
+                    }
+                    continue
+                }
+                let instant = a.end <= a.start + 1e-9
+                let overlaps =
+                    instant ? (a.start >= f.start - 1e-9 && a.start < f.end - 1e-9) : (a.start < f.end - 1e-9 && a.end > f.start + 1e-9)
+                if overlaps {
+                    throw EvalFailure(
+                        path: a.path,
+                        message: "\(what), and \(a.path) runs from \(seconds(a.start)) s to \(seconds(a.end)) s; nothing else runs while the camera moves")
+                }
+            }
+        }
+        // A frame before the change a following shot follows would leave that shot, and the camera would jump
+        // back to it as the change began.
+        if let value = Self.followedValue(of: shot, in: root), let change = every.first(where: { $0.value == value }),
+            let early = frames.first(where: { $0.start < change.end - 1e-9 })
+        {
+            throw EvalFailure(
+                path: early.path,
+                message: "step \(step): the camera follows \(value) in shot \(shot ?? ""), and this frame starts at \(seconds(early.start)) s, before \(change.path) ends at \(seconds(change.end)) s; move the camera with frame only after the change it follows")
         }
     }
 

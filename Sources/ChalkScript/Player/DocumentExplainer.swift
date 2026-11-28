@@ -88,7 +88,7 @@ public struct DocumentExplainer: Explainer {
 
     public func still(after step: Int) -> Scene {
         guard step >= 0 else { return film.scene(film.carried[0], values: film.carriedValues[0], camera: film.camera(film.opening)) }
-        return film.scene(film.stills[step], values: film.stillValues[step], camera: film.camera(step: step, shot: resolved.steps[step].shot))
+        return film.scene(film.stills[step], values: film.stillValues[step], camera: film.endCamera(step: step, shot: resolved.steps[step].shot))
     }
 
     /// The `vars` values that `set` changes, `t` seconds into step `step` on its own clock, by name
@@ -136,9 +136,24 @@ public struct DocumentExplainer: Explainer {
         let fills = min(layout, areaRatio) / max(layout, areaRatio)
         guard film.cameraOn, step >= 0, step < resolved.steps.count else { return CameraReport(up: 0, fills: fills) }
         let s = resolved.steps[step]
-        let c = t >= s.duration ? film.camera(step: step, shot: s.shot) : camera(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
+        let c = t >= s.duration ? film.endCamera(step: step, shot: s.shot) : camera(step, at: t, holdingAt: Motion.wait(heldAt: t, in: s.waits))
+        // Once a `frame` has begun, the shot is the one it moves to, which follows nothing.
+        let frame = t >= s.duration ? film.frameMoves[step].last : film.frameMoves[step].last { $0.start <= t + 1e-9 }
         return CameraReport(
-            shot: s.shot, follows: film.followCameras[step]?.value, view: c?.view, scale: c.map { Double($0.scale) }, up: c?.up ?? 0, fills: fills)
+            shot: frame?.shot ?? s.shot, follows: frame == nil ? film.followCameras[step]?.value : nil, view: c?.view, scale: c.map { Double($0.scale) },
+            up: c?.up ?? 0, fills: fills)
+    }
+
+    /// When, on step `step`'s own clock, the camera moves (EXP-18): its lead, where it has one, and each
+    /// `frame` that takes time (section 13.15). A player holds these while a touch is on the drawing, and
+    /// reads no mark until the camera has landed. Empty without the camera.
+    public func cameraMoves(step: Int) -> [ClosedRange<Double>] {
+        guard film.cameraOn, step >= 0, step < resolved.steps.count else { return [] }
+        let s = resolved.steps[step]
+        var out: [ClosedRange<Double>] = []
+        if s.lead > 0 { out.append(film.cameraMove.at...film.cameraMove.end) }
+        for f in film.frameMoves[step] where f.duration > 0 { out.append(f.start...f.end) }
+        return out
     }
 
     /// A shot that follows a value that step `step` changes, as the camera follows it (section 10.4).
@@ -181,14 +196,28 @@ public struct DocumentExplainer: Explainer {
     func shot(before step: Int) -> String? { step > 0 ? resolved.steps[step - 1].shot : film.opening }
 
     /// The camera `t` seconds into step `step`: moving from the shot it held to the step's own
-    /// during the lead, then holding (sections 10.4 and 12.5).
+    /// during the lead, then holding (sections 10.4 and 12.5), and from each `frame`'s start moving on
+    /// to its shot (section 13.15).
     func camera(_ step: Int, at t: Double, holdingAt wait: Double? = nil) -> Camera? {
         guard film.cameraOn else { return nil }
+        let frames = film.frameMoves[step]
+        guard let k = frames.lastIndex(where: { t >= $0.start }) else { return shotCamera(step, at: t, holdingAt: wait) }
+        let frame = frames[k]
+        // From the shot the camera holds as the frame begins: the frame before, or the step's own shot.
+        let from = k > 0 ? frames[k - 1].camera : shotCamera(step, at: frame.start, holdingAt: nil)
+        guard let a = from, let b = frame.camera else { return frame.camera ?? from }
+        return Camera.between(a, b, frame.fraction(at: t, holdingAt: wait))
+    }
+
+    /// The camera `t` seconds into step `step` from its shot alone: moving from the shot it held to the
+    /// step's own during the lead, then holding, or following a value (sections 10.4 and 12.5).
+    func shotCamera(_ step: Int, at t: Double, holdingAt wait: Double? = nil) -> Camera? {
         let s = resolved.steps[step]
         let follow = film.followCameras[step]
         // A shot that follows a value is moved to as framed at the value's start (section 10.4).
         let to = follow?.first ?? film.camera(step: step, shot: s.shot)
-        let from = step > 0 ? film.camera(step: step - 1, shot: shot(before: step)) : film.camera(shot(before: step))
+        // The step before may have ended in its last `frame`'s shot.
+        let from = step > 0 ? film.endCamera(step: step - 1, shot: shot(before: step)) : film.camera(shot(before: step))
         let moving = s.lead > 0 && t < film.cameraMove.end
         if let follow, !moving {
             return follow.camera(at: film.values(step, at: t, holdingAt: wait)[follow.value] ?? follow.from)

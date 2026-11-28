@@ -957,3 +957,224 @@ struct ChangingValueTests {
         #expect(e.values(step: 0, at: 0.5).isEmpty)
     }
 }
+
+// A camera move within a step (section 13.15 of the format's reference, EXP-18): a `frame` moves the
+// camera to a shot at a time in the step, nothing else runs while it does, and the step ends in the
+// last one's shot.
+
+enum FrameDocument {
+    /// The whole drawing, then, in step `look`, a move to the Earth at 1 s, a pulse, and a move up to the
+    /// sky; step `after` has no shot, so it plays in the sky.
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "frames", "title": "Frames", "sourceLocale": "en-US",
+          "params": { "a": { "type": "int", "min": 1, "max": 1 } }, "samples": [{ "a": 1 }],
+          "layouts": { "stage": { "size": [600, 400], "camera": true } },
+          "elements": {
+            "earth": { "kind": "shape", "ellipse": [90, 290, 20, 20], "fill": "text" },
+            "star": { "kind": "shape", "ellipse": [490, 40, 20, 20], "fill": "text" }
+          },
+          "parts": { "earth": "earth", "star": "star" },
+          "shots": { "onEarth": { "frame": ["earth"], "margin": 40 }, "onSky": { "frame": ["star"], "margin": 40 } },
+          "sequence": ["look", "after"],
+          "steps": {
+            "look": { "say": "line", "actions": {
+              "zoom": { "do": "frame", "shot": "onEarth", "at": 1 },
+              "glow": { "do": "pulse", "target": "earth", "at": "end(zoom)" },
+              "up": { "do": "frame", "shot": "onSky", "at": "end(glow) + 0.2" }
+            } },
+            "after": { "say": "line", "actions": { "ping": { "do": "pulse", "target": "star" } } }
+          },
+          "wording": { "en-US": { "plain": { "line": "Look." } } }
+        }
+        """#
+
+    static func text(_ edits: [(String, String)]) -> String {
+        var text = source
+        for (old, new) in edits {
+            #expect(text.contains(old), "\(old)")
+            text = text.replacingOccurrences(of: old, with: new)
+        }
+        return text
+    }
+
+    static func explainer(_ edits: [(String, String)] = []) throws -> DocumentExplainer {
+        let r = ExplainerDocument.read(Data(text(edits).utf8))
+        let d = try #require(r.document)
+        #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
+        return try DocumentExplainer(document: d, problem: ["a": .number(1)])
+    }
+
+    /// What a refusal of the document with `edits` says, or "" when it is played.
+    static func refusal(_ edits: [(String, String)]) -> String {
+        do {
+            _ = try explainer(edits)
+            return ""
+        } catch let e as DocumentRefusal {
+            return e.description
+        } catch {
+            return "\(error)"
+        }
+    }
+}
+
+@MainActor
+struct FrameTests {
+    let move = ExplainerStyle.standard.camera.duration
+
+    @Test func aFrameIsResolvedWithTheCamerasDurationAndCurve() throws {
+        let e = try FrameDocument.explainer()
+        let look = e.resolved.steps[0]
+        #expect(look.lead == 0, "the step's own shot is the one the camera holds")
+        let zoom = try #require(look.actions.first { $0.name == "zoom" })
+        #expect(zoom.verb == "frame" && zoom.shot == "onEarth" && zoom.targets.isEmpty)
+        #expect(close(zoom.start, 1) && close(zoom.duration, move) && close(zoom.end, 1 + move))
+        #expect(zoom.ease == ExplainerStyle.standard.camera.easing)
+        #expect(look.frames.map(\.name) == ["zoom", "up"] && look.endShot == "onSky")
+        // A frame's own dur and ease replace the camera's.
+        let slow = try FrameDocument.explainer([(#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "dur": 2, "ease": "linear" }"#)])
+        let z = try #require(slow.resolved.steps[0].actions.first { $0.name == "zoom" })
+        #expect(close(z.end, 3) && z.ease == "linear")
+    }
+
+    @Test func aFrameAtOneSecondMovesTheCameraFromOneSecondForTheCamerasDuration() throws {
+        let e = try FrameDocument.explainer()
+        let whole = try #require(e.film.camera(nil))
+        let earth = try #require(e.film.camera("onEarth"))
+        #expect(whole.view != earth.view)
+        #expect(try #require(e.scene(step: 0, at: 0.5).camera) == whole)
+        #expect(try #require(e.scene(step: 0, at: 1).camera) == whole, "the move starts at 1 s")
+        let half = try #require(e.scene(step: 0, at: 1 + move / 2).camera)
+        #expect(half.view != whole.view && half.view != earth.view)
+        #expect(half.view.width < whole.view.width && half.view.width > earth.view.width)
+        #expect(try #require(e.scene(step: 0, at: 1 + move).camera) == earth, "and lands after the camera's duration")
+        #expect(try #require(e.scene(step: 0, at: 1 + move + 0.25).camera) == earth, "and holds while the pulse runs")
+        // The player holds both moves under a touch, and the report names the shot moved to.
+        let look = e.resolved.steps[0]
+        let up = try #require(look.actions.first { $0.name == "up" })
+        #expect(e.cameraMoves(step: 0) == [1...(1 + move), up.start...up.end])
+        #expect(e.cameraReport(step: 0, at: 0.5, areaRatio: 1.5).shot == nil)
+        #expect(e.cameraReport(step: 0, at: 1.2, areaRatio: 1.5).shot == "onEarth")
+        #expect(e.cameraReport(step: 0, at: up.start + 0.1, areaRatio: 1.5).shot == "onSky")
+    }
+
+    @Test func theStepsStillIsFramedOnTheLastFramesShotAndTheNextStepBeginsThere() throws {
+        let e = try FrameDocument.explainer()
+        let sky = try #require(e.film.camera("onSky"))
+        let look = e.resolved.steps[0]
+        #expect(try #require(e.still(after: 0).camera) == sky)
+        #expect(try #require(e.scene(step: 0, at: look.duration).camera) == sky)
+        #expect(e.cameraReport(step: 0, at: look.duration, areaRatio: 1.5).shot == "onSky")
+        // The next step has no shot, so it keeps the one the camera holds: no lead, and the sky throughout.
+        let after = e.resolved.steps[1]
+        #expect(after.shot == "onSky" && after.lead == 0)
+        #expect(try #require(e.scene(step: 1, at: 0).camera) == sky)
+        // A next step in another shot moves from the sky.
+        let back = try FrameDocument.explainer([(#""after": { "say": "line", "#, #""after": { "say": "line", "shot": "onEarth", "#)])
+        #expect(back.resolved.steps[1].lead > 0)
+        #expect(try #require(back.scene(step: 1, at: 0).camera) == sky)
+        #expect(try #require(back.scene(step: 1, at: back.resolved.steps[1].lead).camera) == back.film.camera("onEarth"))
+    }
+
+    @Test func aFrameInAStepWithALeadIsTimedAfterTheLead() throws {
+        let e = try FrameDocument.explainer([(#""look": { "say": "line", "#, #""look": { "say": "line", "shot": "onSky", "#)])
+        let look = e.resolved.steps[0]
+        #expect(look.lead > 0)
+        let zoom = try #require(look.actions.first { $0.name == "zoom" })
+        #expect(close(zoom.start, look.lead + 1))
+        // The move starts from the step's own shot, once the lead has landed on it.
+        #expect(try #require(e.scene(step: 0, at: look.lead + 0.5).camera) == e.film.camera("onSky"))
+        #expect(try #require(e.scene(step: 0, at: zoom.end).camera) == e.film.camera("onEarth"))
+        // A step that cuts has no lead, and its frames still move.
+        let cut = try FrameDocument.explainer([(#""look": { "say": "line", "#, #""look": { "say": "line", "shot": "onSky", "camera": "cut", "#)])
+        let z = try #require(cut.resolved.steps[0].actions.first { $0.name == "zoom" })
+        #expect(cut.resolved.steps[0].lead == 0 && close(z.start, 1))
+        #expect(try #require(cut.scene(step: 0, at: 1 + move / 2).camera).view != cut.film.camera("onEarth")?.view)
+    }
+
+    @Test func aFrameWithNoDurationCuts() throws {
+        let e = try FrameDocument.explainer([(#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "dur": 0 }"#)])
+        #expect(try #require(e.scene(step: 0, at: 0.999).camera) == e.film.camera(nil))
+        #expect(try #require(e.scene(step: 0, at: 1).camera) == e.film.camera("onEarth"))
+        #expect(e.cameraMoves(step: 0).count == 1, "a cut is not a move a touch holds")
+    }
+
+    @Test func anAppearThatOverlapsAFrameIsAnEvalErrorNamingBoth() throws {
+        let said = FrameDocument.refusal([(#""glow": {"#, #""pop": { "do": "appear", "target": "star", "at": 1.5 }, "glow": {"#)])
+        #expect(said.contains("eval") && said.contains("/steps/look/actions/pop") && said.contains("/steps/look/actions/zoom"), "\(said)")
+        #expect(said.contains("nothing else runs while the camera moves"), "\(said)")
+        // An instant action during the move is refused too; one at its end, and a line said during it, are not.
+        let instant = FrameDocument.refusal([(#""glow": {"#, #""tone": { "do": "look", "target": "earth", "value": "traded", "at": 1.2 }, "glow": {"#)])
+        #expect(instant.contains("/steps/look/actions/tone"), "\(instant)")
+        #expect(FrameDocument.refusal([(#""glow": {"#, #""more": { "do": "say", "line": "line", "at": 1.3 }, "glow": {"#)]) == "")
+        // Two frames that overlap, or that start together, are refused.
+        let two = FrameDocument.refusal([(#""at": "end(glow) + 0.2""#, #""at": 1.5"#)])
+        #expect(two.contains("eval") && two.contains("/steps/look/actions/"), "\(two)")
+        let together = FrameDocument.refusal([
+            (#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "dur": 0 }"#), (#""at": "end(glow) + 0.2""#, #""at": 1, "dur": 0"#),
+            (#""at": "end(zoom)" }"#, #""at": 2 }"#),
+        ])
+        #expect(together.contains("same moment"), "\(together)")
+    }
+
+    @Test func aWaitForTheVoiceInsideAFrameIsRefusedAndOneAtItsStartIsNot() throws {
+        let inside = FrameDocument.refusal([(#""glow": {"#, #""more": { "do": "say", "line": "line", "at": 1.3, "wait": "voice" }, "glow": {"#)])
+        #expect(inside.contains("/steps/look/actions/more/wait") && inside.contains("part way"), "\(inside)")
+        #expect(FrameDocument.refusal([(#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "wait": "voice" }"#)]) == "")
+    }
+
+    @Test func theReaderRefusesAFrameWithoutAShotWithATargetOrAMarkOrOutsideTheStepsActions() throws {
+        func reading(_ edits: [(String, String)]) -> DocumentReading { read(FrameDocument.text(edits)) }
+        has(reading([(#""shot": "onEarth", "at": 1"#, #""at": 1"#)]), .error, .schema, "/steps/look/actions/zoom", "requires")
+        has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "nowhere", "at": 1"#)]), .error, .ref, "/steps/look/actions/zoom/shot", "no shot")
+        has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "onEarth", "at": 1, "target": "earth""#)]), .error, .schema, "/steps/look/actions/zoom/target")
+        has(reading([(#""shot": "onEarth", "at": 1"#, #""shot": "onEarth", "at": 1, "mark": true"#)]), .error, .schema, "/steps/look/actions/zoom/mark", "not a mark")
+        has(reading([(#""ping": { "do": "pulse", "target": "star" }"#,
+            #""ping": { "do": "each", "target": "star", "gap": 1, "then": { "go": { "do": "frame", "shot": "onEarth" } } }"#)]),
+            .error, .schema, "/steps/after/actions/ping/then/go/do", "each")
+        has(reading([(#""after": { "say": "line", "#, #""after": { "say": "line", "why": { "say": "line", "actions": { "go": { "do": "frame", "shot": "onEarth" } } }, "#)]),
+            .error, .schema, "/steps/after/why/actions/go/do")
+    }
+
+    @Test func aFrameBeforeTheChangeAFollowingShotFollowsIsRefusedAndOneAfterItMovesOn() throws {
+        let ground = [(#""shots": { "close": {"#, #""shots": { "ground": { "region": [150, 380, 500, 60] }, "close": {"#)]
+        func sprout(_ frame: String) -> [(String, String)] {
+            SproutDocument.following + ground + [(
+                #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+                #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "look": \#(frame)"#)]
+        }
+        do {
+            // A cut at 0 overlaps nothing, but it leaves the shot the change is followed in.
+            _ = try SproutDocument.explainer(height: 220, sprout(#"{ "do": "frame", "shot": "ground", "dur": 0 }"#))
+            Issue.record("a frame before the followed change is played")
+        } catch let e as DocumentRefusal {
+            #expect(e.description.contains("/steps/grow/actions/look") && e.description.contains("only after the change it follows"), "\(e)")
+        }
+        let e = try SproutDocument.explainer(height: 220, sprout(#"{ "do": "frame", "shot": "ground", "at": "end(grow)" }"#))
+        let follow = try #require(e.film.followCameras[1])
+        let look = try #require(e.resolved.steps[1].actions.first { $0.name == "look" })
+        #expect(try #require(e.scene(step: 1, at: look.start).camera) == follow.last)
+        let landed = try #require(e.scene(step: 1, at: look.end).camera)
+        #expect(landed.shot == "ground" && landed.view != follow.last.view)
+        #expect(try #require(e.still(after: 1).camera) == landed)
+        #expect(e.cameraReport(step: 1, at: look.start + 0.1, areaRatio: 1.6).follows == nil)
+    }
+
+    @Test func withoutTheCameraAFrameChangesNothingAndKeepsItsTime() throws {
+        let e = try FrameDocument.explainer([(#""camera": true"#, #""camera": false"#)])
+        let zoom = try #require(e.resolved.steps[0].actions.first { $0.name == "zoom" })
+        #expect(close(zoom.start, 1) && close(zoom.end, 1 + move))
+        #expect(e.scene(step: 0, at: 1.5).camera == nil && e.still(after: 0).camera == nil)
+        #expect(e.cameraMoves(step: 0).isEmpty)
+    }
+
+    @Test func aDocumentWithoutAFrameIsFramedAsBefore() throws {
+        let e = try FrameDocument.explainer([
+            (#""zoom": { "do": "frame", "shot": "onEarth", "at": 1 },"#, ""), (#""glow": { "do": "pulse", "target": "earth", "at": "end(zoom)" },"#, #""glow": { "do": "pulse", "target": "earth" }"#),
+            (#""up": { "do": "frame", "shot": "onSky", "at": "end(glow) + 0.2" }"#, ""),
+        ])
+        #expect(e.resolved.steps[0].frames.isEmpty && e.resolved.steps[0].endShot == nil)
+        #expect(e.film.frameMoves.allSatisfy { $0.isEmpty })
+        #expect(try #require(e.still(after: 0).camera) == e.film.camera(nil))
+    }
+}

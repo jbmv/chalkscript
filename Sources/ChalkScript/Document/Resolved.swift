@@ -47,6 +47,14 @@ public struct ResolvedStep: Sendable {
     public var waits: [Double]
     /// Whether the camera goes to the step's shot at once, where it would otherwise move (section 12.5).
     public var cuts = false
+
+    /// The step's `frame` actions, which move the camera to other shots within it (section 13.15), in
+    /// the order they start.
+    public var frames: [ResolvedAction] { actions.filter { $0.verb == "frame" }.sorted { $0.start < $1.start } }
+
+    /// The shot the step ends in: its last `frame`'s, or else its own. Its still is framed on it, the
+    /// next step's lead begins from it, and a next step without a `shot` plays in it.
+    public var endShot: String? { frames.last.map(\.shot) ?? shot }
 }
 
 /// One action of a step, or of an iteration of an `each`, resolved (sections 12 and 13).
@@ -79,6 +87,8 @@ public struct ResolvedAction: Sendable {
     /// For `set` with `value`, the `vars` value it changes and the number it ends at (section 13.9).
     public var value: String? = nil
     public var valueTo: Double? = nil
+    /// For `frame`, the shot it moves the camera to (section 13.15).
+    public var shot: String? = nil
 }
 
 /// One iteration of an `each` (section 13.13).

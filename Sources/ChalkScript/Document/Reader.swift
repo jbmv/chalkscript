@@ -163,7 +163,7 @@ final class DocumentChecker {
     static let pieceKinds: Set<String> = ["ten", "one", "stick", "circle"]
     static let coreKinds: Set<String> = ["text", "line", "arrow", "outline", "shape", "group"]
     static let strokedKinds: Set<String> = ["line", "arrow", "outline", "shape"]
-    static let verbs: Set<String> = ["appear", "fade", "draw", "cross", "tint", "move", "gather", "look", "set", "tag", "pulse", "turn", "say", "each"]
+    static let verbs: Set<String> = ["appear", "fade", "draw", "cross", "tint", "move", "gather", "look", "set", "tag", "pulse", "turn", "say", "each", "frame"]
     /// The kinds of element that have a `pivot`, which they grow and pulse about, and a `turn`, which
     /// needs the capability `drawing.turn`.
     static let turnableKinds: Set<String> = ["line", "arrow", "shape", "group"]
@@ -1160,6 +1160,12 @@ final class DocumentChecker {
         let timing = ["dur", "each", "reverse", "ease"]
         // A `set` with `value` changes a `vars` value over `dur` (section 13.9); it has no target.
         let setsValue = verb == "set" && o["value"] != nil
+        // A `frame` moves the camera to a shot within the step (section 13.15): among a step's own
+        // actions only, with no target, and not a mark.
+        if verb == "frame" {
+            frameAction(o, p, inner: inner, part: part, scope: scope)
+            return
+        }
         var known = ["do", "target", "at", "when", "mark"] + (inner ? [] : ["wait"])
         let params: [String: [String]] = [
             "appear": ["rise", "grow", "place", "text", "from"], "fade": ["to"], "draw": [], "cross": ["fade"], "tint": ["ink"],
@@ -1278,6 +1284,31 @@ final class DocumentChecker {
         default:
             break
         }
+    }
+
+    /// A `frame` (section 13.15): `shot`, required, and the timing keys of a camera move.
+    func frameAction(_ o: JSONObject, _ p: String, inner: Bool, part: WordingCoverage.Part, scope: SlotScope) {
+        if inner {
+            error(.schema, p + "/do", "a frame moves the camera among a step's own actions, not in an each's or an act's then")
+            return
+        }
+        if part != .watch {
+            error(.schema, p + "/do", "a frame moves the camera among a step's own actions, and this action is not one of them")
+            return
+        }
+        for (k, why) in [("target", "it moves the camera, not an element"), ("mark", "the camera's move is not undone, so it is not a mark")] where o[k] != nil {
+            error(.schema, DocumentPath.join(p, k), "a frame has no \(k): \(why)")
+        }
+        // `target` and `mark` are named above, so they are not reported again as unknown keys.
+        object(.object(o), p, known: ["do", "shot", "at", "when", "wait", "dur", "ease", "target", "mark"], required: ["shot"])
+        nameRef(o, "shot", p, in: shots, what: "shot")
+        var plain = scope
+        plain.actions = nil
+        slot(o["at"], p + "/at", .number, scope)
+        slot(o["when"], p + "/when", .truth, plain)
+        slot(o["dur"], p + "/dur", .number, plain)
+        ease(o, "ease", p)
+        if let w = o["wait"], w != .string("voice") { error(.schema, p + "/wait", "wait is \"voice\" or absent") }
     }
 
     /// What a `tint` can be told of its target before any problem: a bare element that does not

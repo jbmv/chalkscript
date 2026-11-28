@@ -31,6 +31,8 @@ struct DocumentFilm: Sendable {
     let stepCameras: [Camera?]
     /// Per step, the camera that follows a value the step changes, where its shot says so.
     let followCameras: [Int: FollowCamera]
+    /// Per step, its `frame`s, in the order they start (section 13.15).
+    let frameMoves: [[FrameMove]]
 
     func camera(_ shot: String?) -> Camera? {
         guard cameraOn else { return nil }
@@ -42,6 +44,13 @@ struct DocumentFilm: Sendable {
     func camera(step: Int, shot: String?) -> Camera? {
         guard cameraOn else { return nil }
         return stepCameras[step] ?? camera(shot)
+    }
+
+    /// The camera step `step` ends on: its last `frame`'s shot, or else its own shot as `camera(step:shot:)`
+    /// frames it. The step's still is framed on it, and the next step's lead begins from it.
+    func endCamera(step: Int, shot: String?) -> Camera? {
+        guard cameraOn else { return nil }
+        return frameMoves[step].last?.camera ?? camera(step: step, shot: shot)
     }
 
     func scene(_ looks: [InstanceLook], camera: Camera?) -> Scene { painter.scene(looks, camera: camera) }
@@ -161,6 +170,7 @@ extension DocumentFilm {
         var valueTracks: [[ValueTrack]] = []
         var stepCameras: [Camera?] = []
         var followCameras: [Int: FollowCamera] = [:]
+        var frameMoves: [[FrameMove]] = []
 
         var carried = [instances.map(\.start)]
         var stills: [[InstanceLook]] = []
@@ -176,6 +186,8 @@ extension DocumentFilm {
                 step, framing: framing, changes: changes, carried: carriedValues.last!, initial: initial, dim: style.camera.dim, r, failures: &failures)
             stepCameras.append(stepCamera)
             if let followCamera { followCameras[valueTracks.count - 1] = followCamera }
+            frameMoves.append(Self.frameMoves(
+                step, framing: framing, cameras: cams, changes: changes, carried: carriedValues.last!, initial: initial, style: style, failures: &failures))
             var stillV = carriedValues.last!
             var nextV = carriedValues.last!
             for t in changes { t.apply(at: .infinity, to: &stillV) }
@@ -203,6 +215,29 @@ extension DocumentFilm {
         self.follow = follow
         self.stepCameras = stepCameras
         self.followCameras = followCameras
+        self.frameMoves = frameMoves
+    }
+
+    /// A step's `frame`s, each landing on its shot framed as the step's own shot is framed for the step
+    /// (section 13.15): over the checked values of its changes, or at the values it begins with.
+    static func frameMoves(
+        _ step: ResolvedStep, framing: CameraFraming?, cameras: [String: Camera], changes: [ValueTrack], carried: [String: Double],
+        initial: [String: Double], style: DocumentStyle, failures: inout [EvalFailure]
+    ) -> [FrameMove] {
+        let samples = ChangeSpan.samples(carried: carried, initial: initial, changes.map(ChangeSpan.init))
+        var out: [FrameMove] = []
+        for a in step.frames {
+            guard let shot = a.shot else { continue }
+            var camera: Camera?
+            if let framing {
+                do throws(EvalFailure) {
+                    camera = samples.isEmpty ? cameras[shot] : framing.camera(try framing.frame(shot, over: samples), shot: shot, dim: style.camera.dim)
+                } catch { failures.append(error) }
+            }
+            let ease = a.ease ?? style.camera.easing
+            out.append(FrameMove(shot: shot, start: a.start, duration: a.duration, easing: style.easing(ease), easingName: ease, camera: camera, path: a.path))
+        }
+        return out
     }
 
     /// The camera a step holds when its shot is framed over the checked values of its changes, or at
@@ -525,7 +560,8 @@ extension DocumentFilm {
             let (a, locals, inEach) = flat[k]
             let p = a.path
             func refuse(_ message: String) -> EvalFailure { EvalFailure(path: p, message: message, code: .capability) }
-            if a.verb == "say" || a.verb == "each" { return }
+            // A `frame` moves the camera, which the player computes from `frameMoves`, not a track.
+            if a.verb == "say" || a.verb == "each" || a.verb == "frame" { return }
             let easing = style.easing(a.ease ?? "linear")
             let o = r.doc.json.value(at: p)?.object ?? JSONObject()
             var placement: [CGPoint]?
@@ -643,6 +679,28 @@ extension DocumentFilm {
             do { try build(k) } catch { failures.append(error) }
         }
         return out
+    }
+}
+
+/// A `frame` of a step as the player plays it (section 13.15): the camera's move, within the step, from
+/// the shot it holds to `shot`. Times are on the step's clock.
+struct FrameMove: Sendable {
+    var shot: String
+    var start: Double
+    var duration: Double
+    var easing: Easing
+    var easingName: String
+    /// The camera it lands on; nil in a layout without the camera.
+    var camera: Camera?
+    /// The JSON Pointer of the action.
+    var path: String
+
+    var end: Double { start + duration }
+
+    /// How far the move has got at `t`, eased, 0 to 1; a move that ends at a wait for the voice is
+    /// complete while the clock is held there. With no duration, it is a cut: 1 from its start.
+    func fraction(at t: Double, holdingAt wait: Double? = nil) -> Double {
+        progress(duration > 0 ? Motion.settled(t, toEnd: end, heldAt: wait) : t, start: start, duration: duration, easing)
     }
 }
 

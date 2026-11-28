@@ -158,6 +158,11 @@ enum StepTimeline {
         for a in step.actions where a.verb != "say" {
             let start = played.played(a.start, starting: true)
             let end = played.played(a.end, starting: false)
+            // A `frame` is a camera move within the step, given a row as the lead is.
+            if a.verb == "frame" {
+                add(start, frameText(a, start: start, end: end, camera: explainer.resolved.camera, changes) + moved(a))
+                continue
+            }
             guard a.verb == "each" else {
                 add(start, actionText(a, played, changes) + moved(a))
                 if let following, a.value == following.value, abs(a.start - following.start) < 1e-9 {
@@ -226,6 +231,18 @@ enum StepTimeline {
         if a.stagger > 0 { row += ", one every \(f(a.stagger))" }
         if let text = a.text, ["tag", "set", "appear"].contains(a.verb) { row += " " + quoted(text.shown) }
         return row
+    }
+
+    /// The row of a `frame`: the camera moving, or cutting, to its shot, with the action's name, and the
+    /// changes its shot is framed over, as the lead's row gives them.
+    private static func frameText(_ a: ResolvedAction, start: Double, end: Double, camera: Bool, _ changes: [ValueChange]) -> String {
+        let shot = a.shot ?? "the whole drawing"
+        guard camera else { return "\(f(start))" + (end > start ? "-\(f(end))" : "") + " \(a.name) frame \(shot); this layout has no camera, so nothing moves" }
+        var row = end > start ? "\(f(start))-\(f(end)) camera moves to \(shot)" : "\(f(start)) camera cuts to \(shot)"
+        if !changes.isEmpty {
+            row += ", framed over " + changes.map { "\($0.name) \(Canonical.number($0.from)) to \(Canonical.number($0.to))" }.joined(separator: ", ")
+        }
+        return row + " (\(a.name))"
     }
 
     /// The row of a camera that follows a value: the span of the change, and how far the view goes.
