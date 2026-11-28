@@ -265,3 +265,178 @@ struct CameraTests {
         p.touchEnded(at: end)
     }
 }
+
+// A shot in a step in which a `set` changes a value (sections 10.1 and 10.3 of the format's
+// reference): framed round what its parts cover at every checked value of each change, with the
+// drawing's extent taken the same way, and the resolver's lead agreeing with the film's cameras.
+
+/// A seed under the soil that grows into a plant with two leaves, drawn from one number `g`; the
+/// plant's height is the problem's. The shot `close` frames the plant.
+enum SproutDocument {
+    static let source = #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "sprout", "title": "A sprout", "sourceLocale": "en-US",
+          "requires": ["drawing.follow", "drawing.turn"],
+          "params": { "height": { "type": "int", "min": 150, "max": 250 } },
+          "samples": [{ "height": 220 }, { "height": 150 }],
+          "vars": { "g": 0 },
+          "layouts": { "stage": { "size": [800, 500], "camera": true } },
+          "colours": {
+            "leaf": { "light": "#2E8B3A", "dark": "#5CCB6A", "cue": "the stem and the leaves" },
+            "seed": { "light": "#8A5A2B", "dark": "#C08A55", "cue": "the seed" }
+          },
+          "elements": {
+            "soil": { "kind": "line", "from": [150, 420], "to": [650, 420], "width": 3, "start": { "progress": 0 } },
+            "seed": { "kind": "shape", "ellipse": [386, 410, 28, 18], "fill": "seed", "start": { "opacity": 0 }, "z": 1 },
+            "stem": {
+              "kind": "line", "from": [400, 418], "to": [400, "418 - height * g"], "ink": "leaf", "width": "2 + 5 * g", "z": 2
+            },
+            "leaf": {
+              "kind": "shape", "repeat": 2, "fill": "leaf", "closed": true, "z": 3,
+              "let": { "side": "i == 0 ? -1 : 1", "open": "max(0, (g - 0.25) / 0.75)", "l": "0.45 * height * open", "ay": "418 - 0.8 * height * g" },
+              "points": [{ "arc": [400, "ay - l / 2", "l * 0.3", "l / 2"], "from": 180, "to": 540 }],
+              "turn": "side * (10 + 50 * open)", "pivot": [400, "ay"]
+            }
+          },
+          "sequence": ["seed", "grow", "after"],
+          "steps": {
+            "seed": { "say": "seed", "actions": {
+              "soil": { "do": "draw", "target": "soil", "dur": 0.8 },
+              "seed": { "do": "appear", "target": "seed", "grow": 0.4, "at": "end(soil)" }
+            } },
+            "grow": { "say": "grow", "shot": "close", "actions": {
+              "grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }
+            } },
+            "after": { "say": "after", "actions": { "ring": { "do": "pulse", "target": "stem" } } }
+          },
+          "wording": { "en-US": { "everyday": {
+            "seed": "A seed lies just under the soil.", "grow": "Over a few days it sends up a stem, and two leaves unfold.",
+            "after": "The plant stands."
+          }, "shared": {} } },
+          "parts": { "plant": "seed + stem + leaf" },
+          "shots": { "close": { "frame": ["plant"], "margin": 30 } }
+        }
+        """#
+
+    /// The document with `edits` made to its text, each `(old, new)` and `old` found in it.
+    static func document(_ edits: [(String, String)] = []) throws -> ExplainerDocument {
+        var text = source
+        for (old, new) in edits {
+            #expect(text.contains(old), "\(old)")
+            text = text.replacingOccurrences(of: old, with: new)
+        }
+        return try #require(ExplainerDocument.read(Data(text.utf8)).document)
+    }
+
+    static func explainer(height: Int = 220, _ edits: [(String, String)] = []) throws -> DocumentExplainer {
+        try DocumentExplainer(document: document(edits), problem: ["height": .number(Double(height))])
+    }
+
+    /// The box round the plant (seed, stem and leaves) full grown, as a document that starts with
+    /// `g` at 1 draws it.
+    static func fullGrown(height: Int = 220) throws -> CGRect {
+        let e = try explainer(height: height, [(#""vars": { "g": 0 }"#, #""vars": { "g": 1 }"#)])
+        let names = ["seed", "stem", "leaf"]
+        return e.film.painter.instances.filter { names.contains($0.instance.element) }.map(\.bounds).reduce(CGRect.null) { $0.union($1) }
+    }
+}
+
+@MainActor
+struct ChangingShotCameraTests {
+    typealias Sprout = SproutDocument
+
+    func camera(_ e: DocumentExplainer, step: Int) throws -> Camera {
+        try #require(e.film.camera(step: step, shot: e.resolved.steps[step].shot))
+    }
+
+    @Test func theDocumentReadsWithNoFinding() throws {
+        let d = try Sprout.document()
+        #expect(d.conforms, "\(d.findings)")
+    }
+
+    @Test func aShotInAStepThatGrowsFramesTheFullGrownPlant() throws {
+        for height in [220, 150] {
+            let e = try Sprout.explainer(height: height)
+            let plant = try Sprout.fullGrown(height: height)
+            let grow = try camera(e, step: 1)
+            #expect(grow.view.contains(plant), "the view \(grow.view) holds the plant \(plant)")
+            #expect(grow.focus?.contains(plant) == true, "so does what is in focus")
+            // Framed at the starting values, the shot fits the seed, and the plant grows out of the picture.
+            let atStart = try #require(e.film.cameras["close"])
+            #expect(!atStart.view.contains(plant) && atStart.view.width < grow.view.width)
+            // Through the step, the camera holds and the plant is inside the picture and in focus.
+            for t in stride(from: 0.0, through: e.resolved.steps[1].duration, by: 0.25) {
+                let s = e.scene(step: 1, at: t)
+                let c = try #require(s.camera)
+                for id in ["stem", "leaf.0", "leaf.1"] {
+                    let element = try #require(s.element(id))
+                    #expect(c.dimming(of: element) == 0, "\(id) at \(t) s")
+                    if let b = element.bounds, t >= e.resolved.steps[1].lead { #expect(c.view.insetBy(dx: -1e-6, dy: -1e-6).contains(b), "\(id) at \(t) s") }
+                }
+            }
+            #expect(e.still(after: 1).camera?.view == grow.view)
+        }
+    }
+
+    @Test func theLeadMovesTheCameraToTheFrameOverTheChangeAndTheStepHoldsIt() throws {
+        let e = try Sprout.explainer()
+        let grow = try camera(e, step: 1)
+        let lead = e.resolved.steps[1].lead
+        #expect(lead > 0)
+        #expect(e.scene(step: 1, at: lead).camera?.view == grow.view)
+        #expect(e.scene(step: 1, at: lead + 2.5).camera?.view == grow.view, "it holds while the value changes")
+        #expect(e.scene(step: 1, at: 0).camera?.view == (try camera(e, step: 0)).view, "it starts where the step before left it")
+    }
+
+    @Test func aStepWithoutAChangeIsFramedAsBefore() throws {
+        // The first step changes nothing and starts at the document's values: its shot's own camera.
+        let e = try Sprout.explainer()
+        #expect(e.film.stepCameras[0] == nil)
+        #expect(try camera(e, step: 0) == e.film.wholeCamera)
+        // A document whose step changes nothing has no camera of a step's own at all.
+        let still = try Sprout.explainer(height: 220, [
+            (#""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#, #""grow": { "do": "pulse", "target": "stem" }"#),
+            (#""requires": ["drawing.follow", "drawing.turn"]"#, #""requires": ["drawing.turn"]"#),
+        ])
+        #expect(still.film.stepCameras.allSatisfy { $0 == nil })
+        #expect(try camera(still, step: 1) == still.film.cameras["close"])
+    }
+
+    @Test func aStepAfterAChangeIsFramedAtTheValuesItBeginsWith() throws {
+        let e = try Sprout.explainer()
+        let plant = try Sprout.fullGrown()
+        let after = try camera(e, step: 2)
+        #expect(after.view.contains(plant) || after == e.film.wholeCamera)
+        // It holds the whole drawing as the plant stands: the extent includes the full-grown plant.
+        #expect(e.film.stepCameras[2] != nil && e.film.stepCameras[2]?.view.contains(plant) == true)
+    }
+
+    @Test func theResolversLeadAgreesWithTheFilmsCameraForEachStep() throws {
+        for edits: [(String, String)] in [
+            [],
+            [(#""after": { "say": "after", "actions""#, #""after": { "say": "after", "shot": "close", "actions""#)],
+            [(#""grow": { "say": "grow", "shot": "close""#, #""grow": { "say": "grow""#)],
+            [(#""after": { "say": "after", "actions""#, #""after": { "say": "after", "shot": "close", "actions""#),
+             (#""seed": { "say": "seed", "actions""#, #""seed": { "say": "seed", "shot": "close", "actions""#)],
+        ] {
+            for height in [220, 150] {
+                let e = try Sprout.explainer(height: height, edits)
+                for k in e.resolved.steps.indices {
+                    let held = k == 0 ? try #require(e.film.camera(e.film.opening)) : try camera(e, step: k - 1)
+                    let now = try camera(e, step: k)
+                    let same = held.view == now.view && held.focus == now.focus && held.up == now.up
+                    #expect((e.resolved.steps[k].lead == 0) == same, "step \(k) of \(edits.count) edits at \(height): lead \(e.resolved.steps[k].lead), \(held.view) to \(now.view)")
+                }
+            }
+        }
+    }
+
+    @Test func aShotWithNoNameFramesTheWholeDrawingOverTheChange() throws {
+        let e = try Sprout.explainer(height: 220, [(#""grow": { "say": "grow", "shot": "close""#, #""grow": { "say": "grow""#)])
+        let plant = try Sprout.fullGrown()
+        let c = try camera(e, step: 1)
+        #expect(c.view.contains(plant), "the whole picture holds the plant it will grow")
+        #expect(c.focus == nil)
+        #expect(e.resolved.steps[1].lead > 0, "from the picture at the first step's values to the one over the change")
+    }
+}

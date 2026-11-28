@@ -88,7 +88,7 @@ public struct DocumentExplainer: Explainer {
 
     public func still(after step: Int) -> Scene {
         guard step >= 0 else { return film.scene(film.carried[0], values: film.carriedValues[0], camera: film.camera(film.opening)) }
-        return film.scene(film.stills[step], values: film.stillValues[step], camera: film.camera(resolved.steps[step].shot))
+        return film.scene(film.stills[step], values: film.stillValues[step], camera: film.camera(step: step, shot: resolved.steps[step].shot))
     }
 
     /// The `vars` values that `set` changes, `t` seconds into step `step` on its own clock, by name
@@ -120,7 +120,7 @@ public struct DocumentExplainer: Explainer {
     }
 
     /// The shot the camera holds as step `step` begins: the one the step before played in, or
-    /// the opening shot.
+    /// the opening shot. The step before may have framed it round what its changes cover.
     func shot(before step: Int) -> String? { step > 0 ? resolved.steps[step - 1].shot : film.opening }
 
     /// The camera `t` seconds into step `step`: moving from the shot it held to the step's own
@@ -128,8 +128,9 @@ public struct DocumentExplainer: Explainer {
     func camera(_ step: Int, at t: Double, holdingAt wait: Double? = nil) -> Camera? {
         guard film.cameraOn else { return nil }
         let s = resolved.steps[step]
-        let to = film.camera(s.shot)
-        guard s.lead > 0, let a = film.camera(shot(before: step)), let b = to else { return to }
+        let to = film.camera(step: step, shot: s.shot)
+        let from = step > 0 ? film.camera(step: step - 1, shot: shot(before: step)) : film.camera(shot(before: step))
+        guard s.lead > 0, let a = from, let b = to else { return to }
         return Camera.between(a, b, film.cameraMove.fraction(at: Motion.settled(t, toEnd: film.cameraMove.end, heldAt: wait)))
     }
 }

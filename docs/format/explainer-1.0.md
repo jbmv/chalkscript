@@ -765,7 +765,10 @@ instance as an offset from the place its keys give at each moment.
 
 `parts` maps part names to selections. A part's *region* is the box round the bounds of its
 instances at their places, for the problem, the layout and the current `vars`; a part that selects
-nothing has no region.
+nothing has no region. For a step in which a `set` changes a value (section 13.9), the part's region
+is the box round its instances' bounds at every checked value of each change (section 6.6), with the
+other values as they are then: a part whose instances follow the value (section 9.7) is framed round
+what it covers over the whole change, and not round what it covers as the step begins.
 
 `shots` maps shot names to:
 
@@ -795,6 +798,15 @@ past it; the drawing's *extent* is the box round the bounds of every instance th
 its place. To frame a shot, the player grows the shot's region about its middle to the viewport's
 shape, then slides it, where it fits, to lie inside the box round the extent and the region, and
 centres it on that box where it does not fit. It maps the view uniformly onto the viewport.
+
+A step in which a `set` changes a value is framed over the change. Its shot's region is the box
+round the regions of its parts at every checked value of each change (section 10.1), and the
+extent is the box round the extents at those values, so that what grows is inside the picture
+throughout the step and the picture does not change while the value does. The camera holds that
+frame from the step's lead to its end, and the next step's lead begins from it. A step in which no
+value changes is framed at the values it begins with, which are the ones the last `set` of each
+value left (section 9.7); the comparison that decides whether a step has a lead (section 10.4)
+uses the same frames. A document whose steps change no value is framed as before.
 
 A shot with `up` is framed the same way in the frame of the turned picture. Its region and the
 extent are the boxes, in that frame, round the bounds of the instances as the turned picture shows

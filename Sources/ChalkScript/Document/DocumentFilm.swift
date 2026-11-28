@@ -26,10 +26,20 @@ struct DocumentFilm: Sendable {
     let stillValues: [[String: Double]]
     /// Evaluates the instances that follow a changing value; nil when none does.
     let follow: FollowEvaluator?
+    /// Per step, the camera it holds where its shot is framed round what its changes cover, or at
+    /// values other than the document's starting ones (section 10.3); nil where the shot's own camera is.
+    let stepCameras: [Camera?]
 
     func camera(_ shot: String?) -> Camera? {
         guard cameraOn else { return nil }
         return shot.flatMap { cameras[$0] } ?? wholeCamera
+    }
+
+    /// The camera step `step` holds once its lead is over: its shot framed for the step (section
+    /// 10.3), which is the shot's own camera when the step changes no value.
+    func camera(step: Int, shot: String?) -> Camera? {
+        guard cameraOn else { return nil }
+        return stepCameras[step] ?? camera(shot)
     }
 
     func scene(_ looks: [InstanceLook], camera: Camera?) -> Scene { painter.scene(looks, camera: camera) }
@@ -95,8 +105,8 @@ extension DocumentFilm {
         cameraOn = resolved.camera
         opening = r.root["opening"]?.string
         var cams: [String: Camera] = [:]
-        if resolved.camera {
-            let framing = CameraFraming(r, size: resolved.size)
+        let framing = resolved.camera ? CameraFraming(r, size: resolved.size) : nil
+        if let framing {
             func camera(_ f: CameraFraming.Frame, _ name: String?) -> Camera {
                 Camera(viewport: framing.viewport, view: f.view, focus: f.region, dim: style.camera.dim, shot: name, up: f.up)
             }
@@ -147,6 +157,7 @@ extension DocumentFilm {
         var carriedValues = [initial]
         var stillValues: [[String: Double]] = []
         var valueTracks: [[ValueTrack]] = []
+        var stepCameras: [Camera?] = []
 
         var carried = [instances.map(\.start)]
         var stills: [[InstanceLook]] = []
@@ -156,6 +167,10 @@ extension DocumentFilm {
             let changes = Self.valueTracks(step, from: carriedValues.last!, style: style, followers: analysis, instances: instances)
             if let follow { Self.check(changes, from: carriedValues.last!, follow, instances: instances, failures: &failures) }
             valueTracks.append(changes)
+            // The step's shot framed round what its changes cover: the resolver frames it the same way
+            // to decide the lead, at the values and places the step begins with.
+            stepCameras.append(Self.stepCamera(
+                step, framing: framing, changes: changes, carried: carriedValues.last!, initial: initial, dim: style.camera.dim, failures: &failures))
             var stillV = carriedValues.last!
             var nextV = carriedValues.last!
             for t in changes { t.apply(at: .infinity, to: &stillV) }
@@ -181,33 +196,38 @@ extension DocumentFilm {
         self.carriedValues = carriedValues
         self.stillValues = stillValues
         self.follow = follow
+        self.stepCameras = stepCameras
+    }
+
+    /// The camera a step holds when its shot is framed over the checked values of its changes, or at
+    /// the values it begins with where they are not the document's starting ones; nil when its shot's
+    /// own camera is the step's.
+    static func stepCamera(
+        _ step: ResolvedStep, framing: CameraFraming?, changes: [ValueTrack], carried: [String: Double], initial: [String: Double], dim: Double,
+        failures: inout [EvalFailure]
+    ) -> Camera? {
+        guard let framing else { return nil }
+        let samples = ChangeSpan.samples(carried: carried, initial: initial, changes.map(ChangeSpan.init))
+        guard !samples.isEmpty else { return nil }
+        do {
+            let f = try framing.frame(step.shot, over: samples)
+            return Camera(viewport: framing.viewport, view: f.view, focus: f.region, dim: dim, shot: step.shot, up: f.up)
+        } catch {
+            failures.append(error)
+            return nil
+        }
     }
 
     /// A step's changes of values, in the order they start, each from the value it finds.
     static func valueTracks(
         _ step: ResolvedStep, from carried: [String: Double], style: DocumentStyle, followers: FollowAnalysis, instances: [DrawnInstance]
     ) -> [ValueTrack] {
-        var sets: [ResolvedAction] = []
-        func collect(_ list: [ResolvedAction]) {
-            for a in list {
-                if a.value != nil { sets.append(a) }
-                for it in a.iterations { collect(it.actions) }
-            }
-        }
-        collect(step.actions)
-        var now = carried
-        var out: [ValueTrack] = []
-        let order = sets.indices.sorted { sets[$0].start != sets[$1].start ? sets[$0].start < sets[$1].start : $0 < $1 }
-        for k in order {
-            let a = sets[k]
-            guard let name = a.value, let to = a.valueTo, let from = now[name] else { continue }
+        ChangeSpan.of(step.actions, from: carried).map { a, span in
             let ease = a.ease ?? "linear"
-            out.append(ValueTrack(
-                name: name, from: from, to: to, start: a.start, duration: a.duration, easing: style.easing(ease), easingName: ease, mark: a.mark,
-                path: a.path, follows: Self.followed(by: name, followers: followers, instances: instances)))
-            now[name] = to
+            return ValueTrack(
+                name: span.name, from: span.from, to: span.to, start: span.start, duration: span.duration, easing: style.easing(ease), easingName: ease,
+                mark: a.mark, path: a.path, follows: Self.followed(by: span.name, followers: followers, instances: instances))
         }
-        return out
     }
 
     /// The elements that follow `name`, in draw order.

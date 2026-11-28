@@ -257,14 +257,46 @@ extension Resolver {
     /// The region of part `name` (section 10.1): the box round the bounds of its instances at
     /// their places; nil when it selects nothing. With `up`, in the frame of a picture turned to
     /// show `up` at its top.
-    func region(ofPart name: String, up: Double = 0) throws(EvalFailure) -> CGRect? {
-        let s = try selection(DocumentPath.join("/parts", name))
+    ///
+    /// With `samples`, the box round the bounds at each of them: the values of the `vars` that a
+    /// step's `set`s change, at every checked value of each change (section 10.1).
+    func region(ofPart name: String, up: Double = 0, over samples: [[String: Double]] = []) throws(EvalFailure) -> CGRect? {
         var u: CGRect?
-        for inst in s.instances {
-            let r = try bounds(inst.whole, up: up)
-            u = u.map { $0.union(r) } ?? r
+        try forEachSample(samples) { () throws(EvalFailure) in
+            let s = try selection(DocumentPath.join("/parts", name))
+            for inst in s.instances {
+                let r = try bounds(inst.whole, up: up)
+                u = u.map { $0.union(r) } ?? r
+            }
         }
         return u
+    }
+
+    /// Calls `body` with the `vars` at the values they have now, or with each of `samples` laid over
+    /// them in turn; they are as they were afterwards. A failure at a sample names its values.
+    func forEachSample(_ samples: [[String: Double]], _ body: () throws(EvalFailure) -> Void) throws(EvalFailure) {
+        guard !samples.isEmpty else { return try body() }
+        let saved = varValues
+        defer { varValues = saved }
+        for sample in samples {
+            for (n, v) in sample { varValues[n] = .number(v) }
+            do { try body() } catch {
+                var e = error
+                e.message += " (with " + sample.sorted { $0.key < $1.key }.map { "\($0.key) at \(Canonical.number($0.value))" }.joined(separator: ", ") + ")"
+                throw e
+            }
+        }
+    }
+
+    /// Calls `body` as `forEachSample` does, with the index of the sample, or 0 for the values now.
+    func atEachSample(_ samples: [[String: Double]], _ body: (Int) -> Void) {
+        guard !samples.isEmpty else { return body(0) }
+        let saved = varValues
+        defer { varValues = saved }
+        for (k, sample) in samples.enumerated() {
+            for (n, v) in sample { varValues[n] = .number(v) }
+            body(k)
+        }
     }
 }
 
@@ -286,22 +318,43 @@ struct CameraFraming {
     /// With the camera on, the layout's size is the shape of the picture shown, and the drawing
     /// may reach past it.
     let drawing: CGRect
+    /// The values of the `vars` that a step's `set`s change, at every checked value of each change,
+    /// which a shot is framed over (sections 10.1 and 10.3); empty frames at the values now.
+    let samples: [[String: Double]]
 
-    init(_ r: Resolver, size: CGSize) {
+    init(_ r: Resolver, size: CGSize, samples: [[String: Double]] = []) {
         resolver = r
         self.size = size
+        self.samples = samples
         let band = (try? r.number(DocumentPath.join("/layouts", r.layout, "band"), default: 0, what: "band")) ?? 0
         viewport = CGRect(x: 0, y: band, width: size.width, height: max(size.height - band, 1))
+        drawing = Self.extent(r, samples: samples, up: 0) ?? CGRect(origin: .zero, size: size)
+    }
+
+    /// The box round the bounds of every instance that is not fixed, at its place and, with `up`, as a
+    /// picture turned to show `up` at its top shows them; over `samples`, round the boxes at each.
+    /// Only an instance that follows a changing value has other bounds at another sample.
+    static func extent(_ r: Resolver, samples: [[String: Double]], up: Double) -> CGRect? {
         var extent: CGRect?
-        for (name, el) in r.root["elements"]?.object?.entries ?? [] where el["fixed"] != .bool(true) {
-            let n = (try? r.instanceCount(name)) ?? 0
-            let repeated = el["repeat"] != nil
-            for k in 0..<n {
-                guard let b = try? r.bounds(DocumentInstance(name, repeated ? k : nil)) else { continue }
-                extent = extent.map { $0.union(b) } ?? b
+        let following = r.following.following
+        r.atEachSample(samples) { k in
+            for (name, el) in r.root["elements"]?.object?.entries ?? [] where el["fixed"] != .bool(true) {
+                if k > 0, !following.contains(name) { continue }
+                let n = (try? r.instanceCount(name)) ?? 0
+                let repeated = el["repeat"] != nil
+                for i in 0..<n {
+                    guard let b = try? r.bounds(DocumentInstance(name, repeated ? i : nil), up: up) else { continue }
+                    extent = extent.map { $0.union(b) } ?? b
+                }
             }
         }
-        drawing = extent ?? CGRect(origin: .zero, size: size)
+        return extent
+    }
+
+    /// `frame(shot)` over `samples`: the shot framed round its region and the drawing's extent at
+    /// every one of them, as a step in which a `set` changes a value is framed (section 10.3).
+    func frame(_ shot: String?, over samples: [[String: Double]]) throws(EvalFailure) -> Frame {
+        samples.isEmpty ? try frame(shot) : try CameraFraming(resolver, size: size, samples: samples).frame(shot)
     }
 
     func frame(_ shot: String?) throws(EvalFailure) -> Frame {
@@ -312,7 +365,7 @@ struct CameraFraming {
         if up != 0 { return try turnedFrame(spec, p, up: up) }
         var region: CGRect?
         for part in spec["frame"]?.array?.compactMap(\.string) ?? [] {
-            if let r = try resolver.region(ofPart: part) { region = region.map { $0.union(r) } ?? r }
+            if let r = try resolver.region(ofPart: part, over: samples) { region = region.map { $0.union(r) } ?? r }
         }
         if resolver.doc.expressions[p + "/region/0"] != nil {
             let r = CGRect(
@@ -333,7 +386,7 @@ struct CameraFraming {
     func turnedFrame(_ spec: JSONObject, _ p: String, up: Double) throws(EvalFailure) -> Frame {
         var region: CGRect?
         for part in spec["frame"]?.array?.compactMap(\.string) ?? [] {
-            if let r = try resolver.region(ofPart: part, up: up) { region = region.map { $0.union(r) } ?? r }
+            if let r = try resolver.region(ofPart: part, up: up, over: samples) { region = region.map { $0.union(r) } ?? r }
         }
         if resolver.doc.expressions[p + "/region/0"] != nil {
             let r = CGRect(
@@ -357,16 +410,7 @@ struct CameraFraming {
     /// The drawing's extent in the frame of a picture turned to show `up` at its top: the box round
     /// the bounds of every instance that is not fixed, at its place, as that picture shows them.
     func turnedExtent(_ up: Double) -> CGRect {
-        var extent: CGRect?
-        for (name, el) in resolver.root["elements"]?.object?.entries ?? [] where el["fixed"] != .bool(true) {
-            let n = (try? resolver.instanceCount(name)) ?? 0
-            let repeated = el["repeat"] != nil
-            for k in 0..<n {
-                guard let b = try? resolver.bounds(DocumentInstance(name, repeated ? k : nil), up: up) else { continue }
-                extent = extent.map { $0.union(b) } ?? b
-            }
-        }
-        return extent ?? Camera.box(drawing, up: up)
+        Self.extent(resolver, samples: samples, up: up) ?? Camera.box(drawing, up: up)
     }
 
     /// The region grown about its middle to the viewport's shape and, where it fits, slid to lie

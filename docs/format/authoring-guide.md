@@ -477,7 +477,10 @@ layout with `camera: true`. A step with no `shot` keeps the shot of the step bef
 the `opening` shot, and with neither frames the whole drawing. When a step's shot frames
 differently from the one before, the camera moves first (0.9 seconds in the standard style) and the
 step's actions start after the move, so an action at 0 starts at 0.9, as `show` lists it; the
-step's line still begins at 0. What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
+step's line still begins at 0. In a step where a `set` changes a value, the shot is framed round what its parts cover at
+every value of the change, and the camera holds that frame throughout: a plant that grows during the step is
+inside the picture from the start, and the seed it grows from is drawn small. Write the shot to frame the
+plant as it will be; the step that follows is framed at the value the change left. What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
 turns the picture so that a direction in the drawing, in degrees clockwise from twelve, points to
 the top, with text kept level: to look along a sight line drawn at angle `a`, write
 `"fromEarth": {"frame": ["home", "chosen"], "up": "a"}`. The camera turns the shorter way during its

@@ -27,6 +27,72 @@ struct ValueTrack: Sendable {
     }
 }
 
+/// One change of a value in a step as framing needs it: the value it changes, the number it holds as
+/// the change starts and the one it ends at, and when. Times are on the step's clock.
+struct ChangeSpan: Equatable, Sendable {
+    var name: String
+    var from: Double
+    var to: Double
+    var start: Double
+    var duration: Double
+
+    init(name: String, from: Double, to: Double, start: Double, duration: Double) {
+        self.name = name
+        self.from = from
+        self.to = to
+        self.start = start
+        self.duration = duration
+    }
+
+    init(_ track: ValueTrack) { self.init(name: track.name, from: track.from, to: track.to, start: track.start, duration: track.duration) }
+
+    /// The `set`s of values among `actions` and the actions of their `each`s, in the order they
+    /// start (those that start together in the order given), each from the number it finds there
+    /// (section 13.9): `carried`, or where an earlier `set` of the value left it.
+    static func of(_ actions: [ResolvedAction], from carried: [String: Double]) -> [(action: ResolvedAction, span: ChangeSpan)] {
+        var sets: [ResolvedAction] = []
+        func collect(_ list: [ResolvedAction]) {
+            for a in list {
+                if a.value != nil { sets.append(a) }
+                for it in a.iterations { collect(it.actions) }
+            }
+        }
+        collect(actions)
+        var now = carried
+        var out: [(action: ResolvedAction, span: ChangeSpan)] = []
+        let order = sets.indices.sorted { sets[$0].start != sets[$1].start ? sets[$0].start < sets[$1].start : $0 < $1 }
+        for k in order {
+            let a = sets[k]
+            guard let name = a.value, let to = a.valueTo, let from = now[name] else { continue }
+            out.append((a, ChangeSpan(name: name, from: from, to: to, start: a.start, duration: a.duration)))
+            now[name] = to
+        }
+        return out
+    }
+
+    /// The values a step's shot is framed at (sections 10.1 and 10.3): for each change, every checked
+    /// value of it, with the other values as they are then (those of the changes that start earlier at
+    /// their ends, the rest as the step begins). A change that takes no time has only its two ends. A
+    /// step with no change has none, unless its values are not the ones the document starts with:
+    /// then the values it begins with. Empty when the step is framed at the values it starts with
+    /// and these are the document's own, as a document without a changing value is.
+    static func samples(carried: [String: Double], initial: [String: Double], _ spans: [ChangeSpan]) -> [[String: Double]] {
+        guard !spans.isEmpty else { return carried == initial ? [] : [carried] }
+        var out: [[String: Double]] = []
+        for span in spans {
+            var base = carried
+            for earlier in spans where earlier.start < span.start { base[earlier.name] = earlier.to }
+            let n = span.duration > 0 ? DocumentFilm.checkedValues : 2
+            for k in 0..<n {
+                var v = base
+                v[span.name] = k == n - 1 ? span.to : mix(span.from, span.to, Double(k) / Double(n - 1))
+                out.append(v)
+            }
+        }
+        return out
+    }
+}
+
 /// One `set` of a value in a step, as a player plays it (section 13.9): what a timeline and a tool that
 /// reads the step report. Times are on the step's clock.
 public struct ValueChange: Equatable, Sendable {
