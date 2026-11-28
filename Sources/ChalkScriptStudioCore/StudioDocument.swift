@@ -117,5 +117,20 @@ public enum ProjectFolder {
         }
         return copied
     }
+
+    /// Copies a `.explainer` file into the top level of `folder`, byte for byte, without replacing
+    /// a file that is there, and leaves the original as it is. The copy keeps the file's name when
+    /// that is a valid document name, and otherwise gets the name made from it as from a title; a
+    /// name for which `isTaken` is true, or which a file in the folder has, gets a number added.
+    /// Returns the copy.
+    public static func copyIn(_ file: URL, to folder: URL, isTaken: (String) -> Bool = { _ in false }) throws -> URL {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func target(_ name: String) -> URL { folder.appendingPathComponent(name + "." + fileExtension) }
+        let given = file.deletingPathExtension().lastPathComponent
+        let wanted = DocumentStarter.isValid(name: given) ? given : DocumentStarter.name(forTitle: given)
+        let name = DocumentStarter.available(wanted) { isTaken($0) || FileManager.default.fileExists(atPath: target($0).path) }
+        try FileManager.default.copyItem(at: file, to: target(name))
+        return target(name)
+    }
 }
 #endif

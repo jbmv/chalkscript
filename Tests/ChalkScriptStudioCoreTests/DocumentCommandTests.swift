@@ -4,7 +4,8 @@ import Foundation
 import Testing
 @testable import ChalkScriptStudioCore
 
-/// The sidebar's commands on a document: Rename, Duplicate and Move to Trash.
+/// The sidebar's commands on a document, Rename, Duplicate and Move to Trash, and File > Open
+/// Document.
 @MainActor
 struct DocumentCommandTests {
     /// The names of the files in the project folder's top level.
@@ -335,5 +336,102 @@ struct DocumentCommandTests {
         #expect(throws: (any Error).self) { try model.trashDocument("subtraction") }
         #expect(model.selectedName == "subtraction")
         #expect(try listed(model) == ["equal-groups", "subtraction"])
+    }
+
+    /// A folder outside any project, holding a copy of an example under `fileName`.
+    private func outside(_ fileName: String, of example: URL = examples[0]) throws -> (folder: URL, file: URL) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("outside-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent(fileName)
+        try FileManager.default.copyItem(at: example, to: file)
+        return (folder, file)
+    }
+
+    @Test func openingAFileFromOutsideCopiesItToTheTopLevelAndSelectsTheCopy() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        model.select("equal-groups")
+        let (folder, file) = try outside("trading.explainer", of: examples[1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let original = try Data(contentsOf: file)
+
+        let opened = try model.openDocument(at: file)
+        #expect(opened.copied)
+        #expect(opened.document.name == "trading")
+        #expect(opened.document.url.deletingLastPathComponent().resolvingSymlinksInPath().path
+            == project.folder.resolvingSymlinksInPath().path)
+        #expect(try files(project) == ["equal-groups.explainer", "subtraction.explainer", "trading.explainer"])
+        #expect(try Data(contentsOf: project.url("trading")) == original)
+        #expect(try Data(contentsOf: file) == original)
+        #expect(model.selectedName == "trading")
+        #expect(try listed(model) == ["equal-groups", "subtraction", "trading"])
+        let notice = try #require(model.notice)
+        #expect(notice.contains("trading.explainer") && notice.contains("as trading"))
+
+        // An agent reads and edits the copy by its name, and the original stays as it was.
+        #expect(model.respond(to: Studio.Method.read, params: try params(#"{"doc":"trading"}"#), client: nil).result != nil)
+        try setHold(model, "trading", step: "same", 2)
+        #expect(hold(model, "trading", step: "same") == 2)
+        #expect(try Data(contentsOf: project.url("trading")) != original)
+        #expect(try Data(contentsOf: file) == original)
+        #expect(model.notice == nil)
+    }
+
+    @Test func aCopyWhoseNameIsTakenGetsANumber() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        let (folder, file) = try outside("subtraction.explainer")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inProject = try Data(contentsOf: project.url("subtraction"))
+        let original = try Data(contentsOf: file)
+
+        #expect(try model.openDocument(at: file).document.name == "subtraction-2")
+        #expect(try model.openDocument(at: file).document.name == "subtraction-3")
+        #expect(model.selectedName == "subtraction-3")
+        #expect(try files(project) == ["equal-groups.explainer", "subtraction-2.explainer", "subtraction-3.explainer", "subtraction.explainer"])
+        #expect(try Data(contentsOf: project.url("subtraction")) == inProject)
+        #expect(try Data(contentsOf: file) == original)
+    }
+
+    @Test func aFileNameThatIsNotADocumentNameIsMadeIntoOne() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        let (folder, file) = try outside("Trading a Ten (draft).explainer")
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let opened = try model.openDocument(at: file)
+        #expect(opened.document.name == "trading-a-ten-draft")
+        #expect(try Data(contentsOf: project.url("trading-a-ten-draft")) == Data(contentsOf: file))
+    }
+
+    @Test func openingAFileOfTheProjectSelectsItWithoutCopying() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        let sub = project.folder.appendingPathComponent("drafts")
+        try ProjectFolder.addExamples([examples[1]], to: sub)
+        model.reload()
+        model.select("equal-groups")
+        let before = try files(project)
+
+        let top = try model.openDocument(at: project.url("subtraction"))
+        #expect(!top.copied)
+        #expect(model.selectedName == "subtraction")
+        let nested = try model.openDocument(at: sub.appendingPathComponent("equal-groups.explainer"))
+        #expect(!nested.copied)
+        #expect(model.selectedName == "drafts/equal-groups")
+        #expect(try files(project) == before)
+        #expect(try listed(model) == ["drafts/equal-groups", "equal-groups", "subtraction"])
+        #expect(model.notice == nil)
+    }
+
+    @Test func aFileThatIsNotAnExplainerOrIsMissingIsNotOpened() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        let before = try files(project)
+        #expect(throws: (any Error).self) { try model.openDocument(at: URL(fileURLWithPath: "/private/tmp/notes.txt")) }
+        #expect(throws: (any Error).self) {
+            try model.openDocument(at: FileManager.default.temporaryDirectory.appendingPathComponent("absent-\(UUID().uuidString).explainer"))
+        }
+        #expect(try files(project) == before)
     }
 }

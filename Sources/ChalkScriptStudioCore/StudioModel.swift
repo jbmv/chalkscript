@@ -266,11 +266,13 @@ public final class StudioModel {
     /// The appearances the shown document is made for (EXP-20): both for one that declares none.
     public var madeForAppearances: Set<Appearance> { selected?.document?.appearances ?? Appearance.both }
 
-    /// What the last tick of an appearance added to a document, and the document as it then was.
+    /// What the last tick of an appearance added to a document, or where the copy last opened
+    /// from outside the project came from, and the document as it then was.
     private var added: (name: String, hash: String, text: String)?
 
-    /// What the status line says after a tick wrote values for colours that had none, until the
-    /// document changes again or another is shown.
+    /// What the status line says after a tick wrote values for colours that had none, or after a
+    /// document from outside the project was opened as a copy, until the document changes again
+    /// or another is shown.
     public var notice: String? {
         guard let added, let shown = selected, shown.name == added.name, shown.hash == added.hash else { return nil }
         return added.text
@@ -557,6 +559,12 @@ public final class StudioModel {
         } catch {
             throw MethodError(code: Studio.ErrorCode.failed, "The studio could not save \(name): \(error.localizedDescription)")
         }
+        return try showNew(name)
+    }
+
+    /// Reads the folder again for a file just written as `name`, selects the document and shows
+    /// its first step in the default preview.
+    private func showNew(_ name: String) throws(MethodError) -> StudioDocument {
         // A step made on an earlier document of this name is not this document's.
         forgetSteps(of: name)
         reload()
@@ -572,6 +580,46 @@ public final class StudioModel {
         }
         player?.show(step: 0)
         return made
+    }
+
+    // MARK: opening a document from elsewhere
+
+    /// Opens a `.explainer` file chosen by the person. A file the project lists is selected, and
+    /// nothing is copied. Any other file is copied, byte for byte, to the project folder's top
+    /// level and the copy is selected, since a document is shared with an agent by its name in the
+    /// project; the original is not changed. The copy keeps the file's name when that is a valid
+    /// document name and otherwise gets one made from it as from a title, with a number added when
+    /// the project has that name already. The status line says where the copy came from until the
+    /// copy changes or another document is shown. Opening is not one of Undo's steps.
+    ///
+    /// - Returns: The document shown, and whether it is a copy made by this call.
+    /// - Throws: An error whose description says why nothing was opened.
+    @discardableResult
+    public func openDocument(at file: URL) throws -> (document: StudioDocument, copied: Bool) {
+        guard let folder else { throw MethodError(code: Studio.ErrorCode.noProject, "No project folder is open.") }
+        guard file.pathExtension == ProjectFolder.fileExtension else {
+            throw MethodError(code: Studio.ErrorCode.failed,
+                              "\(file.lastPathComponent) is not an explainer; an explainer's file name ends in .\(ProjectFolder.fileExtension).")
+        }
+        // Another program may have added files since the folder was last read.
+        reload()
+        let path = file.standardizedFileURL.resolvingSymlinksInPath().path
+        if let listed = documents.first(where: { $0.url.standardizedFileURL.resolvingSymlinksInPath().path == path }) {
+            select(listed.name)
+            return (listed, false)
+        }
+        let copy: URL
+        do {
+            copy = try ProjectFolder.copyIn(file, to: folder) { name in documents.contains { $0.name == name } }
+        } catch {
+            throw MethodError(code: Studio.ErrorCode.failed,
+                              "The studio could not copy \(file.lastPathComponent) into the project folder: \(error.localizedDescription)")
+        }
+        let name = copy.deletingPathExtension().lastPathComponent
+        let made = try showNew(name)
+        let from = (file.path as NSString).abbreviatingWithTildeInPath
+        added = (name, made.hash, "Opened a copy of \(from) as \(name); the original is not changed.")
+        return (made, true)
     }
 
     // MARK: renaming, duplicating and removing a document

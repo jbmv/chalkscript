@@ -2,6 +2,7 @@ import AppKit
 import ChalkScriptMCP
 import ChalkScriptStudioCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// ChalkScript Studio: one window that plays the documents of a project folder and takes an
 /// agent's edits through the helper.
@@ -85,6 +86,9 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
     /// object, it also makes the video there, with the choices the sheet opens with and without
     /// asking where to save it.
     static let exportVideoRequest = Notification.Name("org.chalkscript.studio.exportVideo")
+    /// A fourth does what File > Open Document does with the file whose path is its object,
+    /// without asking which file.
+    static let openDocumentRequest = Notification.Name("org.chalkscript.studio.openDocument")
 
     private func observeKeyRequests() {
         let center = DistributedNotificationCenter.default()
@@ -97,6 +101,10 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
                 guard let self else { return }
                 self.exportVideo.begin(self.model, destination: path.map { URL(fileURLWithPath: $0) })
             }
+        }
+        center.addObserver(forName: Self.openDocumentRequest, object: nil, queue: .main) { [weak self] note in
+            guard let path = note.object as? String else { return }
+            MainActor.assumeIsolated { self?.openDocument(at: URL(fileURLWithPath: path)) }
         }
         center.addObserver(forName: Self.keysRequest, object: nil, queue: .main) { note in
             guard let keys = note.object as? String else { return }
@@ -166,6 +174,31 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
         openProject(at: url)
     }
 
+    /// File > Open Document: asks for a `.explainer` file and opens it in the project. A file
+    /// from outside the project folder is copied into it, and the status line says so.
+    func chooseDocument() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [UTType(filenameExtension: ProjectFolder.fileExtension) ?? .json]
+        panel.prompt = "Open"
+        panel.message = "Choose an explainer. One from outside the project folder is copied into it; the original is not changed."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        openDocument(at: url)
+    }
+
+    func openDocument(at url: URL) {
+        do {
+            try model.openDocument(at: url)
+        } catch {
+            let alert = NSAlert()
+            alert.messageText = "The explainer was not opened."
+            alert.informativeText = error.localizedDescription
+            alert.runModal()
+        }
+    }
+
     func addExamples() {
         guard let folder = model.folder else { return }
         _ = try? ProjectFolder.addExamples(Self.exampleFiles, to: folder)
@@ -185,6 +218,9 @@ struct StudioCommands: Commands {
             Divider()
             Button("Open Project Folder…") { delegate.chooseProject() }
                 .keyboardShortcut("o")
+            Button("Open Document…") { delegate.chooseDocument() }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(model.folder == nil)
             Button("Add Example Documents") { delegate.addExamples() }
                 .disabled(model.folder == nil)
             Button("Show Project in Finder") {

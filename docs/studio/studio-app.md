@@ -58,6 +58,19 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   from the title, with `-2` added when the name is taken. Create is unavailable while the title
   is empty, Return in the field creates, and Cancel or Escape makes nothing. If the document
   cannot be made, the sheet stays open and says why.
+- **Open Document.** File > Open Document (Shift-Command-O) asks for a `.explainer` file. A file
+  the project already lists is selected, and nothing is copied. A file from anywhere else is
+  copied, byte for byte, to the project folder's top level and the copy is selected; the original
+  is not changed, and later edits are made to the copy. The studio copies the file because an
+  agent reaches a document by its name in the project folder, so a document opened where it lies
+  could not be shared with one. The copy keeps the file's name when that is a valid document name
+  and otherwise gets one made from it as from a title; a name the project has gets `-2`, `-3`
+  and so on. The document's `id` is left as the file has it. The status line says where the copy
+  came from and what it is named until the copy changes or another document is selected. If the
+  file cannot be copied, an alert says why. Opening is not a step of Edit > Undo. The code is
+  `StudioModel.openDocument(at:)`. In a debug build, the distributed notification
+  `org.chalkscript.studio.openDocument`, with a file's path as its object, does the same without
+  asking which file.
 - **Rename, Duplicate and Move to Trash.** A document's context menu in the sidebar holds the
   three commands, with Show in Finder and Open in Text Editor. **Rename** opens a sheet that
   asks for a title, with the present one filled in. The title, the file's name and the
