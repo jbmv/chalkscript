@@ -528,23 +528,28 @@ public enum VideoExport {
 
         init(_ captions: [VideoCaption], plan: VideoExportPlan, length: Double, writer: AVAssetWriter) throws {
             let frame = plan.frame
-            // The text's box is the foot of the picture, where a player sets the line.
+            // Each part of a colour is a whole number from 0 to 255, as the description stores
+            // it in one byte. A part given as 1.0 is stored as 1 of 255: text in that colour is
+            // all but transparent, and a player shows only the band behind it.
             let colour: [CFString: Any] = [
-                kCMTextFormatDescriptionColor_Red: 1.0, kCMTextFormatDescriptionColor_Green: 1.0,
-                kCMTextFormatDescriptionColor_Blue: 1.0, kCMTextFormatDescriptionColor_Alpha: 1.0,
+                kCMTextFormatDescriptionColor_Red: 255, kCMTextFormatDescriptionColor_Green: 255,
+                kCMTextFormatDescriptionColor_Blue: 255, kCMTextFormatDescriptionColor_Alpha: 255,
             ]
             let clear: [CFString: Any] = [
-                kCMTextFormatDescriptionColor_Red: 0.0, kCMTextFormatDescriptionColor_Green: 0.0,
-                kCMTextFormatDescriptionColor_Blue: 0.0, kCMTextFormatDescriptionColor_Alpha: 0.0,
+                kCMTextFormatDescriptionColor_Red: 0, kCMTextFormatDescriptionColor_Green: 0,
+                kCMTextFormatDescriptionColor_Blue: 0, kCMTextFormatDescriptionColor_Alpha: 0,
             ]
+            // The text's box is the lowest 3/20 of the picture. The system's players set the line
+            // at the foot whatever the box, as the display flags leave it to them; a player that
+            // follows the box sets it there too.
             let extensions: [CFString: Any] = [
                 kCMTextFormatDescriptionExtension_DisplayFlags: 0,
                 kCMTextFormatDescriptionExtension_BackgroundColor: clear,
                 kCMTextFormatDescriptionExtension_HorizontalJustification: 1,
                 kCMTextFormatDescriptionExtension_VerticalJustification: -1,
                 kCMTextFormatDescriptionExtension_DefaultTextBox: [
-                    kCMTextFormatDescriptionRect_Top: 0, kCMTextFormatDescriptionRect_Left: 0,
-                    kCMTextFormatDescriptionRect_Bottom: frame.pixelHeight * 3 / 20, kCMTextFormatDescriptionRect_Right: frame.pixelWidth,
+                    kCMTextFormatDescriptionRect_Top: frame.pixelHeight - frame.pixelHeight * 3 / 20, kCMTextFormatDescriptionRect_Left: 0,
+                    kCMTextFormatDescriptionRect_Bottom: frame.pixelHeight, kCMTextFormatDescriptionRect_Right: frame.pixelWidth,
                 ] as [CFString: Any],
                 kCMTextFormatDescriptionExtension_DefaultStyle: [
                     kCMTextFormatDescriptionStyle_StartChar: 0, kCMTextFormatDescriptionStyle_EndChar: 0,
