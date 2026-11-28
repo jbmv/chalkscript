@@ -71,6 +71,16 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   `StudioModel.openDocument(at:)`. In a debug build, the distributed notification
   `org.chalkscript.studio.openDocument`, with a file's path as its object, does the same without
   asking which file.
+- **Opening from Finder.** The app declares the `.explainer` document type
+  (`org.chalkscript.explainer`, a kind of JSON) in `Studio/project.yml`, so Finder offers
+  ChalkScript Studio under Open With for such a file, and a file can be dropped on the app's
+  icon. Each file is opened as File > Open Document opens one, in the one window: a file of the
+  project is selected, and any other is copied into the project folder and the copy selected.
+  When several files are opened at once, the last is the one shown, a file given twice is opened
+  once, and the status line names the copies when there is more than one. A file that cannot be
+  opened is named in an alert, and the others are still opened. Files the app is launched with
+  are opened once the project folder is open. The code is `StudioDelegate.application(_:open:)`
+  and `StudioModel.openDocuments(at:)`.
 - **Rename, Duplicate and Move to Trash.** A document's context menu in the sidebar holds the
   three commands, with Show in Finder and Open in Text Editor. **Rename** opens a sheet that
   asks for a title, with the present one filled in. The title, the file's name and the

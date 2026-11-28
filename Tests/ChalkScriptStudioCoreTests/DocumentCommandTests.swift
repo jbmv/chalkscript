@@ -424,6 +424,66 @@ struct DocumentCommandTests {
         #expect(model.notice == nil)
     }
 
+    @Test func openingSeveralFilesCopiesEachAndShowsTheLast() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        model.select("equal-groups")
+        let (folder, first) = try outside("trading.explainer", of: examples[1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let second = folder.appendingPathComponent("groups.explainer")
+        try FileManager.default.copyItem(at: examples[0], to: second)
+
+        // A file given twice is copied once.
+        let result = model.openDocuments(at: [first, second, first])
+        #expect(result.failures.isEmpty)
+        #expect(result.opened.map(\.document.name) == ["trading", "groups"])
+        #expect(result.opened.map(\.copied) == [true, true])
+        #expect(try files(project) == ["equal-groups.explainer", "groups.explainer", "subtraction.explainer", "trading.explainer"])
+        #expect(try listed(model) == ["equal-groups", "groups", "subtraction", "trading"])
+        #expect(model.selectedName == "groups")
+        #expect(model.player != nil)
+        let notice = try #require(model.notice)
+        #expect(notice.contains("2 copies") && notice.contains("trading and groups"))
+    }
+
+    @Test func openingSeveralFilesWithOneOfTheProjectCopiesOnlyTheOthers() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        model.select("equal-groups")
+        let (folder, file) = try outside("trading.explainer", of: examples[1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+
+        let result = model.openDocuments(at: [file, project.url("subtraction")])
+        #expect(result.failures.isEmpty)
+        #expect(result.opened.map(\.copied) == [true, false])
+        #expect(try files(project) == ["equal-groups.explainer", "subtraction.explainer", "trading.explainer"])
+        // The file of the project was given last, so it is the one shown, and nothing says it is a copy.
+        #expect(model.selectedName == "subtraction")
+        #expect(model.notice == nil)
+
+        // Opened again, the copy in the project is selected and no second copy is made.
+        let again = model.openDocuments(at: [project.url("trading")])
+        #expect(again.opened.map(\.copied) == [false])
+        #expect(model.selectedName == "trading")
+        #expect(try files(project) == ["equal-groups.explainer", "subtraction.explainer", "trading.explainer"])
+    }
+
+    @Test func aFileThatCannotBeOpenedDoesNotStopTheOthers() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        let (folder, file) = try outside("trading.explainer", of: examples[1])
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let notes = folder.appendingPathComponent("notes.txt")
+
+        let result = model.openDocuments(at: [notes, file])
+        #expect(result.failures.map(\.file) == [notes])
+        #expect(result.failures.first?.reason.contains("notes.txt") == true)
+        #expect(result.opened.map(\.document.name) == ["trading"])
+        #expect(model.selectedName == "trading")
+        let notice = try #require(model.notice)
+        #expect(notice.contains("named trading;"))
+    }
+
     @Test func aFileThatIsNotAnExplainerOrIsMissingIsNotOpened() throws {
         let project = try TemporaryProject()
         let model = try openModel(project)
