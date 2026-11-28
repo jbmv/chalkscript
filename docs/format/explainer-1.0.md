@@ -883,7 +883,7 @@ step, so that the view moves with the value and not with the extent. The camera'
 (section 12.5) is to the shot framed with the value as the change begins; the camera then holds that
 framing until the value changes, is the shot framed with the value as it is at each moment while it
 changes, and holds the shot framed with the value at its end, which is the step's still and the frame
-the next step's lead begins from. A wait for the voice (section 12.6) holds the value, and so the
+the next step's lead begins from. A wait for the voice or for a mark (section 12.6) holds the value, and so the
 camera, as it holds every motion. With Reduce Motion the step shows its still. A step in a shot with
 `follow` that changes no value that the shot follows, or whose layout has no camera, is framed as any
 other shot is. The camera between two checked values is between the two framings either side of the
@@ -948,7 +948,7 @@ The steps a problem has are those of `sequence` whose `when` is true, in that or
 | `reverse` | `true` to stagger from the last instance of the selection to the first. By default `false`. |
 | `ease` | The name of a curve of the style. By default the style's curve for the verb's kind. |
 | `when` | A truth value: whether the action runs for this problem. By default `true`. |
-| `wait` | `"voice"`: hold the step's clock at the action's start until the voice has finished (section 12.6). |
+| `wait` | `"voice"`: hold the step's clock at the action's start until every line begun has been heard; or `"@name"`: until the voice has reached the mark `{@name}` of a line (section 12.6). |
 | `mark` | `true` if the action's effect lasts only while its step is current (section 12.7). |
 
 `dur`, `each`, `reverse` and `ease` do not apply to `say` and `each`, `say` has no `target`, and an
@@ -1006,6 +1006,34 @@ said. A step is finished when its clock reaches its length and every line it sai
 
 A motion that ends at a wait, a change of a value (section 9.7) among them, is complete while the
 clock is held there.
+
+`wait: "@name"` names a *mark*, a point that an entry's text marks with `{@name}` (section 14.2),
+and holds the step's clock at the action's start until the voice has reached that point in a line
+begun at or before that moment. A line is begun at or before the action when it is the step's line,
+or the line of a `say` that starts at or before the action's start. The reader checks that the
+action's step has the mark in one line, in every wording of the source locale: otherwise it is a
+`ref` error naming the wording. If every line with the mark begins after the action's start, the
+step is an `eval` error. A wait for a mark is a key of an action of a step, as a wait for the voice
+is, and not of an action in an `each`'s `then` or an `act`'s `then` (section 13.13). An `each` waits
+for the voice at each iteration and has no wait for a mark, which is a `schema` error.
+
+- A voice that reports where it is in a line releases the wait at the mark. A voice that does not
+  releases it when it finishes the line, and one that says nothing releases it at once, so that an
+  action never runs ahead of the words it waits for. The stand-in voice reaches a mark after the
+  time its estimate gives for the words before it (section 14.4).
+- A line that is filled without the mark, as in a translation or a `forms` or `select` case that
+  lacks it (section 14.7), is waited for to its end, as with `wait: "voice"`.
+- A wait for a mark holds the clock as a wait for the voice does, at the action's start. The
+  picture held is the one just before that moment; a motion that ends there is complete; a value
+  that a `set` is changing (section 9.7) holds its value there, and so do the elements that follow
+  it, and a camera that follows it (section 10.4) holds its view. Every action that starts at or
+  after the moment begins after the hold; to keep an action with the line, start it before the
+  wait.
+- Two waits at the same moment hold one after the other, and the actions at that moment start
+  after the last of them. To time several actions to different points of one line, give them
+  different `at`.
+- A `frame` is not stopped part way by a wait for a mark any more than by a wait for the voice
+  (section 13.15).
 
 The times this reference gives are those of a silent voice, which never holds the clock. A player
 that speaks adds the holds.
@@ -1157,6 +1185,7 @@ Instant; no target. Parameters: `line`, an entry (required); `count`, `true` if 
 
 The line is queued to be spoken at the action's start (section 12.6). A count is not spoken when
 counts are shown (section 17).
+The line may carry marks, which an action of the step can wait for (section 12.6).
 
 ### 13.13 `each`
 
@@ -1218,8 +1247,8 @@ that names the step and both actions:
 1. an action other than `say` whose span overlaps a `frame`'s, a `frame` among them, or one that takes
    no time and happens from the `frame`'s start to before its end;
 2. two `frame`s that start at the same moment;
-3. a `say` with `wait: "voice"` strictly inside a `frame`'s span, which would stop the camera part way
-   (a wait at the `frame`'s start, its own included, holds before the move);
+3. a `say` with `wait: "voice"` or a wait for a mark strictly inside a `frame`'s span, which would stop
+   the camera part way (a wait at the `frame`'s start, its own included, holds before the move);
 4. in a step whose shot follows a value the step changes (section 10.4), a `frame` that starts before
    that change ends.
 
@@ -1256,7 +1285,16 @@ entry is a string, which is its `text`, or an object:
 
 Exactly one of `text`, `forms` and `select` is given.
 
-A placeholder is `{name}`, or `{entry:name}` for a *phrase*. Braces have no other use in a text.
+A placeholder is `{name}`, or `{entry:name}` for a *phrase*. A *mark* is `{@name}`, where `name`
+follows the pattern of section 3: a point in the line that an action can wait for (section 12.6).
+Braces have no other use in a text.
+
+A mark is neither shown nor said, and takes no space: the text is the text without it. It is in the
+text that is said, so in `spoken` when the entry has one, and the shown `text` of such an entry has
+the same marks or none. A mark is in no `visual` entry and in no entry used as a phrase; each text,
+form or case has a mark at most once; and each `forms` or `select` case has the marks of its own.
+A mark in a wording or translation is placed by whoever writes that line, at the phrase the
+action's step is meant to wait for.
 
 ### 14.3 Filling an entry
 
@@ -1285,6 +1323,12 @@ locale's spell-out by CLDR's rule-based number format, rule set `spellout-number
 that is not `visual` must not be next to a letter, and a string placeholder in such an entry must
 not insert a digit; "Count by {b}s" cannot be said correctly for every value of `b`, and is an
 error. A `visual` entry has no spoken form.
+
+A mark's place in the spoken form is the number of characters before it once the placeholders are
+filled, so that a mark after a number is after its words. The stand-in voice estimates that the
+voice reaches a mark 0.3 s after the line begins, and a third of a second more for each word of the
+spoken form before the mark, counted as the stand-in counts the words of a line (the same rule as for
+the line's end). A voice that speaks reports the mark when it reaches it.
 
 ### 14.5 Sections
 
@@ -1316,6 +1360,11 @@ translated entry is an object with `of`: the first 8 hexadecimal digits, in lowe
 (section 19) of the source entry as it was when translated. A reader warns, for each locale, of the
 entries missing, the entries whose source has changed since (*stale*), and the entries that have no
 source. A player falls back to the source locale for a missing entry and lists the gap.
+
+A translated entry has the marks an action of the step waits for (section 12.6), placed at the
+corresponding phrase. A reader warns, with the code `wording`, of one that lacks a mark that an
+action waits for, and a player then holds that action's wait until the line's end. A `forms` or
+`select` entry of the source locale with a case that lacks such a mark is warned of in the same way.
 
 ### 14.8 `intro`
 
@@ -1720,9 +1769,9 @@ A reader and a validator report *findings*. Each has:
 | `capability` | A required capability is not implemented, or one used is not required. |
 | `schema` | A missing key, a value of the wrong type, an unknown verb, kind or input, or a name that does not match its pattern. |
 | `unknown` | An unknown key (warning). |
-| `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
+| `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
-| `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording. |
+| `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording; a mark that is malformed, is twice in a text, is in a `visual` entry or a phrase, or is in the shown text but not the spoken (errors); a translation, form or case that lacks a mark an action waits for (a warning). |
 | `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. One that a `frame` refuses (section 13.15) names the step and both actions. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, a layout whose `size` has a shape outside the range declared for it, or a `suits` that depends on the area's size (warnings). |

@@ -212,8 +212,9 @@ Each step has one line, which is spoken and shown as text. A template is given i
 - A step's line is ready before the step starts. The control that starts a part waits until the part's first line can be said at once.
 - Every line of a part is heard to its end.
 - One voice reads every line of an explainer.
+- An action may wait for a marked point in a line, so that it starts as the voice reaches the words and not at a time chosen by eye. The point is marked in the line's own wording, so that each wording and each translation places it. A voice that does not report where it is in a line releases the wait at the line's end, and a wording or translation that lacks the mark is reported, and its action waits for the whole line.
 
-*In the package:* `ExplainerVoice` is the protocol an app's voice meets; `SilentVoice` is the muted case; `EstimatedVoice` says nothing and takes the time a line would take to say, estimated by `ReadingTime.seconds`, so that a wait for the voice holds (the studio plays with it); `NumberWords` gives the spoken form of a number.
+*In the package:* `ExplainerVoice` is the protocol an app's voice meets, and reports each mark of a line as it is reached; `SilentVoice` is the muted case; `EstimatedVoice` says nothing and takes the time a line would take to say, estimated by `ReadingTime.seconds`, and reaches a mark after the estimate of the words before it, so that a wait for the voice or for a mark holds (the studio plays with it); `NumberWords` gives the spoken form of a number.
 
 ## EXP-8. The learner sets the pace, step by step
 

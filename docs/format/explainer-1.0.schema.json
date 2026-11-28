@@ -505,6 +505,11 @@
       "pattern": "^[a-z][A-Za-z0-9]*(\\.[a-z][A-Za-z0-9]*)*$",
       "maxLength": 64
     },
+    "wait": {
+      "description": "\"voice\": hold the step's clock until every line begun has been heard. \"@name\": hold it until the voice has reached the mark {@name} in a line begun.",
+      "type": "string",
+      "pattern": "^(voice|@[a-z][A-Za-z0-9]{0,47})$"
+    },
     "expression": {
       "type": "string",
       "minLength": 1
@@ -1511,7 +1516,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1575,7 +1580,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1618,7 +1623,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1657,7 +1662,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1699,7 +1704,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1742,7 +1747,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1806,7 +1811,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1837,7 +1842,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1890,7 +1895,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1936,7 +1941,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -1975,7 +1980,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -2012,7 +2017,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         }
       },
       "required": [
@@ -2046,7 +2051,7 @@
           "type": "boolean"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         }
       },
       "required": [
@@ -2092,7 +2097,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         }
       },
       "required": [
@@ -3536,7 +3541,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"
@@ -3578,7 +3583,7 @@
           "$ref": "#/$defs/truth"
         },
         "wait": {
-          "const": "voice"
+          "$ref": "#/$defs/wait"
         },
         "mark": {
           "type": "boolean"

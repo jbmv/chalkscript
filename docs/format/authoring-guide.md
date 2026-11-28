@@ -71,7 +71,7 @@ the `values` it gives, in place of judging it from the picture alone.
 An `at`, a `dur`, `hold` or `duration` in a document is on the step's own clock, which stops
 while the clock is held for the voice. The timeline's times are the played ones, so a second read
 from it is not an `at`: where the two differ, the header gives the own length, and an action that
-should follow a line takes `wait: "voice"` instead of a number of seconds.
+should follow a line takes `wait: "voice"`, or a mark in the line to follow a point in it, instead of a number of seconds.
 
 Practice:
 
@@ -402,13 +402,24 @@ replacing those given), and `act` and `why` (not played; see `document`).
 
 An action has `do` (the verb), `target`, `at` (start, seconds or an expression such as
 `"end(arrow) + 0.2"`), `dur` (per instance), `each` (stagger between instances), `reverse`,
-`ease` (a curve name), `when`, `wait: "voice"` and `mark: true` (undone when the next step
+`ease` (a curve name), `when`, `wait` (`"voice"`, or a mark such as `"@earth"`) and `mark: true` (undone when the next step
 begins, as a tinted digit). An action ends at `at + (n − 1) · each + dur`; the step's timeline
 is the latest end, plus `hold`. An action with no `at` starts at 0, with the step's line: chain it
 with `"at": "end(name)"`. Default durations: appear 0.3, draw 0.4, fade 0.35, travel 1.2
 seconds. `wait: "voice"` holds the step's clock at that action's start until the lines said before
 it have been heard (on an `each`, at each instance): use it on an action that should follow the
 line, not seconds guessed for it. The studio plays with a stand-in voice that says nothing and takes the time a line would take to say: 0.3 seconds and a third of a second for each word of its spoken form, at the player's pace. `wait: "voice"` therefore holds in the studio for about as long as it would with a spoken line, which is an estimate and not the time of any particular voice. Every action that starts at or after a wait is delayed by its hold; to keep an action with the line, start it before the wait. `show` lists such an action's row with the time it was written for and the action whose wait moved it (`written for 0.5 s, after the hold at turn`), and the hold's row names the action.
+
+To start an action at a point inside a line, mark the point in the line and wait for the mark, with no time guessed: `{@earth}` in the entry, and `"wait": "@earth"` on the action. The mark is neither shown nor said. The action starts when the voice reaches the mark in a line begun at or before the action; the studio's stand-in voice reaches it 0.3 seconds and a third of a second for each word before it after the line begins, and a voice that does not report its place releases the wait at the line's end. A wait for a mark holds the step's clock as `"voice"` does, so it holds a changing value and a camera that follows one, and every action that starts at or after it is delayed by its hold. Give actions that wait for different marks different `at`, each after the one before it:
+
+```json
+"meet": "Here is the Sun. {@earth}Here is our Earth. And {@moon}here is the Moon.",
+"sunIn": {"do": "appear", "target": "sun", "dur": 0.6},
+"earthIn": {"do": "appear", "target": "earth", "at": "end(sunIn)", "wait": "@earth"},
+"moonIn": {"do": "appear", "target": "moon", "at": "end(earthIn)", "wait": "@moon"}
+```
+
+The mark is in one line of the step, the step's own or a `say`'s, in every wording of the source locale, or the wait is a `ref` error. A translation puts the mark at the phrase that corresponds, and one that lacks it is a `wording` warning, where the action waits for the whole line. A `frame` is not stopped part way by a wait (topic `camera`); wait before it or after it. `show` gives each mark a row at its estimated time and each hold the mark it waits for.
 
 | Verb | Kind | Does |
 |---|---|---|
@@ -485,6 +496,7 @@ colour), `pronunciation`, `notes` and `maxLength`.
   `{"select": "minute == 0", "cases": {"true": "The long hand points straight up.",
   "false": "Move the long hand to {minute} minutes."}}`.
 - `{name}` inserts a value; `{groups:a}` fills the entry `groups` with `n` set to `a`.
+- `{@name}` is a mark: a point in the line that an action can wait for with `"wait": "@name"` (topic `steps`). It is not shown or said and takes no space. Put it in the text that is said (`spoken` when the entry has one; the shown `text` has the same marks or none), once in a text, not in a `visual` entry or a phrase, and in each `forms` or `select` case that is played. Each wording and each translation places it at its own phrase.
 - The text outside placeholders must contain no digit.
 - A caption that differs from the speech is a phrase entry, which is a text entry and may have `spoken`.
   With the `let` values `"tens": "div(minute, 10)"` and `"ones": "mod(minute, 10)"`, `{tens}{ones}` pads a
@@ -527,7 +539,7 @@ plant as it will be; the step that follows is framed at the value the change lef
 on the seed and widen as the plant grows, give the shot `follow` naming the value, as in
 `"close": {"frame": ["plant"], "margin": 30, "follow": "g"}`: in a step that plays in `close` and changes `g`, the
 camera moves in to the shot framed with `g` at its starting value, then widens at each moment to frame the shot with
-`g` as it is then, holds when `g` holds (as at a wait for the voice), and ends framed with `g` at its end, which is the
+`g` as it is then, holds when `g` holds (as at a wait for the voice or a mark), and ends framed with `g` at its end, which is the
 step's still and what Reduce Motion shows. Follow only something that grows or shrinks by at least a quarter, steadily,
 over at least the camera's move (0.9 s), with a margin and with nothing else running during the change, though a `say`
 may; a shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is refused, because the
@@ -540,7 +552,7 @@ line and a `frame` action for each move after the first: `"zoom": {"do": "frame"
 "at": "end(town) + 0.3"}`. The step's own `shot` still gives the move before its actions; each `frame` then
 moves from the shot the camera holds to its own, over 0.9 s by default, or at once with `"dur": 0`. Nothing
 else may run while a `frame` moves, though a `say` may; start the next action at `end(...)` of the
-`frame`. The step's still, and the start of the next step, are on the last `frame`'s shot, and a next step
+`frame`. A wait for the voice or a mark may be at a `frame`'s start but not inside its move. The step's still, and the start of the next step, are on the last `frame`'s shot, and a next step
 with no `shot` stays there. A step that cuts with `"camera": "cut"` cuts only its first move. In a step
 whose shot follows a value, a `frame` comes after the change. `show` lists each `frame` as `1-1.9 camera
 moves to earth (zoom)`. To see where the camera
@@ -660,10 +672,10 @@ the problem's values, a time, then the message.
 | `json`, `format`, `version` | The file itself; the person fixes a file that is not JSON in an editor. |
 | `schema` | A missing key, wrong type, unknown verb or kind, or a bad name. |
 | `unknown` | A key the format does not define (a warning); often a misspelling. |
-| `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`). A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
+| `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`), or a mark that an action waits for and no line of its step has in a wording (the message names the wording), or that two lines have. A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
-| `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. One that names a `frame` says that another action runs while the camera moves (start it at `end(...)` of the `frame`), that two `frame`s start together, that a wait for the voice would stop the camera part way, or that a `frame` comes before a change the camera follows. |
+| `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. One that names a `frame` says that another action runs while the camera moves (start it at `end(...)` of the `frame`), that two `frame`s start together, that a wait for the voice or a mark would stop the camera part way, or that a `frame` comes before a change the camera follows. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |

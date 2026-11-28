@@ -5,7 +5,7 @@ required key, a value of the wrong type, or an `areas` entry that lacks `layout`
 `ratio` is not two numbers above 0, an empty `areas`, an element's `let` that is not an object of
 named values, a `turn` or `pivot` on a text element, an outline or a piece, or a `turn` verb whose `to` is not a
 number, a `set` with both `value` and `text`, with `value` and no `to`, with `value` and a `target`, or with a `value` that is not a name, a document colour with no value and no suggested colour or with a value that is not `#RRGGBB`, an `appearances` that is empty, repeats a name, is not an array or names anything but `light` and `dark`, a `profile` that is not a name, and a
-`style.palette`, a `width` on a line, arrow, outline or shape that is 0, below 0, a list or an empty string, and a `width` on a text element, a `vanchor` of a text element that is not `baseline` or `middle`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, an arc entry of two numbers, with a key other than `arc`, `from` and `to`, or without `to`, a shot whose `up` is a list, a shot whose `follow` is a number or is not a name, a step whose `camera` is anything but `cut`, a `frame` without a `shot`, with a `target` or a `mark`, or inside an `each`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, and a `style.overrides` entry with no value. It must accept a `style.overrides` entry with its values, with or without `asked`, a `profile`, `appearances` of one or of both, `colours` by values (one value in a document made for one appearance) and by a suggested colour, a `tag` with an `ink`, arc entries among a shape's `points`, a group with its keys, an `appear` from a point or an instance, an element's `let` of expressions, a shot's `up`, a shot's `follow`, a `frame` with a duration, a curve and a wait, a text element's `vanchor` of `baseline` or `middle`, and the keys `turn` and `pivot` of a line, arrow or
+`style.palette`, a `width` on a line, arrow, outline or shape that is 0, below 0, a list or an empty string, and a `width` on a text element, a `vanchor` of a text element that is not `baseline` or `middle`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, an arc entry of two numbers, with a key other than `arc`, `from` and `to`, or without `to`, a shot whose `up` is a list, a shot whose `follow` is a number or is not a name, a step whose `camera` is anything but `cut`, a `frame` without a `shot`, with a `target` or a `mark`, or inside an `each`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, a `wait` that is neither `voice` nor a mark written `@name`, and a `style.overrides` entry with no value. It must accept a `style.overrides` entry with its values, with or without `asked`, a `profile`, `appearances` of one or of both, `colours` by values (one value in a document made for one appearance) and by a suggested colour, a `tag` with an `ink`, arc entries among a shape's `points`, a group with its keys, an `appear` from a point or an instance, an element's `let` of expressions, a shot's `up`, a shot's `follow`, a `frame` with a duration, a curve and a wait, an action that waits for a mark, a text element's `vanchor` of `baseline` or `middle`, and the keys `turn` and `pivot` of a line, arrow or
 shape and the verb `turn` (the capability `drawing.turn`), a `set` of a `vars` value with a duration, a curve and a wait, also inside an `each` (the capability `drawing.follow`), and a `width` that is a number above 0 or an expression on a line, arrow, outline and shape. Each refused document is an example with one
 change, and the check also requires that the schema refuses it at the place that was changed. That a
 document that uses `drawing.turn` or `drawing.follow` lists it in `requires` is a finding of the reader, not of the schema.
@@ -344,6 +344,10 @@ def main():
          lambda d: d["steps"]["same"]["actions"].update({"look": {"do": "frame", "shot": "close", "target": "dot"}})),
         ("a frame that is a mark", "/steps/same/actions/look",
          lambda d: d["steps"]["same"]["actions"].update({"look": {"do": "frame", "shot": "close", "mark": True}})),
+        ("a wait that is not the voice or a mark", "/steps/same/actions/look/wait",
+         lambda d: d["steps"]["same"]["actions"].update({"look": {"do": "frame", "shot": "close", "wait": "earth"}})),
+        ("a wait for a mark with no name", "/steps/same/actions/look/wait",
+         lambda d: d["steps"]["same"]["actions"].update({"look": {"do": "pulse", "target": "dot", "wait": "@"}})),
         ("a frame inside an each", "/steps/same/actions/each/then/look/do",
          lambda d: d["steps"]["same"]["actions"].update({
              "each": {"do": "each", "target": "dot", "gap": 0.2, "then": {"look": {"do": "frame", "shot": "close"}}}})),
@@ -407,6 +411,10 @@ def main():
          lambda d: d["steps"]["same"]["actions"].update({
              "look": {"do": "frame", "shot": "close", "at": "a * 0.5", "dur": 1.2, "ease": "linear", "wait": "voice", "when": "a > 1"},
              "cut": {"do": "frame", "shot": "close", "at": "end(look)", "dur": 0}})),
+        ("an action that waits for a mark, and a frame that does",
+         lambda d: d["steps"]["same"]["actions"].update({
+             "reach": {"do": "pulse", "target": "dot", "at": 0.5, "wait": "@earth"},
+             "turnTo": {"do": "frame", "shot": "close", "at": 3, "wait": "@earth2"}})),
         ("a shot's up, a number and an expression",
          lambda d: d.update({"shots": {"look": {"region": [0, 0, 100, 100], "up": 90}, "along": {"region": [0, 0, 100, 100], "up": "a * 45"}}})),
     ]

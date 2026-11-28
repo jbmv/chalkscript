@@ -306,6 +306,11 @@ that voice, to within a frame. It is a few lines of text:
 - A row `<start>-<end> held for the voice` for each span in which the clock waits for the voice. It
   ends `, at <action>'s wait` where one action's wait is the cause (the format reference, section 12.6),
   and `, at the waits of <a> and <b>` where several are, an `each` among them by its name.
+- A row `<time> mark @<name> (estimated)` for each mark of a line (the format reference, section 14.2),
+  at the time the stand-in voice reaches it, which is after the estimate of the words before it. A
+  span in which the clock waits for a mark is `<start>-<end> held for @<name>`, with the same ending as
+  a hold for the voice, and the row of the action that waits for it ends `, waits for @<name>`; where
+  the line has no such mark the action waits for the voice, and its row says so.
 - A row for each action, `<start>-<end> <name> <verb> <targets>`, with the times mapped through the
   holds, a run of indices written as `nums[0-11]`, a stagger as `one every 0.4`, and the text a
   `tag`, `set` or `appear` shows. Rows are ordered by start. A row whose start a hold has moved ends
