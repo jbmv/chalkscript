@@ -294,6 +294,21 @@ struct Evaluator {
         case "sin", "cos":
             let a = try number(args[0], "the argument of \(f)()")
             return .number(Self.trigonometric(f == "sin", degrees: a))
+        case "sqrt":
+            let a = try number(args[0], "the argument of sqrt()")
+            if a < 0 { throw ExpressionError("sqrt() of a negative number, \(Canonical.number(a))", at: at) }
+            return .number(a.squareRoot())
+        case "atan2":
+            let x = try number(args[0], "the first argument of atan2()")
+            let y = try number(args[1], "the second argument of atan2()")
+            if x == 0, y == 0 { throw ExpressionError("atan2(0, 0) has no direction", at: at) }
+            return .number(Self.direction(x: x, y: y))
+        case "asin", "acos":
+            let a = try number(args[0], "the argument of \(f)()")
+            guard a >= -1, a <= 1 else {
+                throw ExpressionError("\(f)() takes a number from -1 to 1, not \(Canonical.number(a))", at: at)
+            }
+            return .number(Self.inverse(sine: f == "asin", of: a))
         case "abs": return .number(Swift.abs(try number(args[0], "the argument of abs()")))
         case "floor": return .number((try number(args[0], "the argument of floor()")).rounded(.down))
         case "round": return .number((try number(args[0], "the argument of round()")).rounded(.toNearestOrAwayFromZero))
@@ -351,6 +366,26 @@ struct Evaluator {
         }
         let radians = r * Double.pi / 180
         return sine ? Foundation.sin(radians) : Foundation.cos(radians)
+    }
+
+    /// The angle in degrees, clockwise from twelve with *y* up, of the direction (`x`, `y`): the
+    /// `a` with `sin(a)` having the sign of `x` and `cos(a)` that of `y`, from -180 (exclusive) to
+    /// 180. It is exact where `x` and `y` are equal in size or one is 0.
+    static func direction(x: Double, y: Double) -> Double {
+        if x == 0 { return y > 0 ? 0 : 180 }
+        if y == 0 { return x > 0 ? 90 : -90 }
+        if Swift.abs(x) == Swift.abs(y) { return (x > 0 ? 1 : -1) * (y > 0 ? 45 : 135) }
+        return Foundation.atan2(x, y) * 180 / Double.pi
+    }
+
+    /// The angle in degrees whose sine (from -90 to 90) or cosine (from 0 to 180) is `a`, exact
+    /// where `a` is 0, 0.5, -0.5, 1 or -1.
+    static func inverse(sine: Bool, of a: Double) -> Double {
+        let exact: [Double: Double] = sine
+            ? [0: 0, 0.5: 30, -0.5: -30, 1: 90, -1: -90]
+            : [0: 90, 0.5: 60, -0.5: 120, 1: 0, -1: 180]
+        if let v = exact[a] { return v }
+        return (sine ? Foundation.asin(a) : Foundation.acos(a)) * 180 / Double.pi
     }
 
     private func index(_ base: ExpressionNode, _ k: ExpressionNode, at: Int) throws(ExpressionError) -> DocumentValue {

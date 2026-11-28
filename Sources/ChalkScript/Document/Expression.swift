@@ -143,16 +143,21 @@ public enum ExpressionFunction {
         "div": 2...2, "mod": 2...2, "min": 2...Int.max, "max": 2...Int.max, "abs": 1...1, "floor": 1...1,
         "round": 1...1, "str": 1...1, "first": 2...2, "last": 2...2, "slice": 3...3, "whole": 1...1,
         "start": 1...1, "end": 1...1, "split": 1...1, "sin": 1...1, "cos": 1...1,
+        "sqrt": 1...1, "atan2": 2...2, "asin": 1...1, "acos": 1...1,
     ]
 
-    /// Functions added after the first draft of the format. A name is reserved (section 3) only
-    /// if it was a function in the first draft, so that a document with an element or a value
-    /// named `sin` keeps its meaning; a call always names a function and a bare name never does.
+    /// Functions added after the first draft of the format and not reserved (section 3), so that
+    /// a document with an element or a value named `sin` keeps its meaning; a call always names
+    /// a function and a bare name never does. `sqrt`, `atan2`, `asin` and `acos` are reserved,
+    /// and so are not listed here.
     public static let added: Set<String> = ["sin", "cos"]
 
     /// What a function's argument is, where an agent could take it for something else: the
     /// angle of `sin` and `cos` is in degrees.
-    static let argument: [String: String] = ["sin": "an angle in degrees", "cos": "an angle in degrees"]
+    static let argument: [String: String] = [
+        "sin": "an angle in degrees", "cos": "an angle in degrees", "atan2": "x then y", "asin": "a number from -1 to 1",
+        "acos": "a number from -1 to 1",
+    ]
 
     /// The message for a call to `f` with `count` arguments, which it does not take.
     static func wrongCount(_ f: String, _ arity: ClosedRange<Int>, _ count: Int) -> String {

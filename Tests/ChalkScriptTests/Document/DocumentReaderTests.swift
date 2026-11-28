@@ -240,7 +240,7 @@ struct DocumentReaderTests {
         has(read(tiny.setting("/steps/show/actions/in/target", .string("lable"))), .error, .expr, "/steps/show/actions/in/target", at: 0,
             "unknown name 'lable' (did you mean 'label'?)")
         has(read(tiny.setting("/steps/show/hold", .string("1 +"))), .error, .expr, "/steps/show/hold", at: 3)
-        has(read(tiny.setting("/steps/show/hold", .string("sqrt(2)"))), .error, .expr, "/steps/show/hold", at: 0, "unknown function")
+        has(read(tiny.setting("/steps/show/hold", .string("cbrt(2)"))), .error, .expr, "/steps/show/hold", at: 0, "unknown function")
         has(read(tiny.setting("/steps/show/hold", .string("max(2)"))), .error, .expr, "/steps/show/hold", at: 0, "takes 2 or more")
         has(read(tiny.setting("/steps/show/actions/in/target", .string("end(in)"))), .error, .expr, "/steps/show/actions/in/target", at: 0, "only in an action's at")
         has(read(tiny.setting("/let/x", .string("y + 1")).setting("/let/y", .string("x * 2"))), .error, .expr, "/let/x", "cycle")
@@ -271,6 +271,13 @@ struct DocumentReaderTests {
         // The functions of the first draft stay reserved.
         has(read(tiny.setting("/elements/abs", text)), .error, .schema, "/elements/abs", "reserved")
         has(read(tiny.setting("/let/floor", .number(1))), .error, .schema, "/let/floor", "reserved")
+        // So are the functions added with the inverse trigonometric functions and the square root,
+        // by an element, a value and a parameter.
+        for f in ["sqrt", "atan2", "asin", "acos"] {
+            has(read(tiny.setting("/elements/\(f)", text)), .error, .schema, "/elements/\(f)", "reserved")
+            has(read(tiny.setting("/let/\(f)", .number(1))), .error, .schema, "/let/\(f)", "reserved")
+            has(read(tiny.setting("/params/\(f)", try JSONValue.parse(#"{"type": "int", "min": 0, "max": 9}"#))), .error, .schema, "/params/\(f)", "reserved")
+        }
         // The wrong number of arguments, and a name that is not a function.
         for f in ["sin", "cos"] {
             has(read(tiny.setting("/steps/show/hold", .string("\(f)(1, 2)"))), .error, .expr, "/steps/show/hold", at: 0, "takes 1 argument, an angle in degrees, not 2")

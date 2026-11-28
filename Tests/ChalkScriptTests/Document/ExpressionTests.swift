@@ -203,6 +203,57 @@ struct ExpressionTests {
         }
     }
 
+    /// `sqrt`, `atan2`, `asin` and `acos` (section 6.4): angles in degrees as `sin` and `cos` take
+    /// them, and an error outside the domain.
+    @Test func squareRootAndInverseTrigonometricFunctions() throws {
+        let exact: [(String, Double)] = [
+            ("sqrt(16)", 4), ("sqrt(0)", 0), ("sqrt(2.25)", 1.5),
+            ("atan2(1, 1)", 45), ("atan2(1, -1)", 135), ("atan2(-1, -1)", -135), ("atan2(-1, 1)", -45),
+            ("atan2(0, 1)", 0), ("atan2(1, 0)", 90), ("atan2(0, -1)", 180), ("atan2(-1, 0)", -90), ("atan2(3, 3)", 45),
+            ("asin(1)", 90), ("asin(-1)", -90), ("asin(0)", 0), ("asin(0.5)", 30), ("asin(-0.5)", -30),
+            ("acos(1)", 0), ("acos(-1)", 180), ("acos(0)", 90), ("acos(0.5)", 60), ("acos(-0.5)", 120),
+            ("floor(sqrt(10))", 3), ("sqrt(9) + sqrt(16)", 7),
+        ]
+        for (source, want) in exact {
+            let got = try evaluate(source)
+            #expect(got == .number(want), "\(source) is \(got)")
+        }
+        let near: [(String, Double)] = [
+            ("sqrt(2)", 2.0.squareRoot()), ("atan2(1, 2)", 26.56505117707799), ("atan2(2, -1)", 116.56505117707799),
+            ("asin(0.8660254037844386)", 60), ("acos(0.8660254037844386)", 30), ("asin(0.25)", 14.477512185929925),
+        ]
+        for (source, want) in near {
+            guard case let .number(got) = try evaluate(source) else { Issue.record("\(source) is not a number"); continue }
+            #expect(abs(got - want) < 1e-9, "\(source) is \(got)")
+        }
+        // atan2(x, y) inverts a point at angle a, clockwise from twelve with y up: sin(a) is x / r and cos(a) is y / r.
+        #expect(try evaluate("round(atan2(sin(70), cos(70)))") == .number(70))
+        #expect(try evaluate("round(atan2(sin(-120), cos(-120)))") == .number(-120))
+        // The angle to turn to point from (100, 200) at (160, 140) on a drawing whose y is down: dx, then -dy.
+        #expect(try evaluate("atan2(160 - 100, -(140 - 200))") == .number(45))
+    }
+
+    @Test func squareRootAndInverseTrigonometricFunctionsFailOutsideTheirDomain() {
+        let cases: [(String, String)] = [
+            ("sqrt(-1)", "sqrt() of a negative number, -1"), ("atan2(0, 0)", "atan2(0, 0) has no direction"),
+            ("asin(1.5)", "asin() takes a number from -1 to 1, not 1.5"), ("asin(-2)", "asin() takes a number from -1 to 1, not -2"),
+            ("acos(2)", "acos() takes a number from -1 to 1, not 2"), ("acos(-1.01)", "acos() takes a number from -1 to 1, not -1.01"),
+        ]
+        for (source, message) in cases {
+            let e = failure(source)
+            #expect(e?.at == 0 && e?.message.contains(message) == true, "\(source): \(e?.message ?? "no error")")
+        }
+        for source in ["sqrt('a')", "atan2(1, true)", "asin(true)", "acos('a')"] {
+            #expect(failure(source)?.message.contains("not a number") == true, "\(source)")
+        }
+        #expect(failure("sqrt()")?.message.contains("takes 1 argument not 0") == true)
+        #expect(failure("sqrt(1, 2)")?.message.contains("takes 1 argument not 2") == true)
+        #expect(failure("atan2(1)")?.message.contains("takes 2 arguments, x then y, not 1") == true)
+        #expect(failure("asin(0, 1)")?.message.contains("takes 1 argument, a number from -1 to 1, not 2") == true)
+        // A value outside the domain can be a value that only some problems have, so it fails there alone.
+        #expect(failure("1 > 2 ? sqrt(-1) : 4") == nil)
+    }
+
     @Test func selections() throws {
         #expect(try evaluate("ten") == sel(ten(0), ten(1), ten(2)))
         #expect(try evaluate("ten[1]") == sel(ten(1)))

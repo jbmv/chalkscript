@@ -145,10 +145,11 @@ There are four separate namespaces:
 The following are reserved and must not name a parameter, a `let`, a `vars` value, an element or a
 local: `and`, `or`, `not`, `true`, `false`, the function names of section 6.4 that the first draft
 of this version defined (`div`, `mod`, `min`, `max`, `abs`, `floor`, `round`, `str`, `first`,
-`last`, `slice`, `whole`, `start`, `end` and `split`), and the locals `i`, `x0`, `y0`, `left`,
-`areaW` and `areaH`. The local `n` is reserved in the first namespace; an `each` may define it
-(section 13.13). A call always names a function and a bare name never does, so a function added
-later, such as `sin` and `cos`, is not reserved, and an element or a value may be named `sin`.
+`last`, `slice`, `whole`, `start`, `end` and `split`) and `sqrt`, `atan2`, `asin` and `acos`, and
+the locals `i`, `x0`, `y0`, `left`, `areaW` and `areaH`. The local `n` is reserved in the first
+namespace; an `each` may define it (section 13.13). `sin` and `cos`, which were added after the
+first draft, are not reserved: a call always names a function and a bare name never does, so an
+element or a value may be named `sin`.
 
 The names of an element's `let` (section 9.1) are locals, and must not be any other name of the
 first namespace: a parameter, a `let` of the document, a `vars` value or an element. A reader that
@@ -360,11 +361,19 @@ The short-circuit rules are part of the language: `dT > 1 ? room / (dT - 1) : 40
 | `start(a)`, `end(a)` | Times; section 12.3. |
 | `split(s)` | A placement, in `components.arithmetic` (section 9.4). |
 | `sin(a)`, `cos(a)` | The sine and cosine of the angle *a*, in degrees. The angle is reduced modulo 360 first, and the result is exactly 0, 0.5, −0.5, 1 or −1 at the multiples of 30 and 90 where that is the true value, so that `sin(30) == 0.5` and `floor` and `round` of such a result are never a unit out. Elsewhere a player may use its own library, and two players may differ in the last place. |
+| `sqrt(a)` | The square root of *a*. Error if *a* is negative. |
+| `atan2(x, y)` | The angle in degrees, clockwise from twelve o'clock, of the direction (*x*, *y*), with *y* increasing upward, as `sin` and `cos` take it: *x* is the part of the direction along `sin` and *y* the part along `cos`, so that `sin(atan2(x, y))` has the sign of *x* and `cos(atan2(x, y))` that of *y*. `atan2(1, 1)` is 45, `atan2(0, 1)` is 0, `atan2(1, 0)` is 90 and `atan2(0, -1)` is 180. The angle is from −180 (exclusive) to 180. Error if *x* and *y* are both 0. It is exact where *x* and *y* are equal in size or one is 0, and elsewhere a player may differ in the last place. |
+| `asin(a)`, `acos(a)` | The angle in degrees whose sine, or cosine, is *a*: from −90 to 90 for `asin` and from 0 to 180 for `acos`. Error if *a* is below −1 or above 1. Exactly 0, ±30 and ±90 for `asin` of 0, ±0.5 and ±1, and exactly 90, 60, 120, 0 and 180 for `acos` of 0, 0.5, −0.5, 1 and −1; elsewhere a player may differ in the last place. |
 
 A call with the wrong number or types of arguments is an error.
 
 A point at angle *a*, clockwise from twelve o'clock, and distance *r* from (*cx*, *cy*), with *y*
 increasing downward, is `[cx + r * sin(a), cy - r * cos(a)]`.
+
+The angle at which to point from (*x*₁, *y*₁) at (*x*₂, *y*₂), clockwise from twelve o'clock with *y*
+increasing downward, is `atan2(x2 - x1, y1 - y2)`: the first argument is the distance to the right
+and the second the distance upward, the negative of the drawing's *y*. The distance is
+`sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1))`.
 
 ### 6.5 Names and scope
 

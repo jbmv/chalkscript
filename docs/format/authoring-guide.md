@@ -228,7 +228,15 @@ literal string inside one is in single quotes: `"bT > 0 ? str(bT) : ''"`.
   `round` (half away from zero), `str(a)`; selections `first(n, s)`, `last(n, s)`,
   `slice(s, start, n)`, `whole(s)`; times `start(action)`, `end(action)`; `split(s)` as an
   `appear`'s `place`; `sin(a)` and `cos(a)` with *a* in degrees, exact at 0, ±0.5 and ±1, so that
-  `sin(30)` is 0.5 and `cos(90)` is 0.
+  `sin(30)` is 0.5 and `cos(90)` is 0; `sqrt(a)` (an error below 0); and the inverse functions,
+  also in degrees: `asin(a)` and `acos(a)` (an error outside -1 to 1) and `atan2(x, y)`, the
+  angle clockwise from twelve of the direction with *x* to the right and *y* **upward**, so
+  `atan2(1, 1)` is 45 and `atan2(0, -1)` is 180 (an error for 0, 0). `sqrt`, `atan2`, `asin` and
+  `acos` are reserved as names, as `abs` is.
+- To point from `[x1, y1]` at `[x2, y2]` on a drawing whose *y* is down, the angle is
+  `atan2(x2 - x1, y1 - y2)` and the distance `sqrt((x2 - x1) * (x2 - x1) + (y2 - y1) * (y2 - y1))`;
+  write each in a `let`, with the two places themselves named there (topic `steps`, for places that
+  move), and the end of an arrow is `[x1 + d * sin(a), y1 - d * cos(a)]`.
 - A point at angle *a* clockwise from twelve o'clock and distance *r* from `[cx, cy]` is
   `[cx + r * sin(a), cy - r * cos(a)]` (*y* is down). Mark *i* of sixty round a clock is at
   `a = 6 * i`, and numeral *i* + 1 of twelve at `a = 30 * i + 30`. Write no approximation of a sine.
