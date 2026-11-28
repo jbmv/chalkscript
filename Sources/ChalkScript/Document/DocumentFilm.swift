@@ -29,6 +29,8 @@ struct DocumentFilm: Sendable {
     /// Per step, the camera it holds where its shot is framed round what its changes cover, or at
     /// values other than the document's starting ones (section 10.3); nil where the shot's own camera is.
     let stepCameras: [Camera?]
+    /// Per step, the camera that follows a value the step changes, where its shot says so.
+    let followCameras: [Int: FollowCamera]
 
     func camera(_ shot: String?) -> Camera? {
         guard cameraOn else { return nil }
@@ -158,6 +160,7 @@ extension DocumentFilm {
         var stillValues: [[String: Double]] = []
         var valueTracks: [[ValueTrack]] = []
         var stepCameras: [Camera?] = []
+        var followCameras: [Int: FollowCamera] = [:]
 
         var carried = [instances.map(\.start)]
         var stills: [[InstanceLook]] = []
@@ -169,8 +172,10 @@ extension DocumentFilm {
             valueTracks.append(changes)
             // The step's shot framed round what its changes cover: the resolver frames it the same way
             // to decide the lead, at the values and places the step begins with.
-            stepCameras.append(Self.stepCamera(
-                step, framing: framing, changes: changes, carried: carriedValues.last!, initial: initial, dim: style.camera.dim, failures: &failures))
+            let (stepCamera, followCamera) = Self.stepCamera(
+                step, framing: framing, changes: changes, carried: carriedValues.last!, initial: initial, dim: style.camera.dim, r, failures: &failures)
+            stepCameras.append(stepCamera)
+            if let followCamera { followCameras[valueTracks.count - 1] = followCamera }
             var stillV = carriedValues.last!
             var nextV = carriedValues.last!
             for t in changes { t.apply(at: .infinity, to: &stillV) }
@@ -197,24 +202,33 @@ extension DocumentFilm {
         self.stillValues = stillValues
         self.follow = follow
         self.stepCameras = stepCameras
+        self.followCameras = followCameras
     }
 
     /// The camera a step holds when its shot is framed over the checked values of its changes, or at
     /// the values it begins with where they are not the document's starting ones; nil when its shot's
-    /// own camera is the step's.
+    /// own camera is the step's. For a shot that follows a value the step changes, the camera it holds
+    /// once the change is over, and the camera that follows the value.
     static func stepCamera(
         _ step: ResolvedStep, framing: CameraFraming?, changes: [ValueTrack], carried: [String: Double], initial: [String: Double], dim: Double,
-        failures: inout [EvalFailure]
-    ) -> Camera? {
-        guard let framing else { return nil }
-        let samples = ChangeSpan.samples(carried: carried, initial: initial, changes.map(ChangeSpan.init))
-        guard !samples.isEmpty else { return nil }
+        _ r: Resolver, failures: inout [EvalFailure]
+    ) -> (camera: Camera?, follow: FollowCamera?) {
+        guard let framing else { return (nil, nil) }
+        let spans = changes.map(ChangeSpan.init)
         do {
-            let f = try framing.frame(step.shot, over: samples)
-            return Camera(viewport: framing.viewport, view: f.view, focus: f.region, dim: dim, shot: step.shot, up: f.up)
+            if let shot = step.shot, let value = Resolver.followedValue(of: shot, in: r.root),
+                let change = spans.first(where: { $0.name == value })
+            {
+                let frames = try r.followFrames(shot: shot, change: change, spans: spans, carried: carried, initial: initial, size: framing.size)
+                let cameras = frames.map { framing.camera($0, shot: shot, dim: dim) }
+                return (cameras.last, FollowCamera(value: value, from: change.from, to: change.to, frames: cameras))
+            }
+            let samples = ChangeSpan.samples(carried: carried, initial: initial, spans)
+            guard !samples.isEmpty else { return (nil, nil) }
+            return (framing.camera(try framing.frame(step.shot, over: samples), shot: step.shot, dim: dim), nil)
         } catch {
             failures.append(error)
-            return nil
+            return (nil, nil)
         }
     }
 

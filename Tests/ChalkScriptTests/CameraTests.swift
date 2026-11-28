@@ -328,6 +328,9 @@ enum SproutDocument {
         return try #require(ExplainerDocument.read(Data(text.utf8)).document)
     }
 
+    /// The edit that makes the shot `close` follow `g`.
+    static let following: [(String, String)] = [(#""margin": 30 }"#, #""margin": 30, "follow": "g" }"#)]
+
     static func explainer(height: Int = 220, _ edits: [(String, String)] = []) throws -> DocumentExplainer {
         try DocumentExplainer(document: document(edits), problem: ["height": .number(Double(height))])
     }
@@ -438,5 +441,220 @@ struct ChangingShotCameraTests {
         #expect(c.view.contains(plant), "the whole picture holds the plant it will grow")
         #expect(c.focus == nil)
         #expect(e.resolved.steps[1].lead > 0, "from the picture at the first step's values to the one over the change")
+    }
+}
+
+// A shot that follows a changing value (`follow`, section 10.4): the camera is the shot framed with the
+// value as it is at each moment.
+@MainActor
+struct FollowingCameraTests {
+    typealias Sprout = SproutDocument
+
+    static func following(height: Int = 220, _ more: [(String, String)] = []) throws -> DocumentExplainer {
+        try Sprout.explainer(height: height, Sprout.following + more)
+    }
+
+    /// What a refusal says, or "" when the document is played.
+    static func refusal(_ edits: [(String, String)]) -> String {
+        do {
+            _ = try Sprout.explainer(height: 220, Sprout.following + edits)
+            return ""
+        } catch let e as DocumentRefusal {
+            return e.description
+        } catch {
+            return "\(error)"
+        }
+    }
+
+    /// The plant's box with `g` at `g`, as a document that starts there draws it.
+    static func plant(at g: Double, height: Int = 220) throws -> CGRect {
+        let e = try Sprout.explainer(height: height, [(#""vars": { "g": 0 }"#, #""vars": { "g": \#(g) }"#)])
+        return e.film.painter.instances.filter { ["seed", "stem", "leaf"].contains($0.instance.element) }.map(\.bounds).reduce(CGRect.null) { $0.union($1) }
+    }
+
+    @Test func theDocumentReadsWithNoFinding() throws {
+        let d = try Sprout.document(Sprout.following)
+        #expect(d.conforms && d.findings.allSatisfy { $0.code == .colour }, "\(d.findings)")
+    }
+
+    @Test func theCameraAtTheStartOfTheChangeIsTheShotFramedAtZeroAndAtItsEndAtOne() throws {
+        let e = try Self.following()
+        let follow = try #require(e.film.followCameras[1])
+        // The shot framed in a document that starts with g at 0 and at 1.
+        let atZero = try #require(Sprout.explainer(height: 220).film.cameras["close"])
+        let atOne = try #require(try Sprout.explainer(height: 220, [(#""vars": { "g": 0 }"#, #""vars": { "g": 1 }"#)]).film.cameras["close"])
+        #expect(follow.first.view == atZero.view && follow.first.focus == atZero.focus)
+        #expect(follow.last.view == atOne.view && follow.last.focus == atOne.focus)
+        let lead = e.resolved.steps[1].lead
+        #expect(lead > 0)
+        // The lead lands on the shot at 0 and the change ends on the shot at 1; the still is that.
+        #expect(e.scene(step: 1, at: lead).camera?.view == follow.first.view)
+        #expect(e.scene(step: 1, at: lead + 5).camera?.view == follow.last.view)
+        #expect(e.still(after: 1).camera?.view == follow.last.view)
+        #expect(e.film.camera(step: 1, shot: "close")?.view == follow.last.view)
+    }
+
+    @Test func thePlantIsInsideTheViewAndInFocusAtEveryMoment() throws {
+        for height in [220, 150] {
+            let e = try Self.following(height: height)
+            let lead = e.resolved.steps[1].lead
+            for t in stride(from: lead, through: lead + 5, by: 0.1) {
+                let s = e.scene(step: 1, at: t)
+                let c = try #require(s.camera)
+                let g = try #require(e.values(step: 1, at: t)["g"])
+                let plant = try Self.plant(at: g, height: height)
+                #expect(c.view.insetBy(dx: -1e-6, dy: -1e-6).contains(plant), "g \(g): the view \(c.view) holds \(plant)")
+                for id in ["stem", "leaf.0", "leaf.1", "seed"] {
+                    #expect(c.dimming(of: try #require(s.element(id))) == 0, "\(id) at \(t)")
+                }
+            }
+        }
+    }
+
+    @Test func halfwayThroughTheChangeTheViewHoldsThePlantAndIsBetweenTheTwoEnds() throws {
+        let e = try Self.following()
+        let follow = try #require(e.film.followCameras[1])
+        let lead = e.resolved.steps[1].lead
+        // The first moment at which g has passed a half.
+        var t = lead
+        while (e.values(step: 1, at: t)["g"] ?? 0) < 0.5 { t += 0.01 }
+        let g = try #require(e.values(step: 1, at: t)["g"])
+        let view = try #require(e.scene(step: 1, at: t).camera).view
+        #expect(view.contains(try Self.plant(at: g)))
+        #expect(view.width > follow.first.view.width && view.width < follow.last.view.width)
+    }
+
+    @Test func theCameraHoldsWhenTheValueHolds() throws {
+        // A wait for the voice at the end of the change: the camera has landed where it ends.
+        let e = try Self.following(height: 220, [(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "hear": { "do": "say", "line": "after", "at": "end(grow)", "wait": "voice" }"#)])
+        let step = e.resolved.steps[1]
+        let wait = try #require(step.waits.first)
+        let held = Motion.wait(heldAt: wait - Motion.beforeWait, in: step.waits)
+        #expect(held == wait)
+        let follow = try #require(e.film.followCameras[1])
+        #expect(e.camera(1, at: wait - Motion.beforeWait, holdingAt: held) == follow.last)
+        #expect(e.camera(1, at: wait - Motion.beforeWait) != follow.last, "played through, the camera is a moment short of it")
+        // A wait in the middle of the change: the picture held is the picture at that moment.
+        let mid = try Self.following(height: 220, [(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "hear": { "do": "say", "line": "after", "at": 3, "wait": "voice" }"#)])
+        let w = try #require(mid.resolved.steps[1].waits.first)
+        let t = w - Motion.beforeWait
+        let held2 = Motion.wait(heldAt: t, in: mid.resolved.steps[1].waits)
+        #expect(mid.camera(1, at: t, holdingAt: held2) == mid.camera(1, at: t))
+        let g = try #require(mid.values(step: 1, at: t)["g"])
+        #expect(g > 0.3 && g < 1)
+        let plantThen = try Self.plant(at: g)
+        #expect(mid.camera(1, at: t)?.view.contains(plantThen) == true)
+    }
+
+    @Test func aShotThatFollowsATravellingThingIsRefusedAndNamesTheStep() throws {
+        let text = #"""
+            {
+              "format": "chalkscript-explainer", "version": "1.0", "id": "orbit", "title": "Orbit", "sourceLocale": "en-US",
+              "requires": ["drawing.follow"],
+              "params": { "a": { "type": "int", "min": 0, "max": 3 } },
+              "samples": [{ "a": 1 }],
+              "vars": { "p": 0 },
+              "layouts": { "stage": { "size": [800, 500], "camera": true } },
+              "elements": {
+                "base": { "kind": "line", "from": [100, 450], "to": [700, 450], "width": 2 },
+                "ring": { "kind": "shape", "ellipse": ["200 + 400 * p", 200, 40, 40], "ink": "line", "width": 2 }
+              },
+              "parts": { "ring": "ring" },
+              "shots": { "track": { "frame": ["ring"], "margin": 20, "follow": "p" } },
+              "sequence": ["go"],
+              "steps": { "go": { "say": "go", "shot": "track", "actions": { "sweep": { "do": "set", "value": "p", "to": 1, "dur": 3 } } } },
+              "wording": { "en-US": { "plain": { "go": "It goes round." }, "shared": {} } }
+            }
+            """#
+        let doc = try #require(ExplainerDocument.read(Data(text.utf8)).document)
+        #expect(doc.conforms, "\(doc.findings)")
+        do {
+            _ = try DocumentExplainer(document: doc, problem: ["a": .number(1)])
+            Issue.record("a shot that follows a travelling thing is played")
+        } catch let e as DocumentRefusal {
+            let f = try #require(e.findings.first)
+            #expect(f.code == .eval && f.severity == .error)
+            #expect(f.message.contains("step go") && f.message.contains("does not grow or shrink") && f.message.contains("removing follow"), "\(f.message)")
+        }
+        // The same document with the follow taken out is framed over the whole path, as before.
+        let plain = try #require(ExplainerDocument.read(Data(text.replacingOccurrences(of: #", "follow": "p""#, with: "").utf8)).document)
+        let e = try DocumentExplainer(document: plain, problem: ["a": .number(1)])
+        #expect(e.film.followCameras.isEmpty)
+        let path = try #require(e.film.camera(step: 0, shot: "track"))
+        #expect(path.view.contains(CGRect(x: 200, y: 200, width: 440, height: 40)))
+    }
+
+    @Test func anActionThatRunsWhileTheCameraFollowsIsRefusedNamingBoth() throws {
+        let said = Self.refusal([(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "pop": { "do": "appear", "target": "seed", "at": 2, "dur": 1 }"#)])
+        #expect(said.contains("eval") && said.contains("/steps/grow/actions/pop") && said.contains("/steps/grow/actions/grow"), "\(said)")
+        // One that starts when the change is over, or that only says a line, is allowed.
+        #expect(Self.refusal([(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "pop": { "do": "pulse", "target": "seed", "at": "end(grow)" }, "line": { "do": "say", "line": "after", "at": 2 }"#)]) == "")
+    }
+
+    @Test func aFollowedChangeShorterThanTheCameraMoveIsRefused() throws {
+        let said = Self.refusal([(#""dur": 5"#, #""dur": 0.5"#)])
+        #expect(said.contains("eval") && said.contains("0.5 s") && said.contains("camera's move"), "\(said)")
+        #expect(Self.refusal([(#""dur": 5"#, #""dur": 0.9"#)]) == "", "as long as the move is allowed")
+    }
+
+    @Test func aFollowedChangeMadeTwiceInAStepIsRefused() throws {
+        let said = Self.refusal([(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 0.5, "dur": 2 }, "more": { "do": "set", "value": "g", "to": 1, "at": "end(grow)", "dur": 2 }"#)])
+        #expect(said.contains("changes once in a step"), "\(said)")
+    }
+
+    @Test func aShotWithoutMarginWhoseShareOfThePictureStaysTheSameIsRefused() throws {
+        let said = Self.refusal([(#""margin": 30"#, #""margin": 0"#)])
+        #expect(said.contains("eval") && said.contains("give the shot a margin"), "\(said)")
+    }
+
+    @Test func aFollowNamingNoVarsValueIsAReferenceError() throws {
+        let d = try Sprout.document([(#""margin": 30 }"#, #""margin": 30, "follow": "h" }"#)])
+        let found = d.findings.filter { $0.code == .ref && $0.path == "/shots/close/follow" }
+        #expect(found.count == 1 && found.first?.severity == .error && found.first?.message.contains("no vars value 'h'") == true, "\(d.findings)")
+        #expect(!d.conforms)
+        let number = try Sprout.document([(#""margin": 30 }"#, #""margin": 30, "follow": 3 }"#)])
+        #expect(number.findings.contains { $0.code == .schema && $0.path == "/shots/close/follow" })
+    }
+
+    @Test func aFollowNoStepThatPlaysInTheShotChangesIsAWarning() throws {
+        let d = try Sprout.document(Sprout.following + [(#""grow": { "say": "grow", "shot": "close""#, #""grow": { "say": "grow", "shot": "wide""#),
+            (#""shots": {"#, #""shots": { "wide": { "frame": ["plant"], "margin": 30 },"#)])
+        let found = d.findings.filter { $0.path == "/shots/close/follow" }
+        #expect(found.count == 1 && found.first?.severity == .warning && found.first?.code == .ref, "\(d.findings)")
+        #expect(d.conforms, "a warning does not stop the document playing")
+    }
+
+    @Test func theSpikesPicturesAtTheMomentsItsSheetShowsAreTheSame() throws {
+        // The grow step of the sprout at height 220, the lead and the change, as the spike measured it.
+        let e = try Self.following()
+        func view(_ t: Double) throws -> CGRect { try #require(e.scene(step: 1, at: t).camera).view }
+        func near(_ r: CGRect, _ x: Double, _ y: Double, _ w: Double, _ h: Double) -> Bool {
+            abs(r.minX - x) < 0.06 && abs(r.minY - y) < 0.06 && abs(r.width - w) < 0.06 && abs(r.height - h) < 0.06
+        }
+        let (a, b, c) = (try view(0.9), try view(2.9 + 0.9 - 0.9 + 0.0), try view(5.9))
+        #expect(near(a, 337.6, 380.0, 124.8, 78.0), "\(a)")
+        #expect(near(b, 233.8, 250.2, 332.4, 207.8), "\(b)")
+        #expect(near(c, 154.8, 151.6, 490.3, 306.4), "\(c)")
+        #expect(abs((e.values(step: 1, at: 2.9)["g"] ?? 0) - 0.571) < 0.001)
+    }
+
+    @Test func aDocumentWithoutFollowIsFramedAsBefore() throws {
+        let e = try Sprout.explainer()
+        #expect(e.film.followCameras.isEmpty)
+        let follow = try Self.following()
+        let over = try #require(e.film.camera(step: 1, shot: "close"))
+        let end = try #require(follow.film.camera(step: 1, shot: "close"))
+        #expect(over.view == end.view, "framed over the whole change, it is where the following camera ends, though it sits there throughout")
+        #expect(e.scene(step: 1, at: e.resolved.steps[1].lead).camera?.view != follow.scene(step: 1, at: follow.resolved.steps[1].lead).camera?.view)
     }
 }

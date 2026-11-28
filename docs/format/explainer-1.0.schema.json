@@ -248,6 +248,10 @@
           "up": {
             "description": "The direction in the drawing shown at the top of the picture, in degrees clockwise from twelve (section 10.1).",
             "$ref": "#/$defs/number"
+          },
+          "follow": {
+            "description": "The name of a vars value that the camera follows in a step that plays in the shot and changes it with a set (section 10.4).",
+            "$ref": "#/$defs/name"
           }
         },
         "additionalProperties": false

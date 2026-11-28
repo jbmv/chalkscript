@@ -741,7 +741,7 @@ values the step's `set`s give then. A text that shows a following value is fille
 *Which keys must not name a changing value.* `repeat`, `when` and `z`; a group's `members`; an
 outline's `around`; an arrow's end given as a selection; a part; a shot's keys; and a layout's keys.
 The instances that exist, their draw order and what a selection selects are fixed for a problem,
-and the camera moves only between steps (EXP-11); the bounds of what is selected may follow. Naming
+and the camera moves only between steps, or follows a value by a shot's `follow` (section 10.4); the bounds of what is selected may follow. Naming
 one, directly or through an element's `let`, is an `expr` error. A step's own keys and an action's
 keys (`when`, `at`, `dur`, `target`, `to` and the rest) may name the value, and are evaluated as the
 step begins with the value then. Opacity and colour do not follow: they are given by `start`, roles
@@ -778,6 +778,7 @@ what it covers over the whole change, and not round what it covers as the step b
 | `region` | A rectangle `[x, y, width, height]`. |
 | `margin` | Added on every side. By default the style's camera margin (12). |
 | `up` | The direction in the drawing shown at the top of the picture, in degrees clockwise from twelve as in section 6.4. By default 0, which shows the drawing unturned. |
+| `follow` | The name of a `vars` value (section 9.7). In a step that plays in the shot and changes that value with a `set`, the camera follows it (section 10.4). By default the shot is framed round the whole change (section 10.3). |
 
 A shot's region is the box round its parts' regions and its `region`, grown by its margin. A shot
 with no region frames the drawing's extent (section 10.3). A shot with `up` turns the picture so
@@ -799,7 +800,8 @@ its place. To frame a shot, the player grows the shot's region about its middle 
 shape, then slides it, where it fits, to lie inside the box round the extent and the region, and
 centres it on that box where it does not fit. It maps the view uniformly onto the viewport.
 
-A step in which a `set` changes a value is framed over the change. Its shot's region is the box
+A step in which a `set` changes a value is framed over the change, unless its shot follows the value
+(section 10.4). Its shot's region is the box
 round the regions of its parts at every checked value of each change (section 10.1), and the
 extent is the box round the extents at those values, so that what grows is inside the picture
 throughout the step and the picture does not change while the value does. The camera holds that
@@ -832,6 +834,40 @@ geometrically, its angle turns from the one shot's `up` to the other's the short
 when they are exactly opposite), and the dimming fades between the two shots, all by the eased
 progress of the move. The direction of the turn carries no meaning, so the numbers do not choose it,
 unlike a `turn` (section 13.14).
+
+*A shot that follows a value.* A shot with `follow` naming a `vars` value, in a step that plays in the
+shot and has a `set` of that value, is framed at each moment of the step with the value as it is then:
+its region, and so its view, is as section 10.3 frames the shot when the value is what it is at that
+moment, with every other value as it is at the change's start (those changed earlier in the step at
+their ends). The extent is the box round the extents at every checked value of every change in the
+step, so that the view moves with the value and not with the extent. The camera's move before the step
+(section 12.5) is to the shot framed with the value as the change begins; the camera then holds that
+framing until the value changes, is the shot framed with the value as it is at each moment while it
+changes, and holds the shot framed with the value at its end, which is the step's still and the frame
+the next step's lead begins from. A wait for the voice (section 12.6) holds the value, and so the
+camera, as it holds every motion. With Reduce Motion the step shows its still. A step in a shot with
+`follow` that changes no value that the shot follows, or whose layout has no camera, is framed as any
+other shot is. The camera between two checked values is between the two framings either side of the
+value, as it moves between two shots. A step in which a shot follows a value has no other motion
+(EXP-11), and the following is refused with an `eval` finding that names the step, unless:
+
+1. the step has one `set` of the value;
+2. that `set` lasts at least the camera's move, the style's camera `duration` (section 12.5);
+3. no other action of the step, other than `say`, runs while it does: an action whose span overlaps
+   the `set`'s is an error naming both, and one that takes no time and happens from the `set`'s start
+   to before its end is one too;
+4. the larger side of the region the shot frames, with its margin, changes steadily over the change,
+   in one direction, and by at least a quarter of the smaller of its first and last values; the
+   shot's region does not travel with the value as the ring that marks the Moon does, because a camera
+   that followed it would hold it still and move everything else past it, so the change would be moved
+   onto what does not change: the finding says to frame the whole path instead, by removing `follow`;
+5. the larger of the region's sides, without its margin, as a share of the view's matching side,
+   changes in the same direction by at least a quarter between the start and the end, so that the
+   change stays visible: a shot with no margin that frames a growing region holds it at the full size
+   of the picture throughout, and the finding asks for a margin.
+
+A `follow` that names no `vars` value is a `ref` error. One that no step playing in the shot changes
+is a `ref` warning.
 
 ## 11. Steps
 
@@ -908,6 +944,8 @@ When the camera moves on a step (section 10.4), the step's own timeline starts a
 the style's camera `at` plus its camera `duration`. The move runs from the camera's `at` for its
 `duration`, eased by its `easing`. The step's line is said at time 0, before the lead; every other
 time in the step is moved later by the lead. The step's length is the lead plus its own length.
+The move is to the shot as section 10.3 frames it for the step: over the change where a `set` changes
+a value, and, for a shot that follows the value (section 10.4), with the value as the change begins.
 
 ### 12.6 Waiting for the voice
 
@@ -1584,10 +1622,10 @@ A reader and a validator report *findings*. Each has:
 | `capability` | A required capability is not implemented, or one used is not required. |
 | `schema` | A missing key, a value of the wrong type, an unknown verb, kind or input, or a name that does not match its pattern. |
 | `unknown` | An unknown key (warning). |
-| `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value, role, curve or profile that does not exist, or to a suggested colour its profile does not have. |
+| `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording. |
-| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that it does not follow as section 10.4 requires names the step, and an action that runs while the camera follows names it and the `set`. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, or that has no `cue` (warnings; section 16.5). |
@@ -1619,7 +1657,7 @@ Beside this reference:
 | `explainer-1.0.schema.json` | The JSON Schema (draft 2020-12) of a version 1.x document. It checks structure and types; it does not parse expressions or resolve references, which a reader does. |
 | `examples/subtraction.explainer` | Two-digit subtraction, trading a ten when the ones are too few, with two English wordings and do it with me. It uses a tall layout with the camera, and declares the shapes 0.6 to 1.35 (tall) and 1.35 to 2.2 (stage). |
 | `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
-| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
+| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, and a shot whose `follow` is not a name. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
 
 ## 23. Prior art
 

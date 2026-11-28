@@ -449,16 +449,26 @@ final class Resolver: EvaluationScope {
             // The camera's lead: a move if the shot frames differently from the one the camera holds
             // (section 12.5). A step in which a `set` changes a value is framed over every checked
             // value of its changes, as the film frames it (section 10.3), and the camera holds that
-            // frame when the next step begins.
+            // frame when the next step begins. A shot that follows a value the step changes is framed
+            // at the value as it begins, and the camera then holds it framed at the value as it ends
+            // (section 10.4).
             var lead = 0.0
             if let frames {
                 let carried = currentValues()
-                let samples = ChangeSpan.samples(carried: carried, initial: initialValues, ChangeSpan.of(actions, from: carried).map(\.span))
-                let to = try frames.frame(shot, over: samples)
+                let to: CameraFraming.Frame
+                var next: CameraFraming.Frame?
+                if let followed = try followedChange(step: name, shot: shot, actions: actions, carried: carried, initial: initialValues, size: size) {
+                    to = followed.frames[0]
+                    next = followed.frames[followed.frames.count - 1]
+                } else {
+                    let samples = ChangeSpan.samples(carried: carried, initial: initialValues, ChangeSpan.of(actions, from: carried).map(\.span))
+                    to = try frames.frame(shot, over: samples)
+                    next = samples.isEmpty ? nil : to
+                }
                 let held: CameraFraming.Frame
                 if let heldFrame { held = heldFrame } else { held = try frames.frame(holding) }
                 if held != to { lead = cameraAt + cameraDuration }
-                heldFrame = samples.isEmpty ? nil : to
+                heldFrame = next
             }
             holding = shot
 

@@ -128,8 +128,14 @@ public struct DocumentExplainer: Explainer {
     func camera(_ step: Int, at t: Double, holdingAt wait: Double? = nil) -> Camera? {
         guard film.cameraOn else { return nil }
         let s = resolved.steps[step]
-        let to = film.camera(step: step, shot: s.shot)
+        let follow = film.followCameras[step]
+        // A shot that follows a value is moved to as framed at the value's start (section 10.4).
+        let to = follow?.first ?? film.camera(step: step, shot: s.shot)
         let from = step > 0 ? film.camera(step: step - 1, shot: shot(before: step)) : film.camera(shot(before: step))
+        let moving = s.lead > 0 && t < film.cameraMove.end
+        if let follow, !moving {
+            return follow.camera(at: film.values(step, at: t, holdingAt: wait)[follow.value] ?? follow.from)
+        }
         guard s.lead > 0, let a = from, let b = to else { return to }
         return Camera.between(a, b, film.cameraMove.fraction(at: Motion.settled(t, toEnd: film.cameraMove.end, heldAt: wait)))
     }

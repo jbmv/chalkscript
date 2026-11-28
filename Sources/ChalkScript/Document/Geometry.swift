@@ -309,6 +309,13 @@ struct CameraFraming {
         var view: CGRect
         var region: CGRect?
         var up: Double = 0
+        /// The shot's region before its margin, and after it (the box the view was grown from), in the
+        /// frame of the picture; nil for a shot that frames the whole drawing. They say what a frame
+        /// was made round, and do not make two frames differ.
+        var core: CGRect?
+        var grown: CGRect?
+
+        static func == (a: Frame, b: Frame) -> Bool { a.view == b.view && a.region == b.region && a.up == b.up }
     }
 
     let resolver: Resolver
@@ -321,14 +328,22 @@ struct CameraFraming {
     /// The values of the `vars` that a step's `set`s change, at every checked value of each change,
     /// which a shot is framed over (sections 10.1 and 10.3); empty frames at the values now.
     let samples: [[String: Double]]
+    /// The values the drawing's extent is taken over; the same as `samples` unless a shot is framed
+    /// at one value with the extent of a whole change (a shot that follows a value, section 10.4).
+    let extentSamples: [[String: Double]]
 
-    init(_ r: Resolver, size: CGSize, samples: [[String: Double]] = []) {
+    /// - Parameters:
+    ///   - samples: the values the shot's region is taken at; empty takes the values now.
+    ///   - extentSamples: the values the drawing's extent is taken at; nil takes `samples`.
+    ///   - drawing: the extent, where it has been taken already.
+    init(_ r: Resolver, size: CGSize, samples: [[String: Double]] = [], extentSamples: [[String: Double]]? = nil, drawing: CGRect? = nil) {
         resolver = r
         self.size = size
         self.samples = samples
+        self.extentSamples = extentSamples ?? samples
         let band = (try? r.number(DocumentPath.join("/layouts", r.layout, "band"), default: 0, what: "band")) ?? 0
         viewport = CGRect(x: 0, y: band, width: size.width, height: max(size.height - band, 1))
-        drawing = Self.extent(r, samples: samples, up: 0) ?? CGRect(origin: .zero, size: size)
+        self.drawing = drawing ?? Self.extent(r, samples: extentSamples ?? samples, up: 0) ?? CGRect(origin: .zero, size: size)
     }
 
     /// The box round the bounds of every instance that is not fixed, at its place and, with `up`, as a
@@ -377,7 +392,10 @@ struct CameraFraming {
         let margin = try resolver.number(p + "/margin", default: resolver.cameraMargin, what: "margin")
         let grown = r.insetBy(dx: -margin, dy: -margin)
         // A shot whose region contains the drawing's extent dims nothing.
-        return framing(grown, focused: !grown.contains(drawing))
+        var f = framing(grown, focused: !grown.contains(drawing))
+        f.core = r
+        f.grown = grown
+        return f
     }
 
     /// A shot that turns the picture to show `up` at its top (section 10.3): framed as an unturned
@@ -397,20 +415,21 @@ struct CameraFraming {
         }
         let extent = turnedExtent(up)
         let f: Frame
+        var grown: CGRect?
         if let r = region {
             let margin = try resolver.number(p + "/margin", default: resolver.cameraMargin, what: "margin")
-            let grown = r.insetBy(dx: -margin, dy: -margin)
-            f = framing(grown, within: extent, focused: !grown.contains(extent))
+            grown = r.insetBy(dx: -margin, dy: -margin)
+            f = framing(grown!, within: extent, focused: !grown!.contains(extent))
         } else {
             f = framing(extent, within: extent, focused: false)
         }
-        return Frame(view: Camera.held(f.view, up: up), region: f.region.map { Camera.held($0, up: up) }, up: up)
+        return Frame(view: Camera.held(f.view, up: up), region: f.region.map { Camera.held($0, up: up) }, up: up, core: region, grown: grown)
     }
 
     /// The drawing's extent in the frame of a picture turned to show `up` at its top: the box round
     /// the bounds of every instance that is not fixed, at its place, as that picture shows them.
     func turnedExtent(_ up: Double) -> CGRect {
-        Self.extent(resolver, samples: samples, up: up) ?? Camera.box(drawing, up: up)
+        Self.extent(resolver, samples: extentSamples, up: up) ?? Camera.box(drawing, up: up)
     }
 
     /// The region grown about its middle to the viewport's shape and, where it fits, slid to lie

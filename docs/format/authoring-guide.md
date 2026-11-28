@@ -480,7 +480,16 @@ step's actions start after the move, so an action at 0 starts at 0.9, as `show` 
 step's line still begins at 0. In a step where a `set` changes a value, the shot is framed round what its parts cover at
 every value of the change, and the camera holds that frame throughout: a plant that grows during the step is
 inside the picture from the start, and the seed it grows from is drawn small. Write the shot to frame the
-plant as it will be; the step that follows is framed at the value the change left. What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
+plant as it will be; the step that follows is framed at the value the change left. To have the camera in close
+on the seed and widen as the plant grows, give the shot `follow` naming the value, as in
+`"close": {"frame": ["plant"], "margin": 30, "follow": "g"}`: in a step that plays in `close` and changes `g`, the
+camera moves in to the shot framed with `g` at its starting value, then widens at each moment to frame the shot with
+`g` as it is then, holds when `g` holds (as at a wait for the voice), and ends framed with `g` at its end, which is the
+step's still and what Reduce Motion shows. Follow only something that grows or shrinks by at least a quarter, steadily,
+over at least the camera's move (0.9 s), with a margin and with nothing else running during the change, though a `say`
+may; a shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is refused, because the
+camera would hold the ring still and move everything else past it: frame its whole path instead, with no `follow`.
+A shot that follows a value does not follow it in a step that does not change it. What lies outside the shot is dimmed, not hidden; a group is dimmed as one, by its middle. A shot's `up`
 turns the picture so that a direction in the drawing, in degrees clockwise from twelve, points to
 the top, with text kept level: to look along a sight line drawn at angle `a`, write
 `"fromEarth": {"frame": ["home", "chosen"], "up": "a"}`. The camera turns the shorter way during its
@@ -581,10 +590,10 @@ the problem's values, a time, then the message.
 | `json`, `format`, `version` | The file itself; the person fixes a file that is not JSON in an editor. |
 | `schema` | A missing key, wrong type, unknown verb or kind, or a bad name. |
 | `unknown` | A key the format does not define (a warning); often a misspelling. |
-| `ref` | A name that does not exist: a step, action, element, run, part, shot, entry or role. |
+| `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`). A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, or that `suits` depends on the area's size; change the range or the layout's `suits`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |

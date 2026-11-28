@@ -1001,11 +1001,51 @@ final class DocumentChecker {
         reportCycle(graph, what: "the element's let values") { DocumentPath.join(p, "let", $0) }
     }
 
+    private func shotName(_ path: String) -> String { String(path.split(separator: "/").last ?? "") }
+
+    /// The steps of the sequence that play in shot `shot`: those that name it, through `like` or not, and
+    /// those after one that does without a shot of their own (a step keeps the shot of the one before it).
+    private func stepsPlaying(in shot: String) -> [String] {
+        var holding = root["opening"]?.string
+        var out: [String] = []
+        for case let .string(name) in root["sequence"]?.array ?? [] {
+            let own = root["steps"]?[name]
+            let base = own?["like"]?.string.flatMap { root["steps"]?[$0] }
+            let named = own?["shot"]?.string ?? base?["shot"]?.string
+            holding = named ?? holding
+            if holding == shot { out.append(name) }
+        }
+        return out
+    }
+
+    /// Whether step `name`, or the step it is `like`, has a `set` of `value`.
+    private func changes(_ name: String, _ value: String) -> Bool {
+        func visit(_ actions: JSONValue?) -> Bool {
+            (actions?.object?.entries ?? []).contains { _, a in
+                (a["do"] == .string("set") && a["value"] == .string(value)) || visit(a["then"])
+            }
+        }
+        let own = root["steps"]?[name]
+        let base = own?["like"]?.string.flatMap { root["steps"]?[$0] }
+        return visit(own?["actions"] ?? base?["actions"])
+    }
+
     func checkPartsAndShots() {
         let steady = SlotScope(values: .all, unchanging: changing)
         for (_, v, p) in map(root["parts"], "/parts") { slot(v, p, .selection, steady) }
         for (_, v, p) in map(root["shots"], "/shots") {
-            guard let o = object(v, p, known: ["frame", "region", "margin", "up"]) else { continue }
+            guard let o = object(v, p, known: ["frame", "region", "margin", "up", "follow"]) else { continue }
+            if let f = o["follow"] {
+                if let name = f.string {
+                    if root["vars"]?[name] == nil {
+                        error(.ref, p + "/follow", "there is no vars value '\(name)'")
+                    } else if !stepsPlaying(in: shotName(p)).contains(where: { changes($0, name) }) {
+                        warning(.ref, p + "/follow", "\(name) is followed by \(shotName(p)), but no step that plays in it changes \(name), so the camera follows nothing")
+                    }
+                } else {
+                    error(.schema, p + "/follow", "follow is \(f.typeName), not the name of a vars value")
+                }
+            }
             if let f = o["frame"] {
                 if case let .array(a) = f {
                     for (k, x) in a.enumerated() {
