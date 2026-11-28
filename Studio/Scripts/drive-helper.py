@@ -11,7 +11,8 @@ change the project, so open a temporary folder, as the app's launch arguments do
   "ChalkScript Studio.app/Contents/MacOS/ChalkScript Studio" \\
       -StudioProjectFolder /tmp/trial -StudioSocketPath /tmp/trial.sock
 and set CHALKSCRIPT_STUDIO_SOCKET to the socket's path for this script, which the helper inherits.
-The app copies the examples into an empty folder the first time.
+The app does not copy the examples into a folder given this way; copy equal-groups in from
+docs/format/examples/, or choose File > Add Example Documents.
   look    lists the documents, reads a step and a line of equal-groups, and shows its first step.
   edit    reads the document's hash, changes a duration and a line by one patch, and shows the step.
   create  makes a document from a title, patches it, shows it with a picture, and makes a second
