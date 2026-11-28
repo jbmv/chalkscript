@@ -1849,35 +1849,14 @@
       "additionalProperties": false
     },
     "action.set": {
-      "type": "object",
-      "properties": {
-        "do": {
-          "const": "set"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/action.set.text"
         },
-        "target": {
-          "$ref": "#/$defs/selection"
-        },
-        "at": {
-          "$ref": "#/$defs/number"
-        },
-        "when": {
-          "$ref": "#/$defs/truth"
-        },
-        "wait": {
-          "const": "voice"
-        },
-        "mark": {
-          "type": "boolean"
-        },
-        "text": {
-          "$ref": "#/$defs/entryName"
+        {
+          "$ref": "#/$defs/action.set.value"
         }
-      },
-      "required": [
-        "do",
-        "text"
-      ],
-      "additionalProperties": false
+      ]
     },
     "action.tag": {
       "type": "object",
@@ -2630,32 +2609,14 @@
       "additionalProperties": false
     },
     "innerAction.set": {
-      "type": "object",
-      "properties": {
-        "do": {
-          "const": "set"
+      "oneOf": [
+        {
+          "$ref": "#/$defs/innerAction.set.text"
         },
-        "target": {
-          "$ref": "#/$defs/selection"
-        },
-        "at": {
-          "$ref": "#/$defs/number"
-        },
-        "when": {
-          "$ref": "#/$defs/truth"
-        },
-        "mark": {
-          "type": "boolean"
-        },
-        "text": {
-          "$ref": "#/$defs/entryName"
+        {
+          "$ref": "#/$defs/innerAction.set.value"
         }
-      },
-      "required": [
-        "do",
-        "text"
-      ],
-      "additionalProperties": false
+      ]
     },
     "innerAction.tag": {
       "type": "object",
@@ -3505,6 +3466,142 @@
           "additionalProperties": false
         }
       },
+      "additionalProperties": false
+    },
+    "action.set.text": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "set"
+        },
+        "target": {
+          "$ref": "#/$defs/selection"
+        },
+        "at": {
+          "$ref": "#/$defs/number"
+        },
+        "when": {
+          "$ref": "#/$defs/truth"
+        },
+        "wait": {
+          "const": "voice"
+        },
+        "mark": {
+          "type": "boolean"
+        },
+        "text": {
+          "$ref": "#/$defs/entryName"
+        }
+      },
+      "required": [
+        "do",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A set of a text: instant; its targets are text elements and runs."
+    },
+    "action.set.value": {
+      "description": "A set of a vars value (capability drawing.follow): it changes the value over dur, and has no target or text.",
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "set"
+        },
+        "value": {
+          "$ref": "#/$defs/name"
+        },
+        "to": {
+          "$ref": "#/$defs/number"
+        },
+        "dur": {
+          "$ref": "#/$defs/number"
+        },
+        "ease": {
+          "$ref": "#/$defs/name"
+        },
+        "at": {
+          "$ref": "#/$defs/number"
+        },
+        "when": {
+          "$ref": "#/$defs/truth"
+        },
+        "wait": {
+          "const": "voice"
+        },
+        "mark": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "do",
+        "value",
+        "to"
+      ],
+      "additionalProperties": false
+    },
+    "innerAction.set.text": {
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "set"
+        },
+        "target": {
+          "$ref": "#/$defs/selection"
+        },
+        "at": {
+          "$ref": "#/$defs/number"
+        },
+        "when": {
+          "$ref": "#/$defs/truth"
+        },
+        "mark": {
+          "type": "boolean"
+        },
+        "text": {
+          "$ref": "#/$defs/entryName"
+        }
+      },
+      "required": [
+        "do",
+        "text"
+      ],
+      "additionalProperties": false,
+      "description": "A set of a text: instant; its targets are text elements and runs."
+    },
+    "innerAction.set.value": {
+      "description": "A set of a vars value (capability drawing.follow): it changes the value over dur, and has no target or text.",
+      "type": "object",
+      "properties": {
+        "do": {
+          "const": "set"
+        },
+        "value": {
+          "$ref": "#/$defs/name"
+        },
+        "to": {
+          "$ref": "#/$defs/number"
+        },
+        "dur": {
+          "$ref": "#/$defs/number"
+        },
+        "ease": {
+          "$ref": "#/$defs/name"
+        },
+        "at": {
+          "$ref": "#/$defs/number"
+        },
+        "when": {
+          "$ref": "#/$defs/truth"
+        },
+        "mark": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "do",
+        "value",
+        "to"
+      ],
       "additionalProperties": false
     }
   }

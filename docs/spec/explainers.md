@@ -168,7 +168,7 @@ One change happens at a time. A piece moves only where the motion carries meanin
 **Acceptance:**
 - With Reduce Motion on, each still picture shows the same ghosts, marks and counts as the end of the motion.
 - No step runs two unrelated motions at once.
-- A mark or a label never travels.
+- A mark or a label never travels, except that one may move with the quantity it marks while that quantity changes, as a ring follows the Moon round its orbit as the phase changes.
 - A camera move (EXP-18) and a step's own motion never run at once.
 
 ## EXP-18. A camera frames what each step acts on

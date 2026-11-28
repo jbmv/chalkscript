@@ -4,11 +4,11 @@ The schema must accept both examples and refuse a document with an unknown verb,
 required key, a value of the wrong type, or an `areas` entry that lacks `layout` or `ratio`, whose
 `ratio` is not two numbers above 0, an empty `areas`, an element's `let` that is not an object of
 named values, a `turn` or `pivot` on a text element, an outline or a piece, or a `turn` verb whose `to` is not a
-number, a document colour with no value and no suggested colour or with a value that is not `#RRGGBB`, an `appearances` that is empty, repeats a name, is not an array or names anything but `light` and `dark`, a `profile` that is not a name, and a
+number, a `set` with both `value` and `text`, with `value` and no `to`, with `value` and a `target`, or with a `value` that is not a name, a document colour with no value and no suggested colour or with a value that is not `#RRGGBB`, an `appearances` that is empty, repeats a name, is not an array or names anything but `light` and `dark`, a `profile` that is not a name, and a
 `style.palette`, a `width` on a line, arrow, outline or shape that is 0, below 0, a list or an empty string, and a `width` on a text element, a `vanchor` of a text element that is not `baseline` or `middle`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, an arc entry of two numbers, with a key other than `arc`, `from` and `to`, or without `to`, a shot whose `up` is a list, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, and a `style.overrides` entry with no value. It must accept a `style.overrides` entry with its values, with or without `asked`, a `profile`, `appearances` of one or of both, `colours` by values (one value in a document made for one appearance) and by a suggested colour, a `tag` with an `ink`, arc entries among a shape's `points`, a group with its keys, an `appear` from a point or an instance, an element's `let` of expressions, a shot's `up`, a text element's `vanchor` of `baseline` or `middle`, and the keys `turn` and `pivot` of a line, arrow or
-shape and the verb `turn` (the capability `drawing.turn`), and a `width` that is a number above 0 or an expression on a line, arrow, outline and shape. Each refused document is an example with one
+shape and the verb `turn` (the capability `drawing.turn`), a `set` of a `vars` value with a duration, a curve and a wait, also inside an `each` (the capability `drawing.follow`), and a `width` that is a number above 0 or an expression on a line, arrow, outline and shape. Each refused document is an example with one
 change, and the check also requires that the schema refuses it at the place that was changed. That a
-document that uses `drawing.turn` lists it in `requires` is a finding of the reader, not of the schema.
+document that uses `drawing.turn` or `drawing.follow` lists it in `requires` is a finding of the reader, not of the schema.
 
 Usage: python3 docs/format/check-schema.py
 
@@ -322,6 +322,14 @@ def main():
          lambda d: d["elements"].update({"hand": dict(HAND, points=[{"arc": [0, 0, 5], "from": 0}])})),
         ("a shot whose up is a list", "/shots/look/up",
          lambda d: d.update({"shots": {"look": {"region": [0, 0, 100, 100], "up": [90]}}})),
+        ("a set with both value and text", "/steps/same/actions/grow",
+         lambda d: d["steps"]["same"]["actions"].update({"grow": {"do": "set", "value": "g", "to": 1, "text": "same"}})),
+        ("a set with a value and no to", "/steps/same/actions/grow",
+         lambda d: d["steps"]["same"]["actions"].update({"grow": {"do": "set", "value": "g"}})),
+        ("a set with a value and a target", "/steps/same/actions/grow",
+         lambda d: d["steps"]["same"]["actions"].update({"grow": {"do": "set", "value": "g", "to": 1, "target": "dot"}})),
+        ("a set whose value is not a name", "/steps/same/actions/grow/value",
+         lambda d: d["steps"]["same"]["actions"].update({"grow": {"do": "set", "value": ["g"], "to": 1}})),
         ("a changed operation colour with no value", "/style/overrides/multiply",
          lambda d: d.update({"style": {"overrides": {"multiply": {"asked": "orange, please"}}}})),
     ]
@@ -370,6 +378,10 @@ def main():
          lambda d: d.update({"style": {"overrides": {"multiply": {"light": "#B5481F", "dark": "#F59623"}}}})),
         ("a changed operation colour with its values and the request",
          lambda d: d.update({"style": {"overrides": {"multiply": {"light": "#B5481F", "dark": "#F59623", "asked": "orange, please"}}}})),
+        ("a set of a vars value, with a duration and a curve, and inside an each",
+         lambda d: d["steps"]["same"]["actions"].update({
+             "grow": {"do": "set", "value": "g", "to": "a + 1", "dur": 3, "ease": "linear", "at": 0.5, "wait": "voice", "mark": True},
+             "each": {"do": "each", "target": "dot", "gap": 0.2, "then": {"grow": {"do": "set", "value": "g", "to": "i", "dur": 0.1}}}})),
         ("an element's let of expressions", lambda d: d["elements"]["dot"].update({"let": {"k": "i + 1", "r": "k * 2"}})),
         ("a shot's up, a number and an expression",
          lambda d: d.update({"shots": {"look": {"region": [0, 0, 100, 100], "up": 90}, "along": {"region": [0, 0, 100, 100], "up": "a * 45"}}})),

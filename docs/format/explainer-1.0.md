@@ -102,8 +102,9 @@ made when the document is resolved for that problem, and lists each place that f
 first only. A fault in the instances an element draws is listed before faults in the camera and
 the actions, which depend on the instances.
 
-This version defines two capabilities: `components.arithmetic` (section 9.4) and `drawing.turn`
-(section 9.5), which holds the key `turn` and the verb `turn`. Later versions are expected to add capabilities for other kinds of drawing, such as
+This version defines three capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
+(section 9.5), which holds the key `turn` and the verb `turn`, and `drawing.follow` (section 9.7),
+which holds the form of `set` that changes a `vars` value and the following of it. Later versions are expected to add capabilities for other kinds of drawing, such as
 parts placed in a projected space for exploded views, and imported vector artwork with named parts.
 Each will be listed in `requires` by the documents that use it, so it cannot change the meaning of
 a document that does not.
@@ -229,11 +230,16 @@ one, so their order in the document does not matter.
 ### 5.3 `vars`
 
 `vars` maps names to expressions that give their starting values, computed from parameters and
-`let` values. A `vars` value changes only when a viewer's action binds it (section 15) or drags it
-(section 15.6). In the watched part every `vars` value keeps its starting value.
+`let` values. A `vars` value changes when a viewer's action binds it (section 15), when a viewer
+drags it (section 15.6), and, with the capability `drawing.follow`, when a `set` with `value`
+changes it during a step of the watched part (section 9.7). Without such a `set`, every `vars`
+value keeps its starting value in the watched part. A value that a `set` changes must start as a
+number.
 
 `repeat` and `when` on an element must not depend on a `vars` value, so the instances of every
-element are fixed for a problem. Other element keys may depend on `vars` values and follow them.
+element are fixed for a problem. Other element keys may depend on `vars` values and follow them,
+except those that section 9.7 lists as fixed while a value changes: `z`, a group's `members`, an
+outline's `around`, an arrow's ends given as selections, parts, shots and layouts.
 
 ### 5.4 `samples`
 
@@ -385,6 +391,13 @@ problem's values; a value never silently becomes 0. A document is *sound* for a 
 nothing evaluated for that problem fails. A player refuses a problem for which the document is not
 sound.
 
+Where a `set` changes a `vars` value over a step (section 9.7), the document is sound for a problem
+when nothing fails at the values the change is checked at: the starting value and 32 equal
+intervals to the end, which is 33 values, with every other value as it is then. A failure at one of
+them is an `eval` finding that names the value it happened at. A player that meets a failure at
+another value draws the instance as it was at the last value at which it could be evaluated, or as
+it is before the first step if there was none. A validator may check more densely and warn.
+
 ## 7. Selections
 
 A *selection* is an ordered list of distinct *instances*. An element without `repeat` has one
@@ -408,7 +421,8 @@ The name of a group (section 9.6) selects its instances, and not the members the
 An action's selection is evaluated once, as its step begins, against the state the step begins in
 (section 18). This is what lets one step serve both a watched playback and one in which the viewer
 chose which piece to act on: `last(bT, whole(ten))` names the tens still standing, whichever were
-crossed out before.
+crossed out before. It sees each `vars` value as it is when the step begins, including one that an earlier step's
+`set` changed (section 9.7).
 
 ## 8. Layouts and coordinates
 
@@ -469,7 +483,15 @@ reader checks this (section 21, `areas`).
 | `fixed` | `true` if the element is drawn outside the camera and never dimmed (section 10.3). By default `false`. |
 | `start` | The starting `opacity` (0 to 1, by default 1) and, for a stroked kind, the starting `progress` (0 to 1, by default 1) of every instance. |
 | `pivot` | On a line, arrow, shape or group: the point `[x, y]` that each instance grows and pulses about (sections 13.1 and 13.11), and turns about (section 9.5), at its place. By default its reference point; a group's by default is its middle. A `pivot` on any other kind is a `schema` error. It is part of the core: a player that ignored it would grow and pulse about the middle of the bounds, which is the same picture at the end of every step. |
-| `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. |
+| `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. Since a document `let` must not name a `vars` value (section 5.2), a value computed from one that a `set` changes is given here. |
+
+Which keys follow a `vars` value that a `set` changes (section 9.7): the geometry keys (`at`, `from`,
+`to`, `y`, `rect`, `ellipse`, `corner`, `points` with the numbers of its arcs, `pad`), `width`, a
+text's `size`, `turn`, `pivot`, the element's `let`, and the entries a text shows. `start`, which is
+evaluated once with the starting values, does not follow. `repeat`, `when`, `z` and a group's
+`members` must not name such a value. A following instance's place, bounds and reference point are
+those its keys give at each moment; what a verb has done to it (an offset, a scale, an opacity) is
+kept as an offset from them.
 
 Colours are given only as *roles* (section 16.1) or as the document's own named colours (section 16.5), never as colour values.
 
@@ -657,7 +679,9 @@ The *bounds* of a turned instance (section 9.1), which `around`, parts, the came
 shots use, are the box round its geometry turned about its pivot, at its place: round the turned
 points of a line, arrow or shape with `points`, and the turned curve of each arc; round the four turned corners of a `rect`; and
 round the turned ellipse of an `ellipse`. The angle is the instance's place's angle (section
-13.14): its `turn` until a step has left another.
+13.14): its `turn` until a step has left another. A `turn` or `pivot` that names a `vars` value that a
+`set` changes (section 9.7) follows it, and an instance whose angle follows one is not the target of
+the verb `turn`.
 
 ### 9.6 Groups
 
@@ -692,6 +716,48 @@ its lower shapes through its upper ones.
   cannot be turned, by the key or the verb: an `eval` error that names the member.
 - **A tag** over a group is centred on the group's bounds. A label does not belong in a group that
   travels, since a label never travels (EXP-11).
+- **Following.** A group with a member that follows a changing value (section 9.7) follows it: its
+  bounds and reference point are those of its members at each moment. The way to move or turn such
+  an instance is to put it in a group and move or turn the group.
+
+### 9.7 The capability `drawing.follow`
+
+This capability adds the form of `set` that changes a `vars` value over a step (section 13.9), and
+the following of that value by the instances whose keys name it. It is a capability because a
+player that ignored it would draw every such value at its starting value throughout, which is a
+different drawing and not a plainer one.
+
+A document lists `drawing.follow` in `requires` when any of its steps has a `set` with `value`. The
+`vars` value must start as a number. It is changed only in the watched part: a `set` with `value` in
+`why` or in an `act`'s `then` is a `schema` error.
+
+*Which instances follow.* An instance follows a value when any of its keys that section 9.1 lists
+as following names it, directly or through its element's `let`; when it is a group with a member that
+follows; and when it is an arrow with an end that selects, or an outline whose `around` selects, an
+instance that follows. A player draws a following instance, at each moment of a step, with the
+values the step's `set`s give then. A text that shows a following value is filled at each moment
+(section 14.3), so it shows `round(...)` or `floor(...)` of a number that is not an integer.
+
+*Which keys must not name a changing value.* `repeat`, `when` and `z`; a group's `members`; an
+outline's `around`; an arrow's end given as a selection; a part; a shot's keys; and a layout's keys.
+The instances that exist, their draw order and what a selection selects are fixed for a problem,
+and the camera moves only between steps (EXP-11); the bounds of what is selected may follow. Naming
+one, directly or through an element's `let`, is an `expr` error. A step's own keys and an action's
+keys (`when`, `at`, `dur`, `target`, `to` and the rest) may name the value, and are evaluated as the
+step begins with the value then. Opacity and colour do not follow: they are given by `start`, roles
+and the verbs `appear`, `fade` and `cross`.
+
+*The values over time.* The value a `set` changes is held between steps: a step ends with it at its
+last `set`'s `to`, and the next step starts from that. A `set` that is a mark is undone as the next
+step begins (section 12.7). A step's still shows each value at the step's end (section 18).
+
+*Followers and verbs.* An instance whose reference point follows a changing value (the `at` of a
+text, the `from` of a line or arrow, the first point of a shape's `points`, the `rect` of an
+outline, a piece or a shape, or an end that selects an instance that follows) is not the target of
+`move` or `gather`, and one whose `turn` or `pivot` follows is not the target of `turn`: it has one
+source of motion. Each is an `eval` error that names the element and the action. A group holding such
+an instance may be moved, gathered and turned. The player keeps what the verbs do to a following
+instance as an offset from the place its keys give at each moment.
 
 ## 10. Parts, shots and the camera
 
@@ -841,6 +907,9 @@ are shown (section 17), an `each` whose `then` has a `say` with `count: true` do
 count that is shown is not heard, and a step that does not count aloud moves while its line is
 said. A step is finished when its clock reaches its length and every line it said has been heard.
 
+A motion that ends at a wait, a change of a value (section 9.7) among them, is complete while the
+clock is held there.
+
 The times this reference gives are those of a silent voice, which never holds the clock. A player
 that speaks adds the holds.
 
@@ -924,7 +993,8 @@ Kind `travel`. Targets: elements (groups included) and pieces.
 Start: at its position (`x0`, `y0`). The instance's position at eased progress *p* is found by
 straight-line interpolation between the keyframes (0, start), the `via` keyframes and (1, end),
 with the easing applied to the whole move, not to each segment. End: at `to`, which becomes its
-place, or at its place.
+place, or at its place. An instance whose reference point follows a changing value (section 9.7) is
+not a target.
 
 ### 13.7 `gather`
 
@@ -932,7 +1002,8 @@ Kind `travel`. Targets: elements (groups included) and pieces. Parameter: `from`
 many instances as the target.
 
 Start: the *k*-th target at the position of the *k*-th instance of `from`, at opacity 1. It travels
-in a straight line. End: at its place. The instances of `from` do not change.
+in a straight line. End: at its place. The instances of `from` do not change. An instance whose reference point follows
+a changing value (section 9.7) is not a target.
 
 ### 13.8 `look`
 
@@ -941,8 +1012,27 @@ End: that look.
 
 ### 13.9 `set`
 
-Instant. Targets: text elements and runs. Parameter: `text`, an entry (required). End: the
-instance shows that entry, filled at that moment with the names then in scope (section 14.3).
+`set` has two forms.
+
+*With `text`.* Instant. Targets: text elements and runs. Parameter: `text`, an entry (required).
+End: the instance shows that entry, filled at that moment with the names then in scope (section
+14.3).
+
+*With `value`.* Part of the capability `drawing.follow` (section 9.7). It changes a `vars` value, has
+no `target` and no `text`, and takes time. Kind: its own, with the style's `travel` curve by default.
+
+| Parameter | Holds |
+|---|---|
+| `value` | The name of a `vars` value. Required in this form. |
+| `to` | A number, or an expression evaluated as the step begins. Required. |
+| `dur` | Seconds. By default 0, so the value changes at once. |
+| `ease` | A curve. By default the style's `travel` curve. |
+| `at`, `when`, `wait`, `mark` | As for every action (section 12.1). `each` and `reverse` do not apply. |
+
+Start: the value it holds as the action starts. At eased progress *p* the value is the start plus
+*p* times the difference between `to` and the start. End: `to`. Two `set`s of one value whose spans
+overlap, or that start together, are an `eval` error that names both. Inside an `each`'s `then`, a
+`set` with `value` is allowed and gives a value for each iteration.
 
 ### 13.10 `tag`
 
@@ -989,7 +1079,8 @@ action of any iteration.
 
 Part of the capability `drawing.turn` (section 9.5). Kind `travel`. Targets: lines, arrows, shapes
 and groups whose members all turn; a text element, an outline or a piece is not a target, nor is a
-group with one as a member.
+group with one as a member, nor is an instance whose `turn` or `pivot` follows a changing value
+(section 9.7).
 
 | Parameter | Holds |
 |---|---|
@@ -1042,7 +1133,9 @@ locals of section 6.5 and, for a text element, its runs. The entries a text elem
 filled for each instance with that instance's locals: its `i` and the names of its `let`.
 
 - `{name}` takes the value of `name`. An integer is shown in ASCII digits, with `-` if negative and
-  no grouping separator. A string is inserted unchanged. Any other value is an error.
+  no grouping separator. A string is inserted unchanged. Any other value is an error. A text that
+  shows a value that a `set` changes (section 9.7) is filled again at each moment, so the name it
+  shows is an integer or a string at every moment, as `round(...)` of a changing number is.
 - `{entry:name}` fills the entry `entry` (a `text` or `forms` entry, itself without phrases) with
   `n` set to the value of `name`, and inserts the result.
 - A `forms` entry chooses its text by the plural category of `n` under the locale's CLDR cardinal
@@ -1411,14 +1504,16 @@ It is also given the appearance it is asked to draw in, from which it finds the 
 
 The *state* of the drawing is, for every instance, its opacity, progress, position, place, angle,
 size, look, text, tint, and whether it is crossed out or ghosted, with the same for each cross-out;
-and the values of `vars`. A group instance (section 9.6) has its own opacity, position, place, angle and
+and the values of `vars`, which at a moment of a step are those its `set`s give then (section 9.7). A group instance (section 9.6) has its own opacity, position, place, angle and
 size, and each of its members its own state inside it. The state before the first step is given by the elements' keys and `start`.
 A step plays from the state the previous step ended in, and its actions' selections are evaluated
 against that state as it begins.
 
 The *still* of a step is the state at its end: every action's end, including its marks. It is what
 is shown when the step pauses, and what is shown in place of the motion when motion is reduced. A
-step's marks are removed as the next step begins. Tags and pulses leave nothing in a still.
+step's marks are removed as the next step begins. Tags and pulses leave nothing in a still. A
+still has each `vars` value that a `set` changed at its end, and so does a picture shown with motion
+reduced.
 
 ## 19. The canonical form, the hash and the revision
 
@@ -1480,7 +1575,7 @@ A reader and a validator report *findings*. Each has:
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value, role, curve or profile that does not exist, or to a suggested colour its profile does not have. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording. |
-| `eval` | An evaluation error for a problem (section 6.6). |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. |
 | `range` | A problem outside the parameters' ranges. |
 | `areas` | A declared shape at which another layout is chosen, a layout no entry names, or a `suits` that depends on the area's size (warnings). |
 | `colour` | A colour of the document's that may not be seen or told from another in an appearance the document is made for, or that has no `cue` (warnings; section 16.5). |
@@ -1512,7 +1607,7 @@ Beside this reference:
 | `explainer-1.0.schema.json` | The JSON Schema (draft 2020-12) of a version 1.x document. It checks structure and types; it does not parse expressions or resolve references, which a reader does. |
 | `examples/subtraction.explainer` | Two-digit subtraction, trading a ten when the ones are too few, with two English wordings and do it with me. It uses a tall layout with the camera, and declares the shapes 0.6 to 1.35 (tall) and 1.35 to 2.2 (stage). |
 | `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
-| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers and an `appearances` that is not a list of `light` and `dark`. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
+| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
 
 ## 23. Prior art
 

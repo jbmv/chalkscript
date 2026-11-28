@@ -160,7 +160,7 @@ the others are optional, and a document without them is complete.
 | Key | Holds |
 |---|---|
 | `format`, `version` | Required. `"chalkscript-explainer"`, `"1.0"`. Never edited. |
-| `requires` | Capabilities used: `components.arithmetic` for tens, ones and counters, and `drawing.turn` to turn a line, arrow, shape or group (topic `elements`). |
+| `requires` | Capabilities used: `components.arithmetic` for tens, ones and counters, and `drawing.turn` to turn a line, arrow, shape or group (topic `elements`), and `drawing.follow` for a `set` with `value`, which changes a number during a step (topic `steps`). |
 | `profile` | `open` when absent, or `maths`. Colours of the document's own go under `colours` (topic `colour`). |
 | `id`, `title` | Required. Identity. `id` is the document's name as the studio made it, the same as its file's name; leave it alone in a patch. The `title` is the document's name for people choosing it and is not drawn; to put a heading in the picture, add a `text` element. |
 | `about` | Information that changes nothing seen or heard. |
@@ -195,7 +195,7 @@ step's `act` and `why` are kept but not played; write none unless the person ask
   expressions of other parameters, as `"max": "a"`); `bool`; `choice` with `values`.
 - `let`: names to expressions of parameters and other `let` names, such as `"d": "a - b"`. No
   cycles; no `vars`, elements or locals.
-- `vars`: starting values that a viewer's action may change; fixed in the watched part.
+- `vars`: starting values that a viewer's action may change. In the watched part a `vars` value is fixed unless a `set` with `value` changes it during a step (topic `steps`); one that is changed starts as a number. A `let` must not name a `vars` value, so a value computed from one goes in an element's `let` (topic `elements`).
 - `samples`: a non-empty array of problems, each giving every parameter. The studio plays the
   first by default and checks every sample after an edit, so add a sample for each case a change
   affects (a trade and no trade; a zero digit).
@@ -230,8 +230,8 @@ literal string inside one is in single quotes: `"bT > 0 ? str(bT) : ''"`.
 
 The drawing's units start at the top left, *y* down. The layout `stage` is `[1000, 540]` unless
 `layouts.stage.size` says otherwise. The core kinds are `text`, `line`, `arrow`, `outline`, `shape` and
-`group`. There are two capabilities: `components.arithmetic`, whose pieces are the last row of
-the table, and `drawing.turn` (below); draw anything else from the core kinds. Every element has `kind`, and may have `repeat` (count of
+`group`. There are three capabilities: `components.arithmetic`, whose pieces are the last row of
+the table, `drawing.turn` (below) and `drawing.follow` (topic `steps`); draw anything else from the core kinds. Every element has `kind`, and may have `repeat` (count of
 instances; `i` is the index in other keys), `let` (below), `when`, `z`, `fixed` (outside the
 camera, never dimmed) and `start` (`opacity`, and `progress` for a stroked kind).
 
@@ -307,6 +307,8 @@ A `group` draws the instances its `members` selects as one layer: they appear, f
 "moon": {"kind": "group", "repeat": 8, "members": "moonDark[i] + moonLit[i] + faceArc[i]", "start": {"opacity": 0}},
 "in":   {"do": "appear", "target": "moon[phase]", "from": "moonDark[phase]", "grow": 0.25, "dur": 1.1}
 ```
+
+An element's keys may name a `vars` value that a `set` with `value` changes (topic `steps`), and then the element follows it: it is drawn at each moment with the value then. These keys follow: `at`, `from`, `to`, `y`, `rect`, `ellipse`, `corner`, `points` (and the numbers of an arc), `pad`, `width`, a text's `size`, `turn`, `pivot`, the element's `let` and the entry a text shows. A `let` is where a value computed from the changing number goes, since a document `let` cannot name a `vars` value; a text shows `round(...)` or `floor(...)` of it, because a number is shown only as an integer. These keys must not name one, directly or through an element's `let`: `repeat`, `when`, `z`, a group's `members`, an outline's `around`, an arrow's end given as a selection, a part, a shot, a layout. `start` is read once, with the starting value. Opacity and colour do not follow a number: use `appear`, `fade` or `cross` over the same span. A group with a member that follows, and an arrow or an outline that selects one, follow too. An element that follows by its reference point (a text's `at`, the `from` of a line or arrow, a shape's first point, a `rect`) is not the target of `move`, `gather` or `turn`; put it in a group and move the group.
 
 A text element's runs are its entry's placeholders: in `"{a} − {b} = {ans}"` the runs are `a`,
 `b` and `ans`, and `runs.ans.text` fills `ans` from an entry until a verb sets it. A piece is a
@@ -392,7 +394,7 @@ line, not seconds guessed for it. The studio plays with a stand-in voice that sa
 | `gather` | travel | From the positions of `from` to their places. |
 | `turn` | travel | Needs `drawing.turn`. Turns a `line`, `arrow`, `shape` or group of them about its `pivot` to `to`, an angle in degrees, by the difference from its angle now; from 150, `to: 360` carries on round to twelve. Without `to`, back to its place's angle. |
 | `look` | instant | Sets a piece's `value` look. |
-| `set` | instant | Sets a text or run to the entry `text`. |
+| `set` | instant, or timed | With `text`: sets a text or run to the entry. With `value` (needs `drawing.follow`): changes a `vars` value to `to` over `dur` seconds, by `ease` (the `travel` curve by default); it has no `target` or `text`. See below. |
 | `tag` | appear | A small card with the entry `text` over each target, as wide as its text; its `dur` is how long it is shown, at full strength for the middle half (0.3 by default, so give `dur: 2` for a card to be read); its `ink` is `result` unless given. |
 | `pulse` | appear | Grows to 1.15 and back, about its `pivot` if it has one, and else its middle; a group pulses as one. |
 | `say` | instant | Queues the entry `line`; `count: true` for a count; `caption`. |
@@ -406,6 +408,18 @@ its `gap`. Numerals that do not change are not set by a verb: number repeated te
 elements with the element's own `let` (topic `elements`) and bring them in with `appear` and
 `each: 0.24`, a stagger. A step whose `when` is false for the problem is not among that problem's
 steps, so `show` of it names the steps the problem has.
+
+A quantity the explainer is about (a phase, a time, a level, a length) that changes during a step is a `vars` value, changed by a `set` with `value`, with the shapes that show it written as formulas of it. The Moon's lit part is one shape of two arcs whose radius is a formula of `p`, so that one sweep moves it, the ring and the line of sight together:
+
+```json
+"requires": ["drawing.follow"], "vars": {"p": "phase"},
+"viewLit": {"kind": "shape", "closed": true, "fill": "sunlit", "let": {"side": "mod(p, 8) <= 4 ? 1 : -1"},
+  "points": [{"arc": [440, 625, "105 * side", 105], "from": 0, "to": 180},
+             {"arc": [440, 625, "105 * side * cos(45 * p)", 105], "from": 180, "to": 0}]},
+"sweep": {"do": "set", "value": "p", "to": "phase + 1", "dur": 3}
+```
+
+If you would compute the shape from a number, change the number; if you would move the shape, move it. A thing that moves, turns, grows, fades or pulses as a whole takes its verb; several things that follow one quantity take one `set`; a count with a piece or a word each is an `each`; a value fixed for the problem is a `let`. A value holds between steps: the next step starts from where the last `set` left it, and a `set` with `mark: true` is undone as the next step begins. Two `set`s of one value must not overlap, and the value must start as a number. The step's still has each value at the step's end. `ease: "linear"` suits a steady cycle such as a month. The reader checks every following instance at 33 values of each change and refuses a problem where one fails (an `eval` finding that names the value); a failure at another value draws the instance as it last was.
 
 A duration a person asks for ("slower", "hold longer") is usually `dur`, `each`, `gap` or `hold`.
 
@@ -562,10 +576,10 @@ the problem's values, a time, then the message.
 | `ref` | A name that does not exist: a step, action, element, run, part, shot, entry or role. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, or that `suits` depends on the area's size; change the range or the layout's `suits`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |
 | `colour` | A warning, made in each appearance the document is made for: a colour that is hard to see (on the light or dark background, or on its own tint), two colours drawn together that may look alike to some colour-blind viewers, in `maths` a colour near an operation's, or a colour with no `cue`. The message gives the measurement and, for contrast, the nearest colour that shows. |
 | `override` | A warning that the document changes an operation's colour in `maths` (topic `colour`). It stays while the override does; it is the person's choice, made after the explanation. `open` has none. |
-| `capability` | A kind, verb or key used without its capability in `requires` (`components.arithmetic` or `drawing.turn`), or one this studio does not draw. |
+| `capability` | A kind, verb or key used without its capability in `requires` (`components.arithmetic`, `drawing.turn` or `drawing.follow`), or one this studio does not draw. |
