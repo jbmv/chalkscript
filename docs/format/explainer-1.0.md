@@ -908,7 +908,11 @@ value, as it moves between two shots. A step in which a shot follows a value has
    in one direction, and by at least a quarter of the smaller of its first and last values; the
    shot's region does not travel with the value as the ring that marks the Moon does, because a camera
    that followed it would hold it still and move everything else past it, so the change would be moved
-   onto what does not change: the finding says to frame the whole path instead, by removing `follow`;
+   onto what does not change: the finding says to frame the whole path instead, by removing `follow`.
+   The finding names the cause it found: that the larger side keeps its size over the whole change;
+   that it grows and shrinks, with the values at which it turns; or that it grows by less than a
+   quarter, with, where it keeps its size over a stretch of the change, the range of the value
+   that stretch covers;
 5. the larger of the region's sides, without its margin, as a share of the view's matching side,
    changes in the same direction by at least a quarter between the start and the end, so that the
    change stays visible: a shot with no margin that frames a growing region holds it at the full size

@@ -242,6 +242,10 @@ literal string inside one is in single quotes: `"bT > 0 ? str(bT) : ''"`.
   `a = 6 * i`, and numeral *i* + 1 of twelve at `a = 30 * i + 30`. Write no approximation of a sine.
 - At most 256 nodes and 24 levels. Division by zero, an index outside a family, or a selection
   function asked for more than there is, is an error for that problem.
+- A `let` of the document cannot name an element's value: `s.m`, the value `m` of the `let` of an
+  element `s`, is refused there (`'s' is an element, which a let must not name`). Write the
+  computation in the `let` of the element that needs it (topic `elements`), or write it again
+  in the document's `let` from the parameters and `vars` values it is made of.
 - Selections: `ten` is every instance of `ten`; `ten[k]` one instance; `equation.ans` a run of
   a text element; `ten[k].cross` a piece's cross-out; `orbDark[k].mx` is not a selection but the
   value of the name `mx` in the `let` of that one instance (topic `elements`); `s + t` joins without repeats; `whole(s)`
@@ -323,7 +327,7 @@ it at that angle with no motion.
 "turn": {"do": "turn", "target": "hand", "to": "6 * minute", "at": "end(out)"}
 ```
 
-A `group` draws the instances its `members` selects as one layer: they appear, fade, move, grow, pulse and turn as one thing, about the middle of their bounds or the group's `pivot`, and none shows through another while the group fades. An instance is in one group at most, groups do not nest and members are not `fixed`. Hide the group, not its members, when they appear together: a member's opacity is multiplied by the group's. A label does not go in a group that travels. A moon of a dark disc, a lit part and a facing arc:
+A `group` draws the instances its `members` selects as one layer: they appear, fade, move, grow, pulse and turn as one thing, about the middle of their bounds or the group's `pivot`, and none shows through another while the group fades. An instance is in one group at most, groups do not nest and members are not `fixed`. Hide the group, not its members, when they appear together: a member's opacity is multiplied by the group's. A group is drawn as one layer at its own `z`, and its members' `z` only order them within the group: a stem at `z` 2 in a group has the group's `z`, 0 when it has none, against the elements outside it. A seed at `z` 1 outside the group is then drawn over the whole stem, though the stem's `z` is greater. To draw a stem over the seed, give the group a `z` above the seed's, or put the seed in the group below the stem. A label does not go in a group that travels. A moon of a dark disc, a lit part and a facing arc:
 
 ```json
 "moon": {"kind": "group", "repeat": 8, "members": "moonDark[i] + moonLit[i] + faceArc[i]", "start": {"opacity": 0}},
@@ -529,7 +533,10 @@ To change what a step says, edit its entry in the wording being played: for exam
 ## camera: parts, shots and layouts
 
 `parts` names selections (`"tens": "ten"`). A shot frames parts and an optional `region`, with a
-`margin`: `"trade": {"frame": ["tradedTen", "arrow", "ones"]}`. A `region` is a rectangle
+`margin`: `"trade": {"frame": ["tradedTen", "arrow", "ones"]}`. A shot names parts and never
+elements: an element's name in `frame` is not a part unless a part has that name. To frame an element,
+give it a part, which may have the element's own name, `"parts": {"stem": "stem", "plant": "seed + stem
++ leaf"}`, and name that. A `region` is a rectangle
 `[x, y, width, height]` in the drawing's units, with `x` and `y` its top left corner and *y* down:
 `"sky": {"region": [0, 0, 1000, 200], "margin": 20}` frames the top fifth of the stage. A step's `shot` is used only in a
 layout with `camera: true`. A step with no `shot` keeps the shot of the step before it, the first
@@ -552,7 +559,13 @@ step's still and what Reduce Motion shows. Follow only something that grows or s
 over at least the camera's move (0.9 s), with a margin and with nothing else running during the change, though a `say`
 may; a shot that follows a thing that travels, such as a ring that marks the Moon round its orbit, is refused, because the
 camera would hold the ring still and move everything else past it: frame its whole path instead, with no `follow`.
-A shot that follows a value does not follow it in a step that does not change it.
+A shot that follows a value does not follow it in a step that does not change it. The refusal says which of
+these it found: the region it frames keeps its size over the whole change; it grows and then shrinks, or shrinks
+and then grows, at a value it names (frame the whole path, or only parts that grow throughout); or it grows too
+little, and, if it keeps its larger side over a stretch of the change, the stretch, by the value's range. A region
+wider than tall whose stem rises from its middle keeps its width until the height overtakes it, so the camera
+does not move at first: give the shot a part that grows from the first value of the change, such as a root
+that grows down as the stem grows up, or remove `follow`.
 
 To move the camera more than once in a step, as in "zoom into the Earth, then look up", give the step one
 line and a `frame` action for each move after the first: `"zoom": {"do": "frame", "shot": "earth"}`,
@@ -683,7 +696,7 @@ the problem's values, a time, then the message.
 | `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`), or a mark that an action waits for and no line of its step has in a wording (the message names the wording), or that two lines have. A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. One that names a `frame` says that another action runs while the camera moves (start it at `end(...)` of the `frame`), that two `frame`s start together, that a wait for the voice or a mark would stop the camera part way, or that a `frame` comes before a change the camera follows. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says why the camera cannot follow it (topic `camera`): the region does not grow or shrink steadily by a quarter, so frame the whole path by removing `follow`; the share of the picture does not change, so give the shot a margin; the message says whether the region keeps its size, grows and shrinks (with where) or grows too little (with the stretch where it keeps its size); the change is shorter than the camera's move, 0.9 s in the standard style; another action runs while it changes (the finding names both); or the value is changed twice in the step. One that names a `frame` says that another action runs while the camera moves (start it at `end(...)` of the `frame`), that two `frame`s start together, that a wait for the voice or a mark would stop the camera part way, or that a `frame` comes before a change the camera follows. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |

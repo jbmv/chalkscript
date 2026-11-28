@@ -617,6 +617,51 @@ struct FollowingCameraTests {
         #expect(said.contains("eval") && said.contains("give the shot a margin"), "\(said)")
     }
 
+    /// The edits that make the shot frame the soil (`half` either side of the stem) and the stem, a
+    /// region wider than tall at the start, and `margin` round it.
+    static func soilAndStem(half: Int, margin: Int = 30) -> [(String, String)] {
+        [(#""parts": { "plant": "seed + stem + leaf" }"#, #""parts": { "plant": "soil + stem" }"#),
+         (#""from": [150, 420], "to": [650, 420]"#, #""from": [\#(400 - half), 420], "to": [\#(400 + half), 420]"#),
+         (#""margin": 30"#, #""margin": \#(margin)"#)]
+    }
+
+    /// A stem rising from the middle of a region wider than tall leaves the region's larger side as it
+    /// was until the height overtakes the width. The refusal says that, with the stretch, and not that
+    /// the region keeps its size, which its own numbers (260 to 282) contradict.
+    @Test func aRegionWiderThanTallThatKeepsItsWidthAtFirstIsRefusedNamingTheFlatStretch() throws {
+        let said = Self.refusal(Self.soilAndStem(half: 100))
+        #expect(said.contains("goes from 260 to 282"), "\(said)")
+        #expect(said.contains("keeps its larger side at 260 from g = 0 to 0.875"), "\(said)")
+        #expect(said.contains("a change of 8 percent, where a quarter of the smaller is needed"), "\(said)")
+        #expect(said.contains("frame a part that grows from the start of the change") && said.contains("removing follow from shot close"), "\(said)")
+        #expect(!said.contains("keeps its size"), "\(said)")
+        // With the stem able to rise well past the width, the region grows enough and the shot is followed.
+        #expect(Self.refusal(Self.soilAndStem(half: 40)) == "")
+    }
+
+    @Test func aRegionThatKeepsItsSizeOverTheWholeChangeIsRefusedAsKeepingIt() throws {
+        let said = Self.refusal(Self.soilAndStem(half: 150))
+        #expect(said.contains("keeps its size over the whole change (its larger side stays at 360; it does not grow or shrink)"), "\(said)")
+        #expect(said.contains("removing follow from shot close") && !said.contains("grows and shrinks"), "\(said)")
+    }
+
+    @Test func aRegionThatGrowsAndThenShrinksIsRefusedNamingWhereItTurns() throws {
+        // The stem leans out to 200 wide at g = 0.5 and back to nothing wide at 1, 100 high.
+        let said = Self.refusal([(#""parts": { "plant": "seed + stem + leaf" }"#, #""parts": { "plant": "stem" }"#),
+                                 (#""to": [400, "418 - height * g"]"#, #""to": ["400 + 400 * min(g, 1 - g)", "418 - 100 * g"]"#)])
+        #expect(said.contains("grows and shrinks while g changes"), "\(said)")
+        #expect(said.contains("its larger side grows from 60 at g = 0 to 260 at g = 0.5 and then shrinks to 160 at g = 1"), "\(said)")
+        #expect(said.contains("removing follow from shot close") && !said.contains("keeps its size"), "\(said)")
+    }
+
+    @Test func aRegionThatGrowsSteadilyByLessThanAQuarterIsRefusedSaying() throws {
+        // A stem 600 high that rises to 700: its larger side grows from 600 to 700 at every value, by 17 percent.
+        let said = Self.refusal([(#""parts": { "plant": "seed + stem + leaf" }"#, #""parts": { "plant": "stem" }"#),
+                                 (#""to": [400, "418 - height * g"]"#, #""to": [400, "418 - 600 - 100 * g"]"#), (#""margin": 30"#, #""margin": 0"#)])
+        #expect(said.contains("grows steadily, but not enough (its larger side goes from 600 to 700, a change of 17 percent, where a quarter of the smaller is needed)"), "\(said)")
+        #expect(!said.contains("keeps its size"), "\(said)")
+    }
+
     @Test func aFollowNamingNoVarsValueIsAReferenceError() throws {
         let d = try Sprout.document([(#""margin": 30 }"#, #""margin": 30, "follow": "h" }"#)])
         let found = d.findings.filter { $0.code == .ref && $0.path == "/shots/close/follow" }

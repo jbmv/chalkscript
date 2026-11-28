@@ -112,14 +112,14 @@ extension Resolver {
             }
         }
         let frames = try followFrames(shot: shot, change: span, spans: spans, carried: carried, initial: initial, size: size)
-        try checkFollowed(step: step, shot: shot, value: value, frames)
+        try checkFollowed(step: step, shot: shot, value: value, change: span, frames)
         return (span, frames)
     }
 
     /// The limits that keep a followed camera followable (section 10.4): the region it frames grows or
     /// shrinks, steadily and by at least a quarter, and its share of the picture changes the same way
     /// by at least a quarter, so that the change stays visible.
-    func checkFollowed(step: String, shot: String, value: String, _ frames: [CameraFraming.Frame]) throws(EvalFailure) -> Void {
+    func checkFollowed(step: String, shot: String, value: String, change: ChangeSpan, _ frames: [CameraFraming.Frame]) throws(EvalFailure) -> Void {
         let path = DocumentPath.join("/steps", step)
         guard let grown = frames.first?.grown, frames.allSatisfy({ $0.grown != nil }) else {
             throw EvalFailure(path: path, message: "step \(step): the camera follows \(value) in shot \(shot), which frames no part or region to follow; remove follow, or give the shot a part that \(value) changes")
@@ -133,10 +133,11 @@ extension Resolver {
         let tolerance = 1e-6 * max(first, last, 1)
         let growing = last >= first
         let steady = zip(sides, sides.dropFirst()).allSatisfy { growing ? $1 >= $0 - tolerance : $1 <= $0 + tolerance }
-        guard steady, low > 0, max(first, last) / low >= 1.25 else {
+        if !steady || low <= 0 || max(first, last) / low < 1.25 {
             throw EvalFailure(
                 path: path,
-                message: "step \(step): the camera follows \(value) in shot \(shot), but the region it frames does not grow or shrink steadily by a quarter or more (its larger side goes from \(Canonical.number(first.rounded())) to \(Canonical.number(last.rounded()))), so the camera would track something that keeps its size and move the change onto everything else; frame the whole path instead, by removing follow from shot \(shot)")
+                message: "step \(step): the camera follows \(value) in shot \(shot), but " + Self.unfollowable(
+                    value: value, shot: shot, sides: sides, values: Self.checkedValues(of: change), tolerance: tolerance))
         }
         func share(_ f: CameraFraming.Frame) -> Double {
             guard let core = f.core, f.view.width > 0, f.view.height > 0 else { return 0 }
@@ -150,5 +151,57 @@ extension Resolver {
                 path: path,
                 message: "step \(step): the camera follows \(value) in shot \(shot), and what it frames fills \(Canonical.number((a * 100).rounded())) percent of the picture's larger side at the start and \(Canonical.number((b * 100).rounded())) percent at the end, so the change would not show; give the shot a margin")
         }
+    }
+
+    /// The values of the followed number at which the shot is framed, in order.
+    static func checkedValues(of change: ChangeSpan) -> [Double] {
+        let n = DocumentFilm.checkedValues
+        return (0..<n).map { k in k == n - 1 ? change.to : change.from + (change.to - change.from) * Double(k) / Double(n - 1) }
+    }
+
+    /// Why the region framed at each of `values` does not give a camera to follow (the larger side of
+    /// the region with its margin is `sides` there), in the words of what the finding says about the
+    /// cause it found: that the region keeps its size over the whole change, that it grows and
+    /// shrinks, or that it grows steadily, with a stretch in which it does not, by less than a quarter.
+    static func unfollowable(value: String, shot: String, sides: [Double], values: [Double], tolerance: Double) -> String {
+        func n(_ x: Double) -> String { Canonical.number(x.rounded()) }
+        func v(_ x: Double) -> String { Canonical.number((x * 1000).rounded() / 1000) }
+        let first = sides[0]
+        let last = sides[sides.count - 1]
+        let remove = "frame the whole path instead, by removing follow from shot \(shot)"
+        guard let low = sides.min(), let high = sides.max(), high - low > tolerance else {
+            return "the region it frames keeps its size over the whole change (its larger side stays at \(n(first)); it does not grow or shrink), so the camera would track something that keeps its size and move the change onto everything else; \(remove)"
+        }
+        // The first sample after which the larger side turns back on the way it has gone.
+        var direction = 0.0
+        var turn: Int?
+        for k in 1..<sides.count {
+            let d = sides[k] - sides[k - 1]
+            if abs(d) <= tolerance { continue }
+            if direction == 0 { direction = d } else if d * direction < 0 {
+                turn = k - 1
+                break
+            }
+        }
+        if let t = turn {
+            let up = direction > 0
+            return "the region it frames grows and shrinks while \(value) changes: its larger side \(up ? "grows" : "shrinks") from \(n(first)) at \(value) = \(v(values[0])) to \(n(sides[t])) at \(value) = \(v(values[t])) and then \(up ? "shrinks" : "grows") to \(n(last)) at \(value) = \(v(values[sides.count - 1])), so no steady zoom follows it; \(remove), or frame only parts that grow, or only parts that shrink, throughout the change"
+        }
+        let smaller = min(first, last)
+        let by = smaller > 0 ? ", a change of \(Canonical.number(((max(first, last) / smaller - 1) * 100).rounded())) percent" : ""
+        let total = "its larger side goes from \(n(first)) to \(n(last))\(by), where a quarter of the smaller is needed"
+        // The longest stretch of checked values over which the larger side does not change.
+        var best: (from: Int, to: Int)?
+        var start = 0
+        for k in 1...sides.count {
+            if k == sides.count || abs(sides[k] - sides[k - 1]) > tolerance {
+                if k - 1 > start, k - 1 - start > (best.map { $0.to - $0.from } ?? 1) { best = (start, k - 1) }
+                start = k
+            }
+        }
+        guard let stretch = best else {
+            return "the region it frames grows steadily, but not enough (\(total)); \(remove), or frame a part that changes more"
+        }
+        return "the region it frames keeps its larger side at \(n(sides[stretch.from])) from \(value) = \(v(values[stretch.from])) to \(v(values[stretch.to])), so the camera would not move over that stretch of the change, and over the whole change it grows by too little (\(total)); frame a part that grows from the start of the change, for instance one that \(value) also draws from its first value, or \(remove)"
     }
 }
