@@ -1176,6 +1176,8 @@ struct FrameTests {
         #expect(e.resolved.steps[0].frames.isEmpty && e.resolved.steps[0].endShot == nil)
         #expect(e.film.frameMoves.allSatisfy { $0.isEmpty })
         #expect(try #require(e.still(after: 0).camera) == e.film.camera(nil))
+    }
+}
 
 // A document `let` that names a changing value follows it, as an element's `let` does.
 @MainActor
