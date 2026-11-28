@@ -169,6 +169,22 @@ final class Resolver: EvaluationScope {
     /// Warnings found while resolving.
     var findings: [DocumentFinding] = []
 
+    /// Whether the document's profile takes the motion rules about what a learner can follow as
+    /// advice. A profile that does not say, or is not known, takes them as rules (EXP-20).
+    var motionIsAdvice: Bool { ExplainerStyle.profiles[doc.profileID]?.profile?.motion == .advice }
+
+    /// A motion a learner may not follow (EXP-11, EXP-18): where the profile's motion is `rules`, the
+    /// `motion` error `found; rule`; where it is `advice`, a `motion` warning at `warningPath` that
+    /// gives `reason` and says the maths profile refuses it, and resolving goes on.
+    func motionRule(path: String, warningPath: String? = nil, found: String, reason: String, rule: String) throws(EvalFailure) {
+        guard motionIsAdvice else {
+            throw EvalFailure(path: path, message: found + "; " + rule, code: .motion)
+        }
+        findings.append(DocumentFinding(
+            .warning, .motion, warningPath ?? path, values: problem,
+            found + "; " + reason + ", which is why the maths profile refuses this; " + rule))
+    }
+
     // The step being resolved.
     var stepActions: [String: (action: JSONObject, path: String)] = [:]
     var resolvedActions: [String: ResolvedAction] = [:]
@@ -1002,10 +1018,10 @@ final class Resolver: EvaluationScope {
         }
     }
 
-    /// The errors that keep a step's `frame`s one change at a time (section 13.15, EXP-11): no other action
-    /// but `say` runs while one moves the camera, no two start together, no wait for the voice stops one
-    /// part way, and in a step whose shot follows a value the step changes, none starts before that change
-    /// has ended.
+    /// What keeps a step's `frame`s one change at a time (section 13.15, EXP-11). Two `frame`s that start
+    /// together or overlap, and one that starts before the change a following shot follows has ended, are
+    /// errors in every profile. Another action running while one moves the camera, and a wait for the
+    /// voice that stops one part way, are `motion` findings.
     func checkFrames(step: String, shot: String?, _ actions: [ResolvedAction]) throws(EvalFailure) {
         let frames = actions.filter { $0.verb == "frame" }.sorted { $0.start < $1.start }
         guard !frames.isEmpty else { return }
@@ -1020,6 +1036,7 @@ final class Resolver: EvaluationScope {
         let seconds = Canonical.number
         for f in frames {
             let what = "step \(step): \(f.path) moves the camera to \(f.shot ?? "") from \(seconds(f.start)) s to \(seconds(f.end)) s"
+            var running: [ResolvedAction] = []
             for a in every where a.path != f.path {
                 if a.verb == "frame", abs(a.start - f.start) < 1e-9 {
                     throw EvalFailure(path: a.path, message: "\(what), and this frame starts at the same moment; the camera moves to one shot at a time")
@@ -1027,20 +1044,32 @@ final class Resolver: EvaluationScope {
                 if a.verb == "say" {
                     // Speech is not motion, but a wait for the voice inside the move would stop the camera part way.
                     if a.waitsForVoice || a.waitsForMark != nil, a.start > f.start + 1e-9, a.start < f.end - 1e-9 {
-                        throw EvalFailure(
+                        try motionRule(
                             path: a.path + "/wait",
-                            message: "\(what), and this say waits for the voice at \(seconds(a.start)) s, which would stop the camera part way; wait before the frame or after it")
+                            found: "\(what), and this say waits for the voice at \(seconds(a.start)) s, which would stop the camera part way",
+                            reason: "a camera that stops and starts again may read as two moves",
+                            rule: "wait before the frame or after it")
                     }
                     continue
                 }
                 let instant = a.end <= a.start + 1e-9
                 let overlaps =
                     instant ? (a.start >= f.start - 1e-9 && a.start < f.end - 1e-9) : (a.start < f.end - 1e-9 && a.end > f.start + 1e-9)
-                if overlaps {
+                if overlaps, a.verb == "frame" {
+                    // Two moves at once give the camera no one place to be.
                     throw EvalFailure(
                         path: a.path,
-                        message: "\(what), and \(a.path) runs from \(seconds(a.start)) s to \(seconds(a.end)) s; nothing else runs while the camera moves")
+                        message: "\(what), and this frame moves the camera from \(seconds(a.start)) s to \(seconds(a.end)) s; the camera moves to one shot at a time")
                 }
+                if overlaps { running.append(a) }
+            }
+            if let first = running.first {
+                let list = running.map { "\($0.path) runs from \(seconds($0.start)) s to \(seconds($0.end)) s" }.joined(separator: ", ")
+                try motionRule(
+                    path: first.path, warningPath: f.path,
+                    found: "\(what), and \(list)",
+                    reason: "a learner watching the camera move may not also follow what moves in the picture",
+                    rule: "nothing else runs while the camera moves")
             }
         }
         // A frame before the change a following shot follows would leave that shot, and the camera would jump

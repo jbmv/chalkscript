@@ -989,8 +989,10 @@ enum FrameDocument {
         }
         """#
 
-    static func text(_ edits: [(String, String)]) -> String {
+    /// The document with `edits` made to its text, declaring `profile` unless that is nil.
+    static func text(_ edits: [(String, String)], profile: String? = nil) -> String {
         var text = source
+        if let profile { text = text.replacingOccurrences(of: #""id": "frames","#, with: #""profile": "\#(profile)", "id": "frames","#) }
         for (old, new) in edits {
             #expect(text.contains(old), "\(old)")
             text = text.replacingOccurrences(of: old, with: new)
@@ -998,17 +1000,23 @@ enum FrameDocument {
         return text
     }
 
-    static func explainer(_ edits: [(String, String)] = []) throws -> DocumentExplainer {
-        let r = ExplainerDocument.read(Data(text(edits).utf8))
+    static func explainer(_ edits: [(String, String)] = [], profile: String? = nil) throws -> DocumentExplainer {
+        let r = ExplainerDocument.read(Data(text(edits, profile: profile).utf8))
         let d = try #require(r.document)
         #expect(r.conforms && r.findings.isEmpty, "\(r.findings)")
         return try DocumentExplainer(document: d, problem: ["a": .number(1)])
     }
 
-    /// What a refusal of the document with `edits` says, or "" when it is played.
-    static func refusal(_ edits: [(String, String)]) -> String {
+    /// The `motion` findings of the document with `edits` played under `profile`, which it must be.
+    static func motion(_ edits: [(String, String)], profile: String?) throws -> [DocumentFinding] {
+        try explainer(edits, profile: profile).resolved.findings.filter { $0.code == .motion }
+    }
+
+    /// What a refusal of the document with `edits` says, or "" when it is played. The document declares
+    /// `profile`, which is the one whose motion rules refuse it unless another is given.
+    static func refusal(_ edits: [(String, String)], profile: String? = "maths") -> String {
         do {
-            _ = try explainer(edits)
+            _ = try explainer(edits, profile: profile)
             return ""
         } catch let e as DocumentRefusal {
             return e.description
@@ -1101,7 +1109,7 @@ struct FrameTests {
 
     @Test func anAppearThatOverlapsAFrameIsAnEvalErrorNamingBoth() throws {
         let said = FrameDocument.refusal([(#""glow": {"#, #""pop": { "do": "appear", "target": "star", "at": 1.5 }, "glow": {"#)])
-        #expect(said.contains("eval") && said.contains("/steps/look/actions/pop") && said.contains("/steps/look/actions/zoom"), "\(said)")
+        #expect(said.contains("error motion") && said.contains("/steps/look/actions/pop") && said.contains("/steps/look/actions/zoom"), "\(said)")
         #expect(said.contains("nothing else runs while the camera moves"), "\(said)")
         // An instant action during the move is refused too; one at its end, and a line said during it, are not.
         let instant = FrameDocument.refusal([(#""glow": {"#, #""tone": { "do": "look", "target": "earth", "value": "traded", "at": 1.2 }, "glow": {"#)])
@@ -1117,10 +1125,45 @@ struct FrameTests {
         #expect(together.contains("same moment"), "\(together)")
     }
 
+    @Test func twoFramesThatStartTogetherOrOverlapAreEvalErrorsInEveryProfile() throws {
+        let overlap = [(#""at": "end(glow) + 0.2""#, #""at": 1.5"#)]
+        let together = [
+            (#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "dur": 0 }"#), (#""at": "end(glow) + 0.2""#, #""at": 1, "dur": 0"#),
+            (#""at": "end(zoom)" }"#, #""at": 2 }"#),
+        ]
+        for profile in ["maths", "open", nil] {
+            let two = FrameDocument.refusal(overlap, profile: profile)
+            #expect(two.contains("error eval") && two.contains("one shot at a time") && !two.contains("motion"), "\(profile ?? "none"): \(two)")
+            let same = FrameDocument.refusal(together, profile: profile)
+            #expect(same.contains("error eval") && same.contains("same moment"), "\(profile ?? "none"): \(same)")
+        }
+    }
+
+    @Test func anActionDuringAFrameIsOneWarningNamingEveryActionInOpenAndWithNoProfile() throws {
+        let both = [(#""glow": {"#, #""pop": { "do": "appear", "target": "star", "at": 1.5 }, "tone": { "do": "pulse", "target": "star", "at": 1.2 }, "glow": {"#)]
+        for profile in ["open", nil] {
+            let found = try FrameDocument.motion(both, profile: profile)
+            let f = try #require(found.first)
+            #expect(found.count == 1 && f.severity == .warning && f.path == "/steps/look/actions/zoom", "\(profile ?? "none"): \(found)")
+            #expect(f.message.contains("/steps/look/actions/pop") && f.message.contains("/steps/look/actions/tone"), "\(f.message)")
+            #expect(f.message.contains("the maths profile refuses this") && f.message.contains("nothing else runs while the camera moves"), "\(f.message)")
+        }
+        // Under maths the same document is refused, naming every action too.
+        let said = FrameDocument.refusal(both)
+        #expect(said.contains("error motion") && said.contains("/steps/look/actions/pop") && said.contains("/steps/look/actions/tone"), "\(said)")
+        // A frame that nothing runs beside gives none.
+        #expect(try FrameDocument.motion([], profile: "open").isEmpty)
+    }
+
     @Test func aWaitForTheVoiceInsideAFrameIsRefusedAndOneAtItsStartIsNot() throws {
         let inside = FrameDocument.refusal([(#""glow": {"#, #""more": { "do": "say", "line": "line", "at": 1.3, "wait": "voice" }, "glow": {"#)])
-        #expect(inside.contains("/steps/look/actions/more/wait") && inside.contains("part way"), "\(inside)")
+        #expect(inside.contains("error motion") && inside.contains("/steps/look/actions/more/wait") && inside.contains("part way"), "\(inside)")
         #expect(FrameDocument.refusal([(#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "wait": "voice" }"#)]) == "")
+        for profile in ["open", nil] {
+            let found = try FrameDocument.motion([(#""glow": {"#, #""more": { "do": "say", "line": "line", "at": 1.3, "wait": "voice" }, "glow": {"#)], profile: profile)
+            #expect(found.count == 1 && found.first?.severity == .warning && found.first?.path == "/steps/look/actions/more/wait", "\(found)")
+            #expect(found.first?.message.contains("part way") == true && found.first?.message.contains("the maths profile refuses this") == true, "\(found)")
+        }
     }
 
     @Test func theReaderRefusesAFrameWithoutAShotWithATargetOrAMarkOrOutsideTheStepsActions() throws {
@@ -1152,6 +1195,7 @@ struct FrameTests {
             Issue.record("a frame before the followed change is played")
         } catch let e as DocumentRefusal {
             #expect(e.description.contains("/steps/grow/actions/look") && e.description.contains("only after the change it follows"), "\(e)")
+            #expect(e.findings.first?.code == .eval, "an error in every profile: \(e)")
         }
         let e = try SproutDocument.explainer(height: 220, sprout(#"{ "do": "frame", "shot": "ground", "at": "end(grow)" }"#))
         let follow = try #require(e.film.followCameras[1])
@@ -1179,6 +1223,32 @@ struct FrameTests {
         #expect(e.resolved.steps[0].frames.isEmpty && e.resolved.steps[0].endShot == nil)
         #expect(e.film.frameMoves.allSatisfy { $0.isEmpty })
         #expect(try #require(e.still(after: 0).camera) == e.film.camera(nil))
+    }
+}
+
+// What a profile says of the motion rules (EXP-20): `rules` refuses a document that breaks one about what a
+// learner can follow, and `advice` reports it as a warning.
+
+struct MotionProfileTests {
+    @Test func theBundledProfilesStateTheirMotion() throws {
+        #expect(try #require(ExplainerStyle.profiles["maths"]?.profile).motion == .rules)
+        #expect(try #require(ExplainerStyle.profiles["open"]?.profile).motion == .advice)
+        #expect(ExplainerStyle.profiles[ExplainerStyle.defaultProfile]?.profile?.motion == .advice, "a document with no profile reads as the default")
+    }
+
+    @Test func aProfileFileWithoutMotionReadsAsRulesAndAnUnknownValueIsListedWithItsPath() throws {
+        func style(_ motion: String) -> ExplainerStyle {
+            let text = #"{ "format": "explainer-style", "version": 1, "profile": { "id": "plain", "title": "Plain", "overrides": "free"\#(motion), "fixed": {} } }"#
+            return ExplainerStyle.read(Data(text.utf8), over: .standard)
+        }
+        let without = style("")
+        #expect(without.profile?.motion == .rules)
+        #expect(!without.issues.contains { $0.path.hasSuffix("motion") }, "\(without.issues)")
+        #expect(style(#", "motion": "advice""#).profile?.motion == .advice)
+        let unknown = style(#", "motion": "loose""#)
+        #expect(unknown.profile?.motion == .rules, "an unknown value takes the default")
+        let issue = try #require(unknown.issues.first { $0.path.hasSuffix("motion") })
+        #expect(issue.kind == .invalid && issue.note.contains("\"loose\" is not rules or advice"), "\(unknown.issues)")
     }
 }
 
@@ -1619,7 +1689,7 @@ struct MarkTests {
     @Test func aFrameRefusesAMarkWaitInsideItsSpanAndAllowsOneAtItsStart() throws {
         let line = (#""line": "Look.""#, #""line": "Look. {@m}Now.""#)
         let inside = FrameDocument.refusal([line, (#""glow": {"#, #""more": { "do": "say", "line": "line", "at": 1.3, "wait": "@m" }, "glow": {"#)])
-        #expect(inside.contains("/steps/look/actions/more/wait") && inside.contains("part way"), "\(inside)")
+        #expect(inside.contains("error motion") && inside.contains("/steps/look/actions/more/wait") && inside.contains("part way"), "\(inside)")
         #expect(FrameDocument.refusal([line, (#""shot": "onEarth", "at": 1 }"#, #""shot": "onEarth", "at": 1, "wait": "@m" }"#)]) == "")
     }
 

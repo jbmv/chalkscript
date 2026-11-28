@@ -454,16 +454,28 @@ struct FollowingCameraTests {
         try Sprout.explainer(height: height, Sprout.following + more)
     }
 
-    /// What a refusal says, or "" when the document is played.
-    static func refusal(_ edits: [(String, String)]) -> String {
+    /// The edit that declares the document's profile, none when `profile` is nil.
+    static func declaring(_ profile: String?) -> [(String, String)] {
+        profile.map { [(#""id": "sprout","#, #""profile": "\#($0)", "id": "sprout","#)] } ?? []
+    }
+
+    /// What a refusal says, or "" when the document is played. The document declares `profile`, the
+    /// profile whose motion rules refuse it unless another is given.
+    static func refusal(_ edits: [(String, String)], profile: String? = "maths") -> String {
         do {
-            _ = try Sprout.explainer(height: 220, Sprout.following + edits)
+            _ = try Sprout.explainer(height: 220, Sprout.following + declaring(profile) + edits)
             return ""
         } catch let e as DocumentRefusal {
             return e.description
         } catch {
             return "\(error)"
         }
+    }
+
+    /// The `motion` findings of the document played under `profile`, which it must be.
+    static func motion(_ edits: [(String, String)], profile: String?) throws -> [DocumentFinding] {
+        let e = try Sprout.explainer(height: 220, Sprout.following + declaring(profile) + edits)
+        return e.resolved.findings.filter { $0.code == .motion }
     }
 
     /// The plant's box with `g` at `g`, as a document that starts there draws it.
@@ -570,16 +582,24 @@ struct FollowingCameraTests {
               "wording": { "en-US": { "plain": { "go": "It goes round." }, "shared": {} } }
             }
             """#
-        let doc = try #require(ExplainerDocument.read(Data(text.utf8)).document)
-        #expect(doc.conforms, "\(doc.findings)")
+        let maths = try #require(ExplainerDocument.read(Data(text.replacingOccurrences(of: #""id": "orbit","#, with: #""profile": "maths", "id": "orbit","#).utf8)).document)
+        #expect(maths.conforms, "\(maths.findings)")
         do {
-            _ = try DocumentExplainer(document: doc, problem: ["a": .number(1)])
+            _ = try DocumentExplainer(document: maths, problem: ["a": .number(1)])
             Issue.record("a shot that follows a travelling thing is played")
         } catch let e as DocumentRefusal {
             let f = try #require(e.findings.first)
-            #expect(f.code == .eval && f.severity == .error)
+            #expect(f.code == .motion && f.severity == .error)
             #expect(f.message.contains("step go") && f.message.contains("does not grow or shrink") && f.message.contains("removing follow"), "\(f.message)")
+            #expect(f.message.contains("draw the view from the traveller"), "\(f.message)")
         }
+        // With no profile, which is open, it plays with a warning that says why and names the forms that work.
+        let doc = try #require(ExplainerDocument.read(Data(text.utf8)).document)
+        let played = try DocumentExplainer(document: doc, problem: ["a": .number(1)])
+        let advice = try #require(played.resolved.findings.first { $0.code == .motion })
+        #expect(played.resolved.findings.filter { $0.code == .motion }.count == 1 && advice.severity == .warning && advice.path == "/steps/go")
+        #expect(advice.message.contains("does not grow or shrink") && advice.message.contains("the maths profile refuses this"), "\(advice.message)")
+        #expect(advice.message.contains("removing follow from shot track") && advice.message.contains("draw the view from the traveller"), "\(advice.message)")
         // The same document with the follow taken out is framed over the whole path, as before.
         let plain = try #require(ExplainerDocument.read(Data(text.replacingOccurrences(of: #", "follow": "p""#, with: "").utf8)).document)
         let e = try DocumentExplainer(document: plain, problem: ["a": .number(1)])
@@ -592,17 +612,36 @@ struct FollowingCameraTests {
         let said = Self.refusal([(
             #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
             #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "pop": { "do": "appear", "target": "seed", "at": 2, "dur": 1 }"#)])
-        #expect(said.contains("eval") && said.contains("/steps/grow/actions/pop") && said.contains("/steps/grow/actions/grow"), "\(said)")
+        #expect(said.contains("error motion") && said.contains("/steps/grow/actions/pop") && said.contains("/steps/grow/actions/grow"), "\(said)")
         // One that starts when the change is over, or that only says a line, is allowed.
         #expect(Self.refusal([(
             #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
             #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "pop": { "do": "pulse", "target": "seed", "at": "end(grow)" }, "line": { "do": "say", "line": "after", "at": 2 }"#)]) == "")
     }
 
+    @Test func anActionThatRunsWhileTheCameraFollowsIsOneWarningNamingEachInOpenAndWithNoProfile() throws {
+        let two = [(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }, "pop": { "do": "appear", "target": "seed", "at": 2, "dur": 1 }, "ring": { "do": "pulse", "target": "stem", "at": 3 }"#)]
+        for profile in [nil, "open"] {
+            let found = try Self.motion(two, profile: profile)
+            let f = try #require(found.first)
+            #expect(found.count == 1 && f.severity == .warning && f.path == "/steps/grow/actions/grow", "\(profile ?? "none"): \(found)")
+            #expect(f.message.contains("/steps/grow/actions/pop") && f.message.contains("/steps/grow/actions/ring"), "\(f.message)")
+            #expect(f.message.contains("the maths profile refuses this") && f.message.contains("nothing else runs while the camera follows"), "\(f.message)")
+        }
+        let maths = Self.refusal(two)
+        #expect(maths.contains("error motion") && maths.contains("/steps/grow/actions/pop") && maths.contains("/steps/grow/actions/ring"), "\(maths)")
+    }
+
     @Test func aFollowedChangeShorterThanTheCameraMoveIsRefused() throws {
         let said = Self.refusal([(#""dur": 5"#, #""dur": 0.5"#)])
-        #expect(said.contains("eval") && said.contains("0.5 s") && said.contains("camera's move"), "\(said)")
+        #expect(said.contains("error motion") && said.contains("0.5 s") && said.contains("camera's move"), "\(said)")
         #expect(Self.refusal([(#""dur": 5"#, #""dur": 0.9"#)]) == "", "as long as the move is allowed")
+        for profile in [nil, "open"] {
+            let found = try Self.motion([(#""dur": 5"#, #""dur": 0.5"#)], profile: profile)
+            #expect(found.count == 1 && found.first?.severity == .warning && found.first?.message.contains("0.5 s") == true, "\(found)")
+        }
     }
 
     @Test func aFollowedChangeMadeTwiceInAStepIsRefused() throws {
@@ -612,9 +651,27 @@ struct FollowingCameraTests {
         #expect(said.contains("changes once in a step"), "\(said)")
     }
 
+    @Test func theRulesAPlayerNeedsToDrawAreErrorsInEveryProfile() throws {
+        let twice = [(
+            #""grow": { "do": "set", "value": "g", "to": 1, "dur": 5, "ease": "easeOut" }"#,
+            #""grow": { "do": "set", "value": "g", "to": 0.5, "dur": 2 }, "more": { "do": "set", "value": "g", "to": 1, "at": "end(grow)", "dur": 2 }"#)]
+        let noPart = [(#""close": { "frame": ["plant"], "margin": 30"#, #""close": { "margin": 30"#)]
+        for profile in ["maths", "open", nil] {
+            let name = profile ?? "none"
+            let second = Self.refusal(twice, profile: profile)
+            #expect(second.contains("error eval") && second.contains("changes once in a step"), "\(name): \(second)")
+            let none = Self.refusal(noPart, profile: profile)
+            #expect(none.contains("error eval") && none.contains("frames no part or region"), "\(name): \(none)")
+        }
+    }
+
     @Test func aShotWithoutMarginWhoseShareOfThePictureStaysTheSameIsRefused() throws {
         let said = Self.refusal([(#""margin": 30"#, #""margin": 0"#)])
-        #expect(said.contains("eval") && said.contains("give the shot a margin"), "\(said)")
+        #expect(said.contains("error motion") && said.contains("give the shot a margin"), "\(said)")
+        for profile in [nil, "open"] {
+            let found = try Self.motion([(#""margin": 30"#, #""margin": 0"#)], profile: profile)
+            #expect(found.count == 1 && found.first?.severity == .warning && found.first?.message.contains("give the shot a margin") == true, "\(found)")
+        }
     }
 
     /// The edits that make the shot frame the soil (`half` either side of the stem) and the stem, a
@@ -643,6 +700,35 @@ struct FollowingCameraTests {
         let said = Self.refusal(Self.soilAndStem(half: 150))
         #expect(said.contains("keeps its size over the whole change (its larger side stays at 360; it does not grow or shrink)"), "\(said)")
         #expect(said.contains("removing follow from shot close") && !said.contains("grows and shrinks"), "\(said)")
+        #expect(said.contains("draw the view from the traveller"), "\(said)")
+        // Declared open or with no profile, it plays with that one warning, and the share of the picture, which the same
+        // region fails too, is not reported on top of it.
+        for profile in [nil, "open"] {
+            let found = try Self.motion(Self.soilAndStem(half: 150), profile: profile)
+            #expect(found.count == 1 && found.first?.severity == .warning && found.first?.path == "/steps/grow", "\(found)")
+            #expect(found.first?.message.contains("keeps its size over the whole change") == true && found.first?.message.contains("the maths profile refuses this") == true, "\(found)")
+        }
+    }
+
+    /// The edits that make the part the stem, which leans round a dip of `dip` at g = 0.5 (a hook straightening), and
+    /// a margin of 30.
+    static func hook(dip: Double) -> [(String, String)] {
+        [(#""parts": { "plant": "seed + stem + leaf" }"#, #""parts": { "plant": "stem" }"#),
+         (#""to": [400, "418 - height * g"]"#, #""to": [400, "418 - height * g + \#(dip) * max(0, 1 - abs(g - 0.5) / 0.06)"]"#)]
+    }
+
+    @Test func aRegionThatFallsByAHairIsFollowedAndOneThatFallsByFivePercentIsNotAndSaysWhere() throws {
+        // A fall of 0.3 percent of the larger side, between two checked values, passes in every profile.
+        let hair = Self.hook(dip: 14.2)
+        #expect(Self.refusal(hair) == "")
+        #expect(try Self.motion(hair, profile: "open").isEmpty)
+        // A fall of 4.5 percent is refused, and the finding says from what, to what and at which values.
+        let said = Self.refusal(Self.hook(dip: 28.7))
+        #expect(said.contains("error motion") && said.contains("grows and shrinks while g changes"), "\(said)")
+        #expect(said.contains("its larger side grows from 60 at g = 0 to 156 at g = 0.438 and then falls to 149 at g = 0.469"), "\(said)")
+        #expect(said.contains("more than the 2 percent of the largest size reached that a steady zoom allows"), "\(said)")
+        let advice = try Self.motion(Self.hook(dip: 28.7), profile: "open")
+        #expect(advice.count == 1 && advice.first?.severity == .warning && advice.first?.message.contains("falls to 149 at g = 0.469") == true, "\(advice)")
     }
 
     @Test func aRegionThatGrowsAndThenShrinksIsRefusedNamingWhereItTurns() throws {
@@ -650,7 +736,7 @@ struct FollowingCameraTests {
         let said = Self.refusal([(#""parts": { "plant": "seed + stem + leaf" }"#, #""parts": { "plant": "stem" }"#),
                                  (#""to": [400, "418 - height * g"]"#, #""to": ["400 + 400 * min(g, 1 - g)", "418 - 100 * g"]"#)])
         #expect(said.contains("grows and shrinks while g changes"), "\(said)")
-        #expect(said.contains("its larger side grows from 60 at g = 0 to 260 at g = 0.5 and then shrinks to 160 at g = 1"), "\(said)")
+        #expect(said.contains("its larger side grows from 60 at g = 0 to 260 at g = 0.5 and then falls to 248 at g = 0.531"), "\(said)")
         #expect(said.contains("removing follow from shot close") && !said.contains("keeps its size"), "\(said)")
     }
 
