@@ -610,6 +610,16 @@
       "exclusiveMinimum": 0,
       "minLength": 1
     },
+    "opacity": {
+      "description": "The strength an element is drawn at (the capability drawing.follow, sections 9.1 and 9.7): a number from 0 to 1, or an expression that gives one.",
+      "type": [
+        "number",
+        "string"
+      ],
+      "minimum": 0,
+      "maximum": 1,
+      "minLength": 1
+    },
     "truth": {
       "description": "A truth value, or an expression that gives one.",
       "type": [
@@ -744,6 +754,9 @@
         "z": {
           "$ref": "#/$defs/number"
         },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
+        },
         "fixed": {
           "type": "boolean"
         },
@@ -846,6 +859,9 @@
         "z": {
           "$ref": "#/$defs/number"
         },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
+        },
         "fixed": {
           "type": "boolean"
         },
@@ -921,6 +937,9 @@
         "z": {
           "$ref": "#/$defs/number"
         },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
+        },
         "fixed": {
           "type": "boolean"
         },
@@ -993,6 +1012,9 @@
         },
         "z": {
           "$ref": "#/$defs/number"
+        },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
         },
         "fixed": {
           "type": "boolean"
@@ -1078,6 +1100,9 @@
         },
         "z": {
           "$ref": "#/$defs/number"
+        },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
         },
         "fixed": {
           "type": "boolean"
@@ -1201,6 +1226,9 @@
         "z": {
           "$ref": "#/$defs/number"
         },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
+        },
         "fixed": {
           "type": "boolean"
         },
@@ -1253,6 +1281,9 @@
         },
         "z": {
           "$ref": "#/$defs/number"
+        },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
         },
         "fixed": {
           "type": "boolean"
@@ -1310,6 +1341,9 @@
         "z": {
           "$ref": "#/$defs/number"
         },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
+        },
         "fixed": {
           "type": "boolean"
         },
@@ -1366,6 +1400,9 @@
         "z": {
           "$ref": "#/$defs/number"
         },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
+        },
         "fixed": {
           "type": "boolean"
         },
@@ -1421,6 +1458,9 @@
         },
         "z": {
           "$ref": "#/$defs/number"
+        },
+        "opacity": {
+          "$ref": "#/$defs/opacity"
         },
         "fixed": {
           "type": "boolean"

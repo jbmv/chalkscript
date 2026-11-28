@@ -138,6 +138,26 @@ public struct SceneElement: Equatable, Sendable, Identifiable {
         return [self]
     }
 
+    /// For a group, its visible children as the camera judges them, each moved by the group's transform
+    /// and fixed as the group is; nil for any other element. A group is dimmed as little as the least
+    /// dimmed of these, so that one with a member in the shot is not dimmed (section 10.3 of the
+    /// format's reference).
+    var dimmedByMembers: [SceneElement]? {
+        guard case let .group(children) = kind else { return nil }
+        return children.filter(\.isVisible).map { child in
+            var c = child
+            c.transform = child.transform.concatenating(transform)
+            c.fixed = fixed
+            return c
+        }
+    }
+
+    /// The dimming of a group by its members, given how `dimming` dims one element; nil for any
+    /// other element.
+    func dimmingByMembers(_ dimming: (SceneElement) -> Double) -> Double? {
+        dimmedByMembers.map { $0.map(dimming).min() ?? 0 }
+    }
+
     public var isVisible: Bool {
         guard opacity > 0 else { return false }
         switch kind {

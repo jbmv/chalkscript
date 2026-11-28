@@ -455,4 +455,98 @@ struct GroupTests {
         #expect(drawn(["earth", "moon"], in: fixed.scene(step: 0, at: 2)) == ["moon", "earth"])
         #expect(try sweepExplainer(orbit(x: "150")).film.painter.ordered)
     }
+
+    // MARK: dimming by the members (section 10.3)
+
+    /// A document whose one step holds the shot `close` on the region x 250 to 550, y 150 to 250, with
+    /// a grid of lines 0 to 400 each way (its middle at (200, 200), outside the shot), and the group
+    /// `away` of a box 16 units right of the shot, a box far off and a box in the shot that is hidden.
+    static func framed(requires: String = "", shot: String = #""region": [250, 150, 300, 100], "margin": 0"#) -> String {
+        #"""
+        {
+          "format": "chalkscript-explainer", "version": "1.0", "id": "framed", "title": "Framed", "sourceLocale": "en-US",
+          \#(requires)
+          "params": {}, "samples": [{}],
+          "layouts": { "stage": { "size": [1000, 540], "camera": true } },
+          "elements": {
+            "across": { "kind": "line", "repeat": 5, "from": [0, "100 * i"], "to": [400, "100 * i"], "ink": "line" },
+            "down": { "kind": "line", "repeat": 5, "from": ["100 * i", 0], "to": ["100 * i", 400], "ink": "line" },
+            "grid": { "kind": "group", "members": "across + down" },
+            "nearBox": { "kind": "shape", "fill": "muted", "rect": [556, 190, 20, 20] },
+            "farBox": { "kind": "shape", "fill": "muted", "rect": [900, 500, 40, 40] },
+            "hidden": { "kind": "shape", "fill": "muted", "rect": [390, 190, 20, 20], "start": { "opacity": 0 } },
+            "away": { "kind": "group", "members": "nearBox + farBox + hidden" },
+            "lone": { "kind": "shape", "fill": "muted", "rect": [900, 0, 40, 40] }
+          },
+          "shots": { "close": { \#(shot) } },
+          "sequence": ["look"],
+          "steps": { "look": { "say": "look", "shot": "close", "actions": {} } },
+          "wording": { "en-US": { "shared": {}, "plain": { "look": "Look." } } }
+        }
+        """#
+    }
+
+    func framedStill(requires: String = "", shot: String = #""region": [250, 150, 300, 100], "margin": 0"#) throws -> Scene {
+        let reading = read(Self.framed(requires: requires, shot: shot))
+        #expect(reading.conforms, "\(reading.findings)")
+        return try DocumentExplainer(document: try #require(reading.document), problem: [:]).still(after: 0)
+    }
+
+    /// A speck at `p`, which the camera dims as it would a group whose middle is there.
+    func speck(_ p: CGPoint) -> SceneElement { SceneElement("speck", .target(CGRect(x: p.x - 1, y: p.y - 1, width: 2, height: 2))) }
+
+    @Test func aGridWhoseMiddleIsOutsideTheShotIsNotDimmedWhereItsLinesLieInIt() throws {
+        let still = try framedStill()
+        let camera = try #require(still.camera)
+        let grid = try #require(still.element("grid"))
+        // By its middle, the grid would be dimmed fully: (200, 200) is 50 units left of the shot.
+        #expect(abs(camera.dimming(of: speck(CGPoint(x: 200, y: 200))) - camera.dim) < 1e-9 && camera.dim > 0)
+        // The lines down at 300 and 400 have their middles in the shot, so the grid is not dimmed.
+        #expect(camera.dimming(of: grid) == 0)
+        let members = try #require(grid.dimmedByMembers)
+        #expect(members.filter { camera.dimming(of: $0) == 0 }.map(\.id) == ["down.3", "down.4"])
+    }
+
+    @Test func aGroupWhollyOutsideTheShotIsDimmedByItsNearestVisibleMember() throws {
+        let still = try framedStill()
+        let camera = try #require(still.camera)
+        let away = try #require(still.element("away"))
+        // The near box's middle is 16 units right of the shot, two thirds of the feather; the hidden box
+        // in the shot does not count.
+        let expected = camera.dim * 16 / Double(Camera.feather)
+        #expect(abs(camera.dimming(of: away) - expected) < 1e-9, "\(camera.dimming(of: away))")
+        #expect(Set(try #require(away.dimmedByMembers).map(\.id)) == ["nearBox", "farBox"])
+        // An element that is not a group is dimmed by its middle, as before.
+        #expect(camera.dimming(of: try #require(still.element("lone"))) == camera.dim)
+    }
+
+    @Test func aGroupMovedAsAWholeIsDimmedByItsMembersWhereTheMoveLeavesThem() throws {
+        // A group's transform carries its members: moved 300 down, no line's middle is in the shot; moved
+        // 200 right, the lines down at 100, 200 and 300 have theirs there.
+        let still = try framedStill()
+        var grid = try #require(still.element("grid"))
+        let camera = try #require(still.camera)
+        grid.transform = CGAffineTransform(translationX: 0, y: 300)
+        #expect(camera.dimming(of: grid) == camera.dim)
+        grid.transform = CGAffineTransform(translationX: 200, y: 0)
+        #expect(camera.dimming(of: grid) == 0)
+    }
+
+    @Test func aTiltedShotDimsAGroupByItsMembersAsThePictureShowsThem() throws {
+        let still = try framedStill(
+            requires: #""requires": ["drawing.planes"],"#, shot: #""region": [250, 150, 300, 100], "margin": 0, "tilt": 40"#)
+        let camera = try #require(still.camera)
+        let space = try #require(still.space)
+        #expect(PlaneStage.draws(still))
+        let stage = PlaneStage(pose: camera.pose(in: space), space: space,
+            drawing: StageDrawing(palette: ExplainerStyle.standard.palette(dark: false), fonts: .system), camera: camera)
+        let grid = try #require(still.element("grid"))
+        #expect(stage.dimming(of: speck(CGPoint(x: 200, y: 200))) > 0)
+        #expect(stage.dimming(of: grid) == 0)
+        let away = try #require(still.element("away"))
+        let members = try #require(away.dimmedByMembers)
+        let least = try #require(members.map { stage.dimming(of: $0) }.min())
+        #expect(stage.dimming(of: away) == least, "\(least) \(stage.dimming(of: away))")
+        #expect(stage.dimming(of: speck(CGPoint(x: 920, y: 520))) > 0)
+    }
 }

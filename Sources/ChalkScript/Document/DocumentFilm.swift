@@ -493,6 +493,18 @@ extension DocumentFilm {
             }
             drawn.width = CGFloat(width)
         }
+        // The element's own opacity, which may follow a changing value (section 9.7).
+        if el["opacity"] != nil {
+            let opacity = try number("opacity")
+            guard opacity >= 0, opacity <= 1 else {
+                throw EvalFailure(path: p + "/opacity", message: "opacity is \(Canonical.number(opacity)), not a number from 0 to 1")
+            }
+            // A piece is a quantity, which is never drawn below a ghost (section 13.2).
+            if case .piece = shape, opacity < Components.ghostOpacity - 1e-12 {
+                throw EvalFailure(path: p + "/opacity", message: "opacity is \(Canonical.number(opacity)), and \(inst) is a piece, which is never drawn below a ghost (0.28)")
+            }
+            drawn.opacity = opacity
+        }
         return drawn
     }
 

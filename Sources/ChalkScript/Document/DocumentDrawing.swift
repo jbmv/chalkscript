@@ -69,6 +69,9 @@ struct DrawnInstance: Sendable {
     /// The width of the stroke of a line, arrow, outline or shape that gives a `width` (section
     /// 9.3), in the drawing's units; nil for the renderer's own.
     var width: CGFloat?
+    /// The element's own `opacity` (section 9.1), 0 to 1: the opacity the verbs give the instance is
+    /// drawn multiplied by it.
+    var opacity = 1.0
 
     /// The scene element's id: the element's name, and the index of a repeated one.
     var id: String { instance.index.map { "\(instance.element).\($0)" } ?? instance.element }
@@ -311,7 +314,11 @@ struct DocumentPainter: Sendable {
         return CGAffineTransform(translationX: c.x, y: c.y).scaledBy(x: s, y: s).translatedBy(x: -c.x, y: -c.y)
     }
 
-    func elements(_ inst: DrawnInstance, _ l: InstanceLook, children: [SceneElement] = []) -> [SceneElement] {
+    func elements(_ inst: DrawnInstance, _ look: InstanceLook, children: [SceneElement] = []) -> [SceneElement] {
+        // The element's own opacity scales what the verbs give it, its cross-out's too (section 9.1).
+        var l = look
+        l.opacity *= inst.opacity
+        l.crossOpacity *= inst.opacity
         let d = CGVector(dx: l.position.x - inst.reference.x, dy: l.position.y - inst.reference.y + l.rise)
         func moved(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x + d.dx, y: p.y + d.dy) }
         let scale = l.grow * l.pulse

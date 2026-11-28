@@ -936,7 +936,7 @@ final class DocumentChecker {
                 if el["kind"] == nil { error(.schema, p, "element \(name) has no 'kind', which it requires") }
                 continue
             }
-            let common = ["kind", "repeat", "when", "z", "fixed", "start", "let", "plane"]
+            let common = ["kind", "repeat", "when", "z", "fixed", "start", "let", "plane", "opacity"]
             let byKind: [String: (known: [String], required: [String])] = [
                 "text": (["at", "text", "runs", "style", "ink", "size", "anchor", "vanchor"], ["at"]),
                 "line": (["from", "to", "style", "ink", "width", "turn", "pivot"], ["from", "to"]),
@@ -983,6 +983,14 @@ final class DocumentChecker {
             slot(el["z"], p + "/z", .number, scope)
             // A `z` that names a changing value is drawn in the order it gives at each moment (section 9.7).
             if !dependencies(p + "/z").isDisjoint(with: firm.unchanging) { used.append(("drawing.follow", p + "/z")) }
+            // An element's own opacity, fixed or following a changing value, belongs to `drawing.follow` (section 9.7).
+            if let opacity = el["opacity"] {
+                slot(opacity, p + "/opacity", .number, scope)
+                if case let .number(n) = opacity, !(n >= 0 && n <= 1) {
+                    error(.schema, p + "/opacity", "opacity is \(Canonical.number(n)), not a number from 0 to 1")
+                }
+                used.append(("drawing.follow", p + "/opacity"))
+            }
             if Self.turnableKinds.contains(kind) {
                 slot(el["turn"], p + "/turn", .number, scope)
                 point(el["pivot"], p + "/pivot", scope)

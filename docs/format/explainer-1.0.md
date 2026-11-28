@@ -104,7 +104,8 @@ the actions, which depend on the instances.
 
 This version defines four capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
 (section 9.5), which holds the key `turn` and the verb `turn`, `drawing.follow` (section 9.7),
-which holds the form of `set` that changes a `vars` value and the following of it, and
+which holds the form of `set` that changes a `vars` value, the following of it and an element's
+`opacity`, and
 `drawing.planes` (section 9.8), which holds `planes`, an element's `plane` and a shot's `tilt`,
 `plane`, `from` and `backdrop`. A player that lacks `drawing.planes` refuses the document and does not draw its planes flat,
 which would put each plane's drawing on the ground, a different drawing and not a plainer one. Later versions are expected to add capabilities for other kinds of drawing, such as
@@ -533,12 +534,13 @@ one in a hundred of the range, since a `size` worked out from the area is rounde
 | `fixed` | `true` if the element is drawn outside the camera and never dimmed (section 10.3). By default `false`. |
 | `plane` | The name of the plane the element lies on, or `ground` (section 9.8). By default the ground. A fixed element has none. The capability `drawing.planes`. |
 | `start` | The starting `opacity` (0 to 1, by default 1) and, for a stroked kind, the starting `progress` (0 to 1, by default 1) of every instance. |
+| `opacity` | A number from 0 to 1, by default 1: the strength the element is drawn at. The opacity the verbs give an instance (its `start`, `appear`, `fade` and `cross`) is drawn multiplied by it, and so is its cross-out; a group's multiplies its layer and so every member. A piece's must not be below 0.28, the ghost (section 13.2). A fixed number outside 0 to 1 is a `schema` error and an evaluated one an `eval` error. The capability `drawing.follow` (section 9.7), whether or not it names a changing value. |
 | `pivot` | On a line, arrow, shape or group: the point `[x, y]` that each instance grows and pulses about (sections 13.1 and 13.11), and turns about (section 9.5), at its place. By default its reference point; a group's by default is its middle. A `pivot` on any other kind is a `schema` error. It is part of the core: a player that ignored it would grow and pulse about the middle of the bounds, which is the same picture at the end of every step. |
 | `let` | An object of names to expressions, evaluated for each instance, each after the values it names, with `i` (when the element has `repeat`) and the document's values in scope. The names are locals of the element's other keys except `repeat` and `when`, and of the entries its text and runs show (section 6.5), and must not be any other name of the first namespace (section 3). For example, `"repeat": 12, "let": {"k": "i + 1"}` with the entry `{k}` shows the numerals 1 to 12. A value computed from a `vars` value that a `set` changes may be given here, when it is for one element, or in the document's `let` (section 5.2), when more than one element names it. A value that other elements of the same thing need is written in one element's `let` and taken by the others as `s.m` (section 7). |
 
 Which keys follow a `vars` value that a `set` changes (section 9.7): the geometry keys (`at`, `from`,
 `to`, `y`, `rect`, `ellipse`, `corner`, `points` with the numbers of its arcs, `pad`), `width`, a
-text's `size`, `turn`, `pivot`, `z`, the element's `let`, and the entries a text shows. `start`, which is
+text's `size`, `turn`, `pivot`, `z`, `opacity`, the element's `let`, and the entries a text shows. `start`, which is
 evaluated once with the starting values, does not follow. `repeat`, `when` and a group's
 `members` must not name such a value, or a `let` that follows one. A following instance's place, bounds and reference point are
 those its keys give at each moment; what a verb has done to it (an offset, a scale, an opacity) is
@@ -743,7 +745,7 @@ its lower shapes through its upper ones.
 | Key | Holds |
 |---|---|
 | `members` | A selection of whole instances of other elements, which are not groups, runs, cross-outs or `fixed`. Required. It is evaluated once for the problem, as an element's instances are, with `i` and the group's `let` in scope; it must not use `whole`, which depends on the state. A selection that is empty for the problem is an `eval` error. |
-| `repeat`, `when`, `z`, `fixed`, `plane`, `let` | As for every element (section 9.1). |
+| `repeat`, `when`, `z`, `fixed`, `plane`, `let`, `opacity` | As for every element (section 9.1). |
 | `start` | The starting `opacity` only. |
 | `pivot`, `turn` | As in sections 9.1 and 9.5. |
 
@@ -751,8 +753,8 @@ its lower shapes through its upper ones.
   their own `z` order, and they are not drawn outside it. A group that gives no `z` is drawn at the
   highest `z` of its members, so that an instance outside it whose `z` is below that of a member it
   overlaps is drawn below the group and so below that member, as its `z` asks. A group that gives a
-  `z`, including 0, is drawn at that. The layer has the group's opacity and
-  transform; each member keeps its own state (opacity, progress, position, turn) inside it. A
+  `z`, including 0, is drawn at that. The layer has the group's opacity (its state's, times its
+  `opacity` key) and transform; each member keeps its own state (opacity, progress, position, turn) inside it. A
   member's opacity is multiplied by the group's, so that a member that starts at opacity 0 and that
   no action shows stays hidden when its group is shown: hide the group, not its members, when they
   appear together. Where members overlap and the layer is part-transparent, the picture is the upper
@@ -790,11 +792,12 @@ its lower shapes through its upper ones.
 ### 9.7 The capability `drawing.follow`
 
 This capability adds the form of `set` that changes a `vars` value over a step (section 13.9), and
-the following of that value by the instances whose keys name it. It is a capability because a
-player that ignored it would draw every such value at its starting value throughout, which is a
-different drawing and not a plainer one.
+the following of that value by the instances whose keys name it, and an element's `opacity`. It is
+a capability because a player that ignored it would draw every such value at its starting value
+throughout, and every instance with an `opacity` at full strength, which is a different drawing and
+not a plainer one.
 
-A document lists `drawing.follow` in `requires` when any of its steps has a `set` with `value`, or when a `let` of the document names a `vars` value. The
+A document lists `drawing.follow` in `requires` when any of its steps has a `set` with `value`, when a `let` of the document names a `vars` value, or when an element gives `opacity`. The
 `vars` value must start as a number. It is changed only in the watched part: a `set` with `value` in
 `why` or in an `act`'s `then` is a `schema` error.
 
@@ -811,8 +814,20 @@ The instances that exist and what a selection selects are fixed for a problem,
 and the camera moves only between steps, or follows a value by a shot's `follow` (section 10.4); the bounds of what is selected may follow. Naming
 one, directly or through a `let` of the document or of an element, or through another instance's `let` value taken as `s.m`, is an `expr` error. A step's own keys and an action's
 keys (`when`, `at`, `dur`, `target`, `to` and the rest) may name the value, and are evaluated as the
-step begins with the value then. Opacity and colour do not follow: they are given by `start`, roles
-and the verbs `appear`, `fade` and `cross`.
+step begins with the value then. Colour does not follow: it is given by roles.
+
+*Opacity that follows a value.* An element's `opacity` (section 9.1) may name a changing value,
+directly or through a `let`, and then follows it: a player draws the instance, at each moment, at the
+opacity its state gives times the `opacity` the values give then. The verbs that change opacity
+(`appear`, `fade`, `cross`) are not refused on such an instance; they change its state, and the two
+are multiplied, so that an instance hidden by `start` still appears, and is then drawn at the
+strength its value gives. The camera's dimming is applied after both. An `opacity` outside 0 to 1 at
+a checked value is an `eval` error that names the value. An instance drawn at opacity 0 at a moment
+draws nothing then: the edge warning, which judges instances at least 5 percent opaque (section
+10.3), and the `order` warnings, which judge overlap on what is drawn, do not name it at that moment.
+Parts, shots and framing take its bounds whatever its opacity, as for an instance hidden by `start`.
+For example, a Sun at angle `s` on a panel that faces 225 is hidden while it is behind the viewer, and
+fades over the last 20 degrees before it goes: `"opacity": "min(1, max(0, 3 * cos(s - 225)))"`.
 
 *Draw order that follows a value.* An element's `z`, a group's among them, may name a changing value,
 directly or through a `let`, and then follows it. A `z` that names one, in a document whose `requires`
@@ -992,8 +1007,11 @@ picture's edges, and mapped onto the viewport turned about its middle so that th
 points to the top. In a turned picture each text element is turned back about its `at`, and each
 tag about its middle, so that it reads level. A fixed element does not turn.
 
-A group (section 9.6) is one element here: its bounds are the box round its members', and it is
-dimmed as one, by its middle. Elements whose middle lies outside the shot's region are *dimmed*: drawn toward the paper by the
+A group (section 9.6) is one element here: its bounds are the box round its members'. It is dimmed
+as one layer, by its members: as little as the least dimmed of its visible members, each judged as an
+element is below, so that a group with one member in the shot is not dimmed and a group wholly outside
+it is dimmed by its member nearest the shot. A member that is not visible (at opacity 0, or with
+nothing drawn) does not count. Elements whose middle lies outside the shot's region are *dimmed*: drawn toward the paper by the
 style's camera `dim` (0.45), in proportion to their distance outside, reaching the full amount 24
 units out. In a turned picture the distance is measured in the turned picture's frame. A shot whose region contains the extent dims nothing. An element whose bounds contain the shot's
 region is not dimmed, wherever its middle lies, so that a backdrop or a cover larger than the shot
@@ -1046,7 +1064,7 @@ colours drawn.
 Dimming is measured in the picture, on every plane: an element is dimmed by how far its middle, as
 the picture shows it, lies outside the box round the shot's region as the picture shows it, against
 the feather (24 units) as the picture shows it at the region's middle. In the oblique view of a diagram, the panel
-standing beyond it, outside the shot, is dimmed. An element on the shot's plane whose bounds contain the region is not dimmed.
+standing beyond it, outside the shot, is dimmed. An element on the shot's plane whose bounds contain the region is not dimmed. A group is dimmed by its members, as above.
 During a move the dimming fades between the two shots'. A shot of the whole drawing frames the extent of the ground.
 
 A validator may find an instance at the edge of the picture. An instance the camera does not dim, drawn at least
@@ -2008,7 +2026,7 @@ A reader and a validator report *findings*. Each has:
 | `json` | The file is not JSON, is not an object, or has a duplicate key. Its path is that of the object with the duplicate key, or empty, and its message gives the line and column. |
 | `format` | `format` is missing or is not `chalkscript-explainer`. |
 | `version` | The major version is not implemented (error), or the minor version is newer than the reader's (warning). |
-| `capability` | A required capability is not implemented, or one used is not required, a `z` that names a changing value among the uses of `drawing.follow`. |
+| `capability` | A required capability is not implemented, or one used is not required, a `z` that names a changing value and an element's `opacity` among the uses of `drawing.follow`. |
 | `schema` | A missing key, a value of the wrong type, an unknown verb, kind or input, or a name that does not match its pattern. |
 | `unknown` | An unknown key (warning). |
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
