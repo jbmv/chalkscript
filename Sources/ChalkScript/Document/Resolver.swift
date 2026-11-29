@@ -35,6 +35,14 @@ extension ExplainerDocument {
         problem: [String: DocumentValue], wording: String? = nil, locale: String? = nil,
         playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil
     ) throws(DocumentRefusal) -> ResolvedExplainer {
+        try resolve(problem: problem, wording: wording, locale: locale, playback: playback, area: area, guided: nil)
+    }
+
+    /// Resolves the document as `resolve(problem:wording:locale:playback:area:)` does, and, with
+    /// `guided`, for the guided parts with what the viewer has done in do it with me (section 15).
+    func resolve(
+        problem: [String: DocumentValue], wording: String?, locale: String?, playback: DocumentPlayback, area: CGSize?, guided: GuidedRecord?
+    ) throws(DocumentRefusal) -> ResolvedExplainer {
         if findings.hasErrors { throw DocumentRefusal(findings: findings.errors) }
         let outside = check(problem: problem)
         if !outside.isEmpty { throw DocumentRefusal(findings: outside) }
@@ -48,6 +56,7 @@ extension ExplainerDocument {
         }
         let layout = area.map { self.layout(for: $0, problem: problem) } ?? "stage"
         let r = Resolver(self, problem: problem, layout: layout, area: area, wording: w, locale: loc, playback: playback)
+        r.guided = guided
         do {
             return try r.resolve()
         } catch {
@@ -168,6 +177,14 @@ final class Resolver: EvaluationScope {
     var fallbacks: Set<String> = []
     /// Warnings found while resolving.
     var findings: [DocumentFinding] = []
+    /// What the viewer has done in do it with me, where the document is resolved for the guided
+    /// parts (section 15): every step with `act` is then resolved with it, and the steps the record
+    /// holds are played as the viewer's marks make them. Nil for the watched part alone.
+    var guided: GuidedRecord? {
+        didSet {
+            for (name, value) in guided?.binds ?? [:] { varValues[name] = .number(value) }
+        }
+    }
 
     /// The actions in `actions` and when each runs, as a clause: "a runs from 0 s to 1 s and b runs from ...".
     static func running(_ actions: [ResolvedAction]) -> String {
@@ -539,7 +556,7 @@ final class Resolver: EvaluationScope {
             func value(_ key: String) -> JSONValue? {
                 own[key] ?? (key == "when" ? nil : base.flatMap { root["steps"]?[$0]?[key] })
             }
-            let shot = value("shot")?.string ?? holding
+            var shot = value("shot")?.string ?? holding
 
             // The actions, timed in their own order of dependency.
             stepActions = [:]
@@ -550,10 +567,30 @@ final class Resolver: EvaluationScope {
             let actionsPath = source("actions") + "/actions"
             let actionObject = value("actions")?.object ?? JSONObject()
             for (k, v) in actionObject.entries { stepActions[k] = (v.object ?? JSONObject(), DocumentPath.join(actionsPath, k)) }
-            // Resolved in order of dependency, so that start() and end() find what they name
-            // already timed; listed in the document's order.
-            for k in timingOrder(actionObject.keys) { _ = try resolveTopLevel(k) }
-            let actions = actionObject.keys.compactMap { resolvedActions[$0] }
+            var act: ResolvedAct?
+            var doing: DoingStep?
+            if guided != nil, let actSpec = value("act")?.object {
+                // What the viewer may do is evaluated as the step opens (section 15.2).
+                let a = try resolveAct(
+                    actSpec, path: source("act") + "/act", stepLine: value("say")?.string ?? "", sayPath: source("say") + "/say")
+                act = a
+                if let record = guided?.steps[name] {
+                    let d = try resolveDoing(
+                        a, record: record, names: actionObject.keys, stepPath: DocumentPath.join("/steps", name), shot: shot,
+                        doShot: value("doShot")?.string)
+                    doing = d
+                    shot = d.shot
+                }
+            }
+            let actions: [ResolvedAction]
+            if let doing {
+                actions = doing.actions
+            } else {
+                // Resolved in order of dependency, so that start() and end() find what they name
+                // already timed; listed in the document's order.
+                for k in timingOrder(actionObject.keys) { _ = try resolveTopLevel(k) }
+                actions = actionObject.keys.compactMap { resolvedActions[$0] }
+            }
             // In every layout, so that a document's findings do not depend on whether it has the camera.
             try checkFrames(step: name, shot: shot, actions)
 
@@ -594,9 +631,11 @@ final class Resolver: EvaluationScope {
             holding = actions.filter { $0.verb == "frame" }.max(by: { $0.start < $1.start })?.shot ?? shot
 
             let durationPath = source("duration") + "/duration"
-            let latest = actions.map(\.end).max() ?? 0
-            let timeline = try number(durationPath, default: latest, what: "duration")
-            let hold = try number(source("hold") + "/hold", default: 0, what: "hold")
+            let latest = max(actions.map(\.end).max() ?? 0, doing?.segments.last ?? 0)
+            // A step the viewer does lasts as long as what their marks have played; the player
+            // adds its own beat after it.
+            let timeline = doing != nil ? latest : try number(durationPath, default: latest, what: "duration")
+            let hold = doing != nil ? 0 : try number(source("hold") + "/hold", default: 0, what: "hold")
             if timeline < 0 { throw EvalFailure(path: durationPath, message: "duration is \(Canonical.number(timeline)), which is negative") }
             if hold < 0 { throw EvalFailure(path: source("hold") + "/hold", message: "hold is \(Canonical.number(hold)), which is negative") }
             let counted = value("counts") == .bool(true)
@@ -604,9 +643,10 @@ final class Resolver: EvaluationScope {
 
             let sayPath = source("say") + "/say"
             let line = try fill(value("say")?.string ?? "", at: sayPath)
-            var lines = [ResolvedLine(time: 0, entry: line, caption: true, spoken: line.spoken != nil, count: false, action: nil)]
+            // A step the viewer does says its instruction instead, before the viewer can act.
+            var lines = doing != nil ? [] : [ResolvedLine(time: 0, entry: line, caption: true, spoken: line.spoken != nil, count: false, action: nil)]
             var waits: [Double] = []
-            if counted && playback.counts == .spoken { waits.append(0) }
+            if counted && playback.counts == .spoken && doing == nil { waits.append(0) }
             var markWaiters: [ResolvedAction] = []
             func collect(_ a: ResolvedAction, offset: Double) {
                 if a.waitsForVoice && a.verb != "each" { waits.append(offset + a.start) }
@@ -626,6 +666,7 @@ final class Resolver: EvaluationScope {
                 }
             }
             for a in actions { collect(a, offset: 0) }
+            lines += doing?.lines ?? []
             // A wait for a mark holds until the voice reaches it in a line begun by then. Where no line
             // of the step has the mark, as in a wording or translation that lacks it, the action waits
             // for the lines begun, as a wait for the voice does (section 14.4).
@@ -660,7 +701,7 @@ final class Resolver: EvaluationScope {
                 return x
             }
             // In time order; lines at the same moment keep the document's order.
-            for k in lines.indices where k > 0 { lines[k].time = shift(lines[k].time) }
+            for k in lines.indices where k > 0 || doing != nil { lines[k].time = shift(lines[k].time) }
             let order = lines.indices.sorted { (a: Int, b: Int) -> Bool in
                 lines[a].time != lines[b].time ? lines[a].time < lines[b].time : a < b
             }
@@ -669,9 +710,13 @@ final class Resolver: EvaluationScope {
             markWaits = markWaits.map { MarkWait(time: shift($0.time), mark: $0.mark) }
             let t = pace * timeline
             let h = pace * hold
+            if let doing { act?.segments = doing.segments.map(shift) }
+            act?.lead = lead
             steps.append(ResolvedStep(
                 name: name, shot: shot, lead: lead, timeline: t, hold: h, duration: lead + t + h, counts: counted, line: line,
-                actions: retimed, lines: lines, waits: waits, cuts: cuts, markWaits: markWaits))
+                actions: retimed, lines: lines, waits: waits, cuts: cuts, markWaits: markWaits, act: act))
+            // The steps after one the viewer is doing depend on what they have yet to mark.
+            if let record = guided?.steps[name], !record.done { break }
         }
         let intro = try root["intro"]?["watch"]?.string.map { name throws(EvalFailure) in try fill(name, at: "/intro/watch") }
         // Do it with me's line may be absent from a wording that plays only the watched part.
@@ -809,9 +854,11 @@ final class Resolver: EvaluationScope {
     }
 
     /// One action. Inside an `each`, `iterationStart` is the iteration's start, `current` its
-    /// instance and `locals` its `i` and `let`.
+    /// instance and `locals` its `i` and `let`. For a right mark in do it with me (section 15.3),
+    /// `taken` replaces its targets with the instances the mark took, and `startsAt` its start.
     func resolveAction(
-        _ name: String, _ o: JSONObject, _ path: String, iterationStart: Double?, current: DocumentInstance?, locals: [String: DocumentValue]
+        _ name: String, _ o: JSONObject, _ path: String, iterationStart: Double?, current: DocumentInstance?, locals: [String: DocumentValue],
+        taken: [DocumentInstance]? = nil, startsAt: Double? = nil
     ) throws(EvalFailure) -> ResolvedAction? {
         // The iteration's locals are in scope for the lines the action fills, too.
         self.locals.append(locals)
@@ -820,12 +867,14 @@ final class Resolver: EvaluationScope {
         let verb = o["do"]?.string ?? ""
         // A `set` that changes a `vars` value has no target (section 13.9).
         let setsValue = verb == "set" && o["value"] != nil
-        let at = try number(path + "/at", locals: locals, default: 0, what: "at")
+        let at = startsAt != nil ? 0 : try number(path + "/at", locals: locals, default: 0, what: "at")
         if at < 0 { throw EvalFailure(path: path + "/at", message: "at is \(Canonical.number(at)), which is negative") }
-        let start = (iterationStart ?? 0) + at
+        let start = startsAt ?? (iterationStart ?? 0) + at
         var targets: [DocumentInstance] = []
-        let hasTarget = doc.expressions[path + "/target"] != nil
-        if hasTarget {
+        let hasTarget = doc.expressions[path + "/target"] != nil || taken != nil
+        if let taken, verb != "say", !setsValue {
+            targets = taken
+        } else if hasTarget, taken == nil {
             targets = try selection(path + "/target", locals: locals).instances
         } else if let current, verb != "say", !setsValue {
             targets = [current]

@@ -52,6 +52,9 @@ public struct ResolvedStep: Sendable {
     public var cuts = false
     /// The times at which the clock waits until the voice has reached a mark of a line begun before.
     public var markWaits: [MarkWait] = []
+    /// What the viewer may do on the step in do it with me (section 15.2), where the document is
+    /// resolved for the guided parts and the step has `act`.
+    var act: ResolvedAct?
 
     /// Every time at which the clock may hold for the voice, for the end of a line or for a mark.
     public var holds: [Double] { waits + markWaits.map(\.time) }

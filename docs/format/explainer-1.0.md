@@ -1638,24 +1638,27 @@ if?, if the document has `whatIf`; and try one, if it has `try`. The watched par
 order, each waiting for the viewer before the next begins. Do it with me is played on the
 do-it-with-me problem of section 5.5, What if? starts from it, and try one uses the try-one problem.
 Which steps the viewer does in do it with me, and how support is faded over repeated visits, is the
-player's and the consuming app's to decide; the document declares which steps can be done.
+player's and the consuming app's to decide; the document declares which steps can be done. A step
+the viewer does not do is played as in the watched part. A step the viewer does is played from what
+their marks take (section 15.3), and the steps after it select and draw from the state it leaves:
+the instances the viewer took, not those the watched part names.
 
 ### 15.2 `act`
 
 | Key | Holds |
 |---|---|
 | `input` | `stroke` or `tap`. Required. |
-| `say` | The instruction, said before the viewer can act; marks made while it is said are ignored. By default the step's line. |
+| `say` | The instruction, said before the viewer can act; marks made while it is said are ignored. By default the step's line. The step's line is not said while the viewer does the step. |
 | `targets` | The selection a right mark may take, evaluated as the step opens. Required. |
-| `need` | How many right marks complete the step. By default 1 for `stroke` and every target for `tap`. |
+| `need` | How many targets the viewer's right marks take to complete the step. By default 1 for `stroke` and every target for `tap`, and never more than there are targets. A step with no targets is done as it opens. |
 | `many` | `true` if one stroke may take several targets. By default `false`. |
 | `order` | Selections that must be marked in this order: `["cten", "cone"]` asks for tens first. |
-| `bind` | A `vars` name, set to the index of the instance the first right mark takes. |
-| `keep` | `true` if the viewer's stroke stays in the drawing, in the role `ink`; otherwise it fades. |
+| `bind` | A `vars` name, set to the index of the instance the first right mark takes (0 for an element without `repeat`). The value is taken as the one the name starts with, for the whole of do it with me, so that everything that names it is drawn from the instance the viewer took; what is shown before the mark should not depend on it. |
+| `keep` | `true` if the viewer's stroke, when it is a right mark, stays in the drawing for the rest of do it with me, drawn over the picture in the role `ink`; otherwise it fades. |
 | `ink` | The role of a kept stroke. By default `pencil`. |
-| `tally` | A role: the player shows how many right marks have been made, of `need`, in that role. |
+| `tally` | A role: the player shows how many targets have been taken, of `need`, in that role. |
 | `pad` | How far round a target's bounds a tap still counts. By default 8. |
-| `begin` | An action of the step, played as the step opens, which the viewer's marks wait for. |
+| `begin` | An action of the step, played as the step opens, once the instruction has been said, which the viewer's marks wait for. The step's marks (section 12.7) play with it, so that the digit the step acts on is marked while the viewer acts. |
 | `then` | What a right mark plays (section 15.3). |
 | `done` | When `need` is reached: an entry, said; or an array of action names of the step, played (section 15.3). |
 | `interrupts` | `true` if a line said on a mark cuts off the one before, as in counting by touch. |
@@ -1665,29 +1668,37 @@ A step with `act` has no shot that is tilted or on a plane, in its `shot`, its `
 a touch is read on the flat drawing, and a player reads it through a camera that is not tilted. A
 shot with `follow` has neither a `tilt` nor a `plane` other than the ground. Each is a `capability` finding.
 
-While the viewer acts, the camera holds `doShot`, or the step's `shot`. A `frame` among the actions
-that a right mark or `done` plays (section 15.3) moves the camera as in the watched part, and the next
-mark is read once it has landed.
+While the viewer acts, the camera holds `doShot`, or the step's `shot`. The camera's lead to the
+step's shot (section 12.5) is played while the instruction is said. Where `doShot` differs, the
+camera moves on to it once what the step opens with has played, and is there before the first mark
+is read; a step that opens with nothing has its lead go to `doShot` directly. A `frame` among the
+actions that a right mark or `done` plays (section 15.3) moves the camera as in the watched part,
+and the next mark is read once it has landed.
 
 ### 15.3 Right marks
 
 A mark is *right* when it takes a target that has not been taken, in the order `order` requires.
-A mark on a target already taken is ignored. On each right mark:
+A mark on a target already taken, and on no other target, is ignored. What a right mark plays,
+`then`, begins once what the mark before began has ended, and the step's clock runs on from there:
 
 - `"watch"`: the step's own actions play from the current state, with any `bind` already set, and
   the step is done when they end.
-- the name of an `each` of the step: the next iteration of that `each` runs (`i` is the number of
-  right marks made before this one), with the taken instance as its current instance.
-- the name of another action of the step: that action runs with the taken instance as its target.
-- an action object (of the kinds allowed in an `each`'s `then`): it runs with the taken instance
-  as its target.
+- the name of an `each` of the step: the next iteration of that `each` runs, with the taken instance
+  as its current instance and `i` the number of targets taken before it. A stroke that takes several
+  runs one iteration for each, in turn.
+- the name of another action of the step: that action runs, from the moment of the mark and not at
+  its own `at`, with the instances the mark took as its targets.
+- an action object (of the kinds allowed in an `each`'s `then`): it runs with the instances the mark
+  took as its targets, timed from the moment of the mark, with `i` the number of targets taken before.
 
 When the step is done, a `done` line is said after any motion begun by the last mark ends; `done`
 actions play in their own timing, with `start()` and `end()` of any action not among them taken as
 the moment the step was done.
 
 A tap is a mark that moves less than 14 units and ends within 0.6 seconds; any other mark is a
-stroke. A tap takes a target when it lies inside the target's bounds grown by `pad`. A stroke takes
+stroke. A tap takes a target when it lies inside the target's bounds grown by `pad`, and, where it
+lies inside several, the one whose middle is nearest. The bounds are those the targets have as the
+step opens (section 9.1). A stroke takes
 a target when, with the target's bounds grown by 4, the length of the stroke inside them is at
 least 0.6 times the target's shorter side, and the stroke reaches at least half way across the
 target's width or along half its height. When several targets qualify, the one the stroke runs
@@ -1706,9 +1717,13 @@ through furthest is taken, and, with `many`, also those it runs through at least
 | `order` | A mark on a target out of the order `order` asks for. |
 | any other key | A selection: a mark that would take one of its instances, such as a one where a ten is asked for. |
 
-Selection keys are tried first and must select disjoint instances. A miss with no line repeats the
-instruction. A miss is never met with a sound or mark of failure; after a second miss, a player
-offers to show the step.
+A mark of the wrong kind is a `tap` or `stroke` miss wherever it is made. A mark of the right kind
+that takes a target is an `order` miss if it breaks `order`, a `tooMany` miss if it takes more than
+the step still needs, and otherwise right. A mark that takes no target, and is not on one already
+taken, is tried against the selection keys, in the document's order, before it is `nothing`; they
+must select disjoint instances. A miss with no line repeats the instruction. A miss is never met
+with a sound or mark of failure; after a second miss on a step, a player offers to show the step,
+and showing it plays it as in the watched part.
 
 ### 15.5 `try`
 
@@ -1741,6 +1756,16 @@ picture holds still while a goal's line is said.
 `why` has `say` (required), `actions` and `hold`. It is offered only while its step is paused. It
 plays over the step's still picture as a step would, and when it is closed the step's picture and
 line return as they were. It is not a step, and its effects do not last.
+
+### 15.8 The player in this repository
+
+The package's guided player plays a document's watched part, do it with me with both inputs, and try
+one, on the problems section 5.5 picks. The app that plays it says how many times the viewer has
+done the explainer, and the viewer does that many of the last steps that can be done. It does not
+yet play What if? (section 15.6) or `why` (section 15.7), and it refuses a document whose `tally`
+names a role that is not an operation's. It does not play do it with me in a wording that lacks the
+entries do it with me says (section 14.5), nor with the `skippable` playback, which plays only the
+watched part (section 17).
 
 ## 16. Style
 

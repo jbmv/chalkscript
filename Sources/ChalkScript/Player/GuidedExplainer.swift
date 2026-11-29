@@ -56,6 +56,9 @@
 //
 // Lines are `Line`s from the explainer's wording, which the app fills;
 // the package owns no strings. The player's own controls come from `GuidedLabels`.
+//
+// An explainer document needs none of this: `GuidedDocument` (DocumentGuided.swift) conforms one
+// to this protocol, playing do it with me from the steps that have `act` (EXP-14, EXP-19).
 
 import CoreGraphics
 import Foundation

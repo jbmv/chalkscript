@@ -1,0 +1,877 @@
+import CoreGraphics
+import Foundation
+
+// A document's do it with me (EXP-14, section 15 of the format's reference), played by
+// `GuidedPlayer` through `GuidedDocument`, which conforms to `GuidedExplainer` as the explainers
+// written in Swift do.
+//
+// A step the viewer does is resolved, like any step, from the document: what its `act` takes is
+// evaluated as the step opens, and the step's timeline is made of what the viewer's marks play,
+// one part after another (`ResolvedAct.segments`): its opening (the step's marks and `begin`, and
+// the camera's move to `doShot`), then what each right mark plays, then what `done` plays. The
+// document is resolved again after each right mark, with the instances the marks took, so that
+// later steps select and draw what the viewer chose.
+
+// MARK: what the viewer has done
+
+/// What the viewer has done in do it with me on one document and problem: for each step they do,
+/// by name, the instances their right marks took and whether the step is done.
+struct GuidedRecord: Hashable, Sendable {
+    var steps: [String: StepRecord] = [:]
+
+    /// The `vars` values that the steps' `bind` set, by name.
+    var binds: [String: Double] {
+        var out: [String: Double] = [:]
+        for s in steps.values { if let b = s.bind { out[b.name] = b.value } }
+        return out
+    }
+}
+
+/// One step the viewer does.
+struct StepRecord: Hashable, Sendable {
+    struct Bind: Hashable, Sendable {
+        var name: String
+        var value: Double
+    }
+
+    /// The instances each right mark took, in the order the marks were made.
+    var marks: [[DocumentInstance]] = []
+    var bind: Bind?
+    var done = false
+
+    var taken: [DocumentInstance] { marks.flatMap { $0 } }
+}
+
+/// A step's `act` evaluated as the step opens (section 15.2), and, on a step the viewer does, the
+/// moments on the step's clock at which each part of what it plays ends.
+struct ResolvedAct: Sendable {
+    enum Input: String, Sendable { case stroke, tap }
+
+    enum Then: Equatable, Sendable {
+        case watch
+        /// An action of the step, or an `each` of it.
+        case action(String)
+        /// The action object at `then`.
+        case object
+        case nothing
+    }
+
+    enum Done: Equatable, Sendable {
+        case line(String)
+        case actions([String])
+        case nothing
+    }
+
+    struct Miss: Sendable {
+        var key: String
+        var line: Line?
+        /// The instances a selection key selects; nil for the other kinds.
+        var instances: [DocumentInstance]?
+    }
+
+    /// The JSON Pointer of the `act`.
+    var path: String
+    var input: Input
+    var instruction: Line
+    var targets: [DocumentInstance]
+    /// The bounds of the targets and of the instances of the selection keys, in the drawing's units.
+    var bounds: [DocumentInstance: CGRect]
+    var need: Int
+    var many: Bool
+    var order: [[DocumentInstance]]
+    var bind: String?
+    var keep: Bool
+    var ink: String
+    var tally: String?
+    var pad: Double
+    var interrupts: Bool
+    var begin: String?
+    var then: Then
+    var done: Done
+    var misses: [Miss]
+    /// The `tooMany` line for each number of right marks still needed (`left`).
+    var tooMany: [Int: Line]
+    /// The camera's lead, which the player plays while it says the instruction.
+    var lead: Double = 0
+    /// On a step the viewer does: when its opening ends, then when what each right mark plays ends,
+    /// then, once the step is done, when what `done` plays ends.
+    var segments: [Double] = []
+
+    /// The kinds of miss that are not selections (section 15.4).
+    static let missKinds: Set<String> = ["tap", "stroke", "nothing", "tooMany", "order"]
+
+    /// The time between one part of a step the viewer does and the next, so that what a part says
+    /// at its end is never taken for what the next says as it begins.
+    static let partGap = 0.0001
+}
+
+/// A step the viewer does, resolved: its actions, the lines its `done` says, the ends of its
+/// parts on the step's own timeline, and the shot it opens in.
+struct DoingStep {
+    var actions: [ResolvedAction]
+    var lines: [ResolvedLine]
+    var segments: [Double]
+    var shot: String?
+}
+
+extension Resolver {
+    /// The step's `act` at `path`, evaluated with what the steps before it have left.
+    func resolveAct(_ o: JSONObject, path ap: String, stepLine: String, sayPath: String) throws(EvalFailure) -> ResolvedAct {
+        let input: ResolvedAct.Input = o["input"]?.string == "tap" ? .tap : .stroke
+        let instruction: FilledEntry
+        if let say = o["say"]?.string { instruction = try fill(say, at: ap + "/say") } else { instruction = try fill(stepLine, at: sayPath) }
+        let targets = try selection(ap + "/targets").instances.map(\.whole)
+        var need = input == .stroke ? 1 : targets.count
+        if doc.expressions[ap + "/need"] != nil {
+            let n = try number(ap + "/need", what: "need")
+            guard n >= 0, n == n.rounded() else { throw EvalFailure(path: ap + "/need", message: "need is \(Canonical.number(n)), not a whole number of at least 0") }
+            need = Int(n)
+        }
+        // A step can never take more marks than it has targets.
+        need = min(need, targets.count)
+        var order: [[DocumentInstance]] = []
+        for k in 0..<(o["order"]?.array?.count ?? 0) { order.append(try selection(ap + "/order/\(k)").instances.map(\.whole)) }
+        var bounds: [DocumentInstance: CGRect] = [:]
+        for t in targets { bounds[t] = try self.bounds(t) }
+        var misses: [ResolvedAct.Miss] = []
+        var tooMany: [Int: Line] = [:]
+        for (key, v) in o["misses"]?.object?.entries ?? [] {
+            let mp = DocumentPath.join(ap, "misses", key)
+            guard let name = v.string else { continue }
+            var miss = ResolvedAct.Miss(key: key, line: nil, instances: nil)
+            if key == "tooMany" {
+                for left in 1...max(1, need) {
+                    locals.append(["left": .number(Double(left))])
+                    defer { locals.removeLast() }
+                    tooMany[left] = try fill(name, at: mp).line
+                }
+            } else {
+                miss.line = try fill(name, at: mp).line
+            }
+            if !ResolvedAct.missKinds.contains(key) {
+                let selected = try selection(mp).instances.map(\.whole)
+                for i in selected where bounds[i] == nil { bounds[i] = try self.bounds(i) }
+                miss.instances = selected
+            }
+            misses.append(miss)
+        }
+        let then: ResolvedAct.Then =
+            switch o["then"] {
+            case .string("watch")?: .watch
+            case let .string(name)?: .action(name)
+            case .object?: .object
+            default: .nothing
+            }
+        // The player's tally is drawn in an operation's colour (`Tally.op`), and it draws no other.
+        if let role = o["tally"]?.string, ExplainerOperation(rawValue: role) == nil {
+            throw EvalFailure(
+                path: ap + "/tally", message: "this player shows a tally in an operation's role only, and '\(role)' is not one", code: .capability)
+        }
+        var done = ResolvedAct.Done.nothing
+        if let line = o["done"]?.string {
+            done = .line(line)
+        } else if let list = o["done"]?.array {
+            done = .actions(list.compactMap(\.string))
+        }
+        return ResolvedAct(
+            path: ap, input: input, instruction: instruction.line, targets: targets, bounds: bounds, need: need, many: o["many"] == .bool(true),
+            order: order, bind: o["bind"]?.string, keep: o["keep"] == .bool(true), ink: o["ink"]?.string ?? "pencil", tally: o["tally"]?.string,
+            pad: try number(ap + "/pad", default: 8, what: "pad"), interrupts: o["interrupts"] == .bool(true), begin: o["begin"]?.string,
+            then: then, done: done, misses: misses, tooMany: tooMany)
+    }
+
+    /// The step the viewer does, as far as `record` holds (section 15.3): its opening, what each right
+    /// mark plays, and what `done` plays once the step is done, one after another, on the step's own
+    /// timeline. `names` are the step's actions in the document's order, already in `stepActions`.
+    func resolveDoing(
+        _ act: ResolvedAct, record: StepRecord, names: [String], stepPath: String, shot: String?, doShot: String?
+    ) throws(EvalFailure) -> DoingStep {
+        var out: [ResolvedAction] = []
+        var lines: [ResolvedLine] = []
+        var segments: [Double] = []
+        var shot = shot
+        let gap = ResolvedAct.partGap
+
+        // The opening: the step's marks, so the digit it acts on is marked (EXP-5), and its `begin`.
+        let opening = names.filter { stepActions[$0]?.action["mark"] == .bool(true) || $0 == act.begin }
+        for k in timingOrder(opening) { _ = try resolveTopLevel(k) }
+        let opened = opening.compactMap { resolvedActions[$0] }
+        out += opened
+        var t = opened.map(\.end).max() ?? 0
+        if let doShot, doShot != shot {
+            if opened.isEmpty {
+                // Nothing to play first: the camera's lead goes to the shot the viewer acts in.
+                shot = doShot
+            } else {
+                out.append(ResolvedAction(
+                    name: "doShot", path: stepPath + "/doShot", verb: "frame", targets: [], start: t, duration: cameraDuration, stagger: 0,
+                    reverse: false, fade: 0, end: t + cameraDuration, ease: cameraEasing, mark: false, waitsForVoice: false, starts: [], text: nil,
+                    iterations: [], shot: doShot))
+                t += cameraDuration
+            }
+        }
+        segments.append(t)
+
+        // Each right mark (section 15.3); `i` is the number of instances taken before.
+        var count = 0
+        for taken in record.marks {
+            t += gap
+            switch act.then {
+            case .watch:
+                resolvedActions = [:]
+                notRunning = []
+                for k in timingOrder(names) { _ = try resolveTopLevel(k) }
+                let begun = t
+                for a in names.compactMap({ resolvedActions[$0] }) {
+                    let x = Self.retime(a, pace: 1, lead: begun)
+                    out.append(x)
+                    t = max(t, x.end)
+                }
+                count += taken.count
+            case let .action(name):
+                guard let (o, p) = stepActions[name] else { break }
+                if o["do"]?.string == "each" {
+                    guard try truth(p + "/when") else {
+                        count += taken.count
+                        break
+                    }
+                    for h in taken {
+                        var l: [String: DocumentValue] = ["i": .number(Double(count))]
+                        let lets = o["let"]?.object ?? JSONObject()
+                        for key in letOrder(lets, p) { l[key] = try eval(DocumentPath.join(p, "let", key), locals: l) }
+                        var inner: [ResolvedAction] = []
+                        var end = t
+                        for (key, v) in o["then"]?.object?.entries ?? [] {
+                            let ip = DocumentPath.join(p, "then", key)
+                            if let a = try resolveAction(key, v.object ?? JSONObject(), ip, iterationStart: t, current: h, locals: l) {
+                                inner.append(a)
+                                end = max(end, a.end)
+                            }
+                        }
+                        out.append(ResolvedAction(
+                            name: name, path: p, verb: "each", targets: [h], start: t, duration: 0, stagger: 0, reverse: false, fade: 0, end: end,
+                            ease: nil, mark: false, waitsForVoice: false, starts: [t], text: nil,
+                            iterations: [ResolvedIteration(index: count, instance: h, start: t, locals: l, actions: inner)]))
+                        t = end
+                        count += 1
+                    }
+                } else {
+                    if let a = try resolveAction(name, o, p, iterationStart: nil, current: nil, locals: [:], taken: taken, startsAt: t) {
+                        out.append(a)
+                        t = max(t, a.end)
+                    }
+                    count += taken.count
+                }
+            case .object:
+                let o = doc.json.value(at: act.path + "/then")?.object ?? JSONObject()
+                let l: [String: DocumentValue] = ["i": .number(Double(count))]
+                if let a = try resolveAction("then", o, act.path + "/then", iterationStart: t, current: nil, locals: l, taken: taken) {
+                    out.append(a)
+                    t = max(t, a.end)
+                }
+                count += taken.count
+            case .nothing:
+                count += taken.count
+            }
+            segments.append(t)
+        }
+
+        // Done: a line said once what the last mark began has ended, or actions in their own timing,
+        // with start() and end() of every other action of the step taken as the moment it was done.
+        if record.done {
+            t += gap
+            let doneAt = t
+            switch act.done {
+            case let .line(name):
+                let e = try fill(name, at: act.path + "/done")
+                lines.append(ResolvedLine(time: doneAt, entry: e, caption: true, spoken: e.spoken != nil, count: false, action: act.path + "/done"))
+            case let .actions(list):
+                resolvedActions = [:]
+                notRunning = []
+                for n in names where !list.contains(n) {
+                    resolvedActions[n] = ResolvedAction(
+                        name: n, path: stepActions[n]?.path ?? "", verb: "", targets: [], start: doneAt, duration: 0, stagger: 0, reverse: false,
+                        fade: 0, end: doneAt, ease: nil, mark: false, waitsForVoice: false, starts: [], text: nil, iterations: [])
+                }
+                for k in timingOrder(list) { _ = try resolveTopLevel(k) }
+                for n in list {
+                    guard let a = resolvedActions[n] else { continue }
+                    out.append(a)
+                    t = max(t, a.end)
+                }
+            case .nothing:
+                break
+            }
+            segments.append(t)
+        }
+        return DoingStep(actions: out, lines: lines, segments: segments, shot: shot)
+    }
+}
+
+// MARK: the problems of a kind
+
+extension ExplainerDocument {
+    /// The problems of the same kind as `problem` that do it with me and try one are played on
+    /// (EXP-3, section 5.5): both are `problem` itself when the document has no `kind` or no other
+    /// problem is of its kind.
+    public func problemsOfKind(_ problem: [String: DocumentValue]) -> (doWithMe: [String: DocumentValue], tryOne: [String: DocumentValue]) {
+        guard let kind = root["kind"]?.object else { return (problem, problem) }
+        let order = parameterOrder
+        let params = root["params"]?.object ?? JSONObject()
+        let same = (kind["same"]?.array ?? []).indices.map { "/kind/same/\($0)" }
+        let differ = (kind["differ"]?.array ?? []).indices.map { "/kind/differ/\($0)" }
+        let near = (kind["near"]?.object?.entries ?? []).compactMap { e -> (String, Double)? in
+            if case let .number(n) = e.value { return (e.key, n) }
+            return nil
+        }
+        let wording = wordings.first ?? ""
+        func scope(_ p: [String: DocumentValue]) -> Resolver {
+            Resolver(self, problem: p, layout: "stage", area: nil, wording: wording, locale: sourceLocale, playback: DocumentPlayback())
+        }
+        func values(_ r: Resolver, _ paths: [String]) -> [DocumentValue?] { paths.map { try? r.evalIsolated($0) } }
+        func number(_ r: Resolver, _ name: String) -> Double? {
+            if case let .number(n)? = try? r.value(of: name) { return n }
+            return nil
+        }
+        let own = scope(problem)
+        let ownSame = values(own, same)
+        let ownDiffer = values(own, differ)
+        let ownNear = near.map { number(own, $0.0) }
+
+        // The search space, in parameter order (section 5.1), each parameter over its `search` range.
+        var candidates: [[String: DocumentValue]] = []
+        var current: [String: DocumentValue] = [:]
+        var tooMany = false
+        func range(_ name: String) -> [DocumentValue] {
+            guard let p = params[name]?.object else { return [] }
+            switch p["type"]?.string {
+            case "bool": return [.truth(false), .truth(true)]
+            case "choice": return p["values"]?.array?.compactMap { DocumentValue(json: $0) } ?? []
+            default:
+                let eval = Evaluator(scope: ProblemCheck.BoundsScope(values: current))
+                let base = kind["search"]?[name] != nil ? DocumentPath.join("/kind/search", name) : DocumentPath.join("/params", name)
+                let (lo, hi) = kind["search"]?[name] != nil ? (base + "/0", base + "/1") : (base + "/min", base + "/max")
+                guard let a = expressions[lo].flatMap({ try? eval.evaluate($0) }), let b = expressions[hi].flatMap({ try? eval.evaluate($0) }),
+                    case let .number(x) = a, case let .number(y) = b
+                else { return [] }
+                let from = Int(x.rounded(.up))
+                let to = Int(y.rounded(.down))
+                return from <= to ? (from...to).map { .number(Double($0)) } : []
+            }
+        }
+        func visit(_ k: Int) {
+            guard !tooMany else { return }
+            if k == order.count {
+                guard check(problem: current).isEmpty else { return }
+                let r = scope(current)
+                guard values(r, same) == ownSame else { return }
+                let theirs = values(r, differ)
+                guard zip(theirs, ownDiffer).allSatisfy({ $0 != $1 }) else { return }
+                for ((name, distance), mine) in zip(near, ownNear) {
+                    guard let mine, let n = number(r, name), abs(n - mine) <= distance else { return }
+                }
+                candidates.append(current)
+                if candidates.count > 100_000 { tooMany = true }
+                return
+            }
+            for v in range(order[k]) {
+                current[order[k]] = v
+                visit(k + 1)
+            }
+            current[order[k]] = nil
+        }
+        visit(0)
+        guard !candidates.isEmpty, !tooMany else { return (problem, problem) }
+
+        // The pick (section 5.5): h from the problem's values and the weights, taken cyclically.
+        let weights = [31, 17, 13, 11, 7, 5, 3, 2]
+        var h = 0
+        for (j, name) in order.enumerated() {
+            let v: Int
+            switch problem[name] {
+            case let .truth(b)?: v = b ? 1 : 0
+            case let .number(n)?: v = Int(n)
+            case let x?:
+                let choices = params[name]?["values"]?.array?.compactMap { DocumentValue(json: $0) } ?? []
+                v = choices.firstIndex(of: x) ?? 0
+            case nil: v = 0
+            }
+            h += v * weights[j % weights.count]
+        }
+        func pick(_ k: Int) -> [String: DocumentValue] {
+            let n = candidates.count
+            return candidates[((h + 97 * k) % n + n) % n]
+        }
+        let first = pick(1)
+        let firstDiffer = values(scope(first), differ)
+        for k in 2...39 {
+            let c = pick(k)
+            if zip(values(scope(c), differ), firstDiffer).allSatisfy({ $0 != $1 }) { return (first, c) }
+        }
+        return (first, first)
+    }
+}
+
+// MARK: the guided explainer
+
+/// A document's child version (EXP-8, EXP-14): its watched part, and do it with me played from the
+/// steps that have `act` (section 15), for `GuidedPlayer`. What if? and Why? are not played, and try
+/// one shows the document's `try` (section 15.5).
+///
+/// Each mark is read against the bounds of the step's targets as the step opens (section 15.3).
+/// The document is resolved again for each new record of right marks, so that the instances the
+/// viewer took are those later steps select and draw; the resolutions are kept, so a picture is
+/// drawn without resolving again.
+public struct GuidedDocument: GuidedExplainer {
+    /// Where the child version is: the viewer's record, and the step it is before or in.
+    public struct State: Equatable, Sendable {
+        var record = GuidedRecord()
+        var step = 0
+        /// How much of step `step` has been played while the viewer does it: 0 once the camera has
+        /// framed it, and n once its first n parts have played (`ResolvedAct.segments`); nil before it.
+        var played: Int?
+        /// The viewer's strokes kept in the drawing (`keep`).
+        var strokes: [Kept] = []
+    }
+
+    /// A stroke of the viewer's kept in the drawing, in the drawing's units, with the step it was
+    /// made on and its role.
+    struct Kept: Equatable, Sendable {
+        var step: Int
+        var points: [CGPoint]
+        var ink: String
+    }
+
+    /// The document resolved for the guided parts, before the viewer has done anything: its
+    /// watched part is the one `DocumentExplainer` plays.
+    public let explainer: DocumentExplainer
+    public let tryOne: (line: Line, scene: Scene)
+    let document: ExplainerDocument
+    let playback: DocumentPlayback
+    let area: CGSize?
+    let resolutions: Resolutions
+
+    /// - Parameters:
+    ///   - wording: nil takes the wording the document suggests for paced playback, or else its first.
+    ///   - area: the drawing area, in points; nil is the stage.
+    /// - Throws: `DocumentRefusal` as `DocumentExplainer` does, and when the playback is skippable,
+    ///   which plays only the watched part, or the wording lacks entries that do it with me says.
+    public init(
+        document: ExplainerDocument, problem: [String: DocumentValue], wording: String? = nil, locale: String? = nil,
+        playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil
+    ) throws(DocumentRefusal) {
+        if playback.control == .skippable {
+            throw DocumentRefusal(findings: [.error(.capability, "", "the skippable playback plays only the watched part (section 17)")])
+        }
+        let w = wording ?? document.suggestedWording(for: playback.control) ?? document.wordings.first ?? ""
+        if let coverage = document.coverage.first(where: { $0.locale == document.sourceLocale && $0.wording == w }),
+            let missing = coverage.missing[.guided]
+        {
+            throw DocumentRefusal(findings: [
+                .error(.wording, DocumentPath.join("/wording", document.sourceLocale, w), "wording \(w) cannot play do it with me: it has no entry " + missing.joined(separator: ", "))
+            ])
+        }
+        let base = try DocumentExplainer(
+            document: document, problem: problem, wording: w, locale: locale, playback: playback, area: area, guided: GuidedRecord())
+        self.explainer = base
+        self.document = document
+        self.playback = playback
+        self.area = area
+        self.resolutions = Resolutions(base)
+        self.tryOne = try Self.tryOne(base)
+        try checkRightPath()
+    }
+
+    /// Resolves the document with every step the viewer can do done right, each as it opens after
+    /// the ones before, so that a document that cannot be played that way is refused here and not
+    /// part way through do it with me.
+    func checkRightPath() throws(DocumentRefusal) {
+        var record = GuidedRecord()
+        for (k, step) in explainer.resolved.steps.enumerated() where step.act != nil {
+            record.steps[step.name] = StepRecord()
+            let opened = try resolution(record)
+            guard let act = opened.resolved.steps[k].act else { continue }
+            record.steps[step.name] = Self.rightMarks(act)
+            _ = try resolution(record)
+        }
+    }
+
+    /// The document resolved with `record`, kept for later, or the refusal that resolving it gives.
+    func resolution(_ record: GuidedRecord) throws(DocumentRefusal) -> DocumentExplainer {
+        let e = try DocumentExplainer(
+            document: document, problem: explainer.problem, wording: explainer.resolved.wording, locale: explainer.resolved.locale,
+            playback: playback, area: area, guided: record)
+        resolutions.keep(e, for: record)
+        return e
+    }
+
+    /// The child version of `document` on `problem` and two other problems of its kind (EXP-3,
+    /// section 5.5): `problem` is watched, the first other is done with the viewer, the second
+    /// tried alone.
+    public static func lesson(
+        document: ExplainerDocument, watching problem: [String: DocumentValue], wording: String? = nil, locale: String? = nil,
+        playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil
+    ) throws(DocumentRefusal) -> GuidedLesson<GuidedDocument> {
+        let others = document.problemsOfKind(problem)
+        func make(_ p: [String: DocumentValue]) throws(DocumentRefusal) -> GuidedDocument {
+            try GuidedDocument(document: document, problem: p, wording: wording, locale: locale, playback: playback, area: area)
+        }
+        return GuidedLesson(watch: try make(problem), doWithMe: try make(others.doWithMe), tryOne: try make(others.tryOne))
+    }
+
+    public var problem: [String: DocumentValue] { explainer.problem }
+
+    /// The document resolved with `record`, made once for each record.
+    func played(_ record: GuidedRecord) -> DocumentExplainer { resolutions.explainer(for: record, document: document, playback: playback, area: area) }
+
+    func name(_ step: Int) -> String { explainer.resolved.steps[step].name }
+
+    // MARK: GuidedExplainer
+
+    public var guidedSteps: [GuidedStep] {
+        // A step marked `counts` holds for its line by itself (section 17), so the player need not.
+        explainer.resolved.steps.map { GuidedStep($0.name, doable: $0.act != nil) }
+    }
+
+    public var start: State { State() }
+
+    public func intro(_ part: GuidedPart) -> Line {
+        part == .doWithMe ? explainer.resolved.guidedIntro?.line ?? explainer.intro : explainer.intro
+    }
+
+    public func picture(_ state: State, marking step: Int?) -> Scene {
+        let e = played(state.record)
+        let k = state.step
+        let scene: Scene
+        if let n = state.played, k < e.resolved.steps.count {
+            scene = e.scene(step: k, at: time(e, k, n))
+        } else if let step, step == k - 1 {
+            scene = e.still(after: step)
+        } else {
+            scene = before(e, k)
+        }
+        return kept(scene, state.strokes, e)
+    }
+
+    public func watch(_ step: Int, from state: State) -> (state: State, motion: Motion) {
+        // Show me on a step the viewer was doing: the step as watched, from the camera's framing.
+        let framed = state.step == step && state.played != nil
+        var s = settled(state, at: step)
+        s.record.steps[name(step)] = nil
+        s.strokes.removeAll { $0.step == step }
+        let e = played(s.record)
+        let from = framed ? e.resolved.steps[step].lead : 0
+        let motion = segment(e, step, from: from, to: e.resolved.steps[step].duration, said: .all, strokes: s.strokes)
+        s.step = step + 1
+        s.played = nil
+        return (s, motion)
+    }
+
+    public func instruction(_ step: Int, _ state: State) -> Line {
+        let e = played(settled(state, at: step).record)
+        return e.resolved.steps[step].act?.instruction ?? e.resolved.steps[step].line.line
+    }
+
+    public func approach(_ step: Int, _ state: State) -> (state: State, motion: Motion)? {
+        if state.step == step && state.played != nil { return nil }
+        let s = opened(state, at: step)
+        let e = played(s.record)
+        guard let act = e.resolved.steps[step].act, act.lead > 0 else { return nil }
+        var framed = s
+        framed.played = 0
+        return (framed, segment(e, step, from: 0, to: act.lead, said: .none, strokes: s.strokes))
+    }
+
+    public func begin(_ step: Int, _ state: State) -> Reaction<State> {
+        var s = opened(state, at: step)
+        var e = played(s.record)
+        guard let act0 = e.resolved.steps[step].act else { return .ignored(s) }
+        let from = s.played.map { time(e, step, $0) } ?? 0
+        let finished = act0.need == 0
+        if finished {
+            // Nothing to take: the step is done as it opens.
+            s.record.steps[name(step)]?.done = true
+            e = played(s.record)
+        }
+        guard let act = e.resolved.steps[step].act else { return .ignored(s) }
+        s.played = act.segments.count
+        let opening = segment(e, step, from: from, to: act.segments.last ?? from, said: .fromStart, strokes: s.strokes)
+        let plays = opening.script.duration > 1e-9 || !opening.script.events.isEmpty
+        return Reaction(s, motion: plays ? opening : nil, note: .clear, tally: tally(act, 0), finished: finished)
+    }
+
+    public func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State> {
+        let key = name(step)
+        guard state.step == step, let n = state.played, var record = state.record.steps[key], !record.done else { return .ignored(state) }
+        let e = played(state.record)
+        guard let act = e.resolved.steps[step].act else { return .ignored(state) }
+        switch Self.reading(mark, act, taken: record.taken) {
+        case .ignored:
+            return .ignored(state)
+        case let .miss(line):
+            return Reaction(state, note: .miss(line))
+        case let .took(hit):
+            if record.marks.isEmpty, let bind = act.bind, let first = hit.first {
+                record.bind = StepRecord.Bind(name: bind, value: Double(first.index ?? 0))
+            }
+            record.marks.append(hit)
+            record.done = act.then == .watch || record.taken.count >= act.need
+            var s = state
+            s.record.steps[key] = record
+            var kept = false
+            if act.keep, case let .stroke(points) = mark {
+                s.strokes.append(Kept(step: step, points: points, ink: act.ink))
+                kept = true
+            }
+            let e1 = played(s.record)
+            guard let act1 = e1.resolved.steps[step].act else { return .ignored(state) }
+            let from = time(e1, step, n)
+            s.played = act1.segments.count
+            return Reaction(
+                s, motion: segment(e1, step, from: from, to: act1.segments.last ?? from, said: .afterStart, strokes: s.strokes),
+                interrupts: act.interrupts, note: .clear, tally: tally(act1, record.taken.count), keepsStroke: kept, finished: record.done)
+        }
+    }
+
+    /// What the step says, after its instruction and its opening, when the viewer's marks are
+    /// right: the targets taken one at a time, in the order the step asks for.
+    public func doneLines(_ step: Int, _ state: State) -> [Line] {
+        var s = opened(state, at: step)
+        let key = name(step)
+        guard let act = played(s.record).resolved.steps[step].act else { return [] }
+        s.record.steps[key] = Self.rightMarks(act)
+        let e = played(s.record)
+        guard let done = e.resolved.steps[step].act, let from = done.segments.first, let to = done.segments.last else { return [] }
+        return segment(e, step, from: from, to: to, said: .afterStart, strokes: []).said
+    }
+
+    public func laidOut(for area: CGSize) -> GuidedDocument {
+        (try? GuidedDocument(
+            document: document, problem: explainer.problem, wording: explainer.resolved.wording, locale: explainer.resolved.locale,
+            playback: playback, area: area)) ?? self
+    }
+
+    // MARK: reading a mark
+
+    enum Reading: Equatable {
+        case ignored
+        case miss(Line)
+        case took([DocumentInstance])
+    }
+
+    /// What `mark` does on a step whose targets in `taken` have been taken (sections 15.3 and 15.4).
+    static func reading(_ mark: Mark, _ act: ResolvedAct, taken: [DocumentInstance]) -> Reading {
+        func line(_ key: String) -> Line { act.misses.first { $0.key == key }?.line ?? act.instruction }
+        switch (mark, act.input) {
+        case (.tap, .stroke): return .miss(line("tap"))
+        case (.stroke, .tap): return .miss(line("stroke"))
+        default: break
+        }
+        // The instances of `among` the mark takes: for a stroke, the one it runs through furthest
+        // first, and with `many` the others it runs through far enough.
+        func takes(_ among: [DocumentInstance]) -> [DocumentInstance] {
+            let known = among.filter { act.bounds[$0] != nil }
+            let rects = known.map { act.bounds[$0]! }
+            switch mark {
+            case let .tap(p):
+                let hit = known.indices.filter { MarkGeometry.inside(p, rects[$0], pad: CGFloat(act.pad)) }
+                let nearest = hit.min { hypot(rects[$0].midX - p.x, rects[$0].midY - p.y) < hypot(rects[$1].midX - p.x, rects[$1].midY - p.y) }
+                return nearest.map { [known[$0]] } ?? []
+            case let .stroke(points):
+                let crossed = MarkGeometry.crossed(points, among: rects).map { known[$0] }
+                return act.many ? crossed : Array(crossed.prefix(1))
+            }
+        }
+        let hit = takes(act.targets.filter { !taken.contains($0) })
+        if !hit.isEmpty {
+            var have = Set(taken)
+            for h in hit {
+                if let j = act.order.firstIndex(where: { $0.contains(h) }) {
+                    let before = act.order[..<j].joined().filter { act.targets.contains($0) }
+                    if !before.allSatisfy(have.contains) { return .miss(line("order")) }
+                }
+                have.insert(h)
+            }
+            let left = act.need - taken.count
+            if hit.count > left { return .miss(act.tooMany[left] ?? line("tooMany")) }
+            return .took(hit)
+        }
+        if !takes(taken).isEmpty { return .ignored }
+        for miss in act.misses {
+            guard let instances = miss.instances, !takes(instances).isEmpty else { continue }
+            return .miss(miss.line ?? act.instruction)
+        }
+        return .miss(line("nothing"))
+    }
+
+    /// The marks of a viewer whose marks are all right, one target each: in the order `order` asks
+    /// for, then the rest, up to `need`; one mark when a right mark plays the step as watched.
+    static func rightMarks(_ act: ResolvedAct) -> StepRecord {
+        var path: [DocumentInstance] = []
+        for t in act.order.joined() + act.targets where act.targets.contains(t) && !path.contains(t) { path.append(t) }
+        var record = StepRecord()
+        for t in path.prefix(act.then == .watch ? min(1, act.need) : act.need) {
+            if record.marks.isEmpty, let bind = act.bind { record.bind = StepRecord.Bind(name: bind, value: Double(t.index ?? 0)) }
+            record.marks.append([t])
+        }
+        record.done = true
+        return record
+    }
+
+    // MARK: the timeline of a step the viewer does
+
+    /// `state` as it is before step `step`: after a step the viewer did, or with the steps the
+    /// record holds from `step` on forgotten when it is from later.
+    func settled(_ state: State, at step: Int) -> State {
+        var s = state
+        if s.step == step { return s }
+        if s.step > step {
+            for k in step..<min(s.step + 1, explainer.resolved.steps.count) { s.record.steps[name(k)] = nil }
+            s.strokes.removeAll { $0.step >= step }
+        }
+        s.step = step
+        s.played = nil
+        return s
+    }
+
+    /// `state` with step `step` opened for the viewer and no marks on it yet.
+    func opened(_ state: State, at step: Int) -> State {
+        var s = settled(state, at: step)
+        s.record.steps[name(step)] = StepRecord()
+        s.strokes.removeAll { $0.step == step }
+        return s
+    }
+
+    /// The moment on step `k`'s clock that `n` parts played (`State.played`) reach.
+    func time(_ e: DocumentExplainer, _ k: Int, _ n: Int) -> Double {
+        guard let act = e.resolved.steps[k].act else { return e.resolved.steps[k].duration }
+        if n <= 0 || act.segments.isEmpty { return act.lead }
+        return act.segments[min(n, act.segments.count) - 1]
+    }
+
+    /// The picture before step `k`: the state the step before left, less its marks (section 18).
+    func before(_ e: DocumentExplainer, _ k: Int) -> Scene {
+        let steps = e.resolved.steps
+        guard k > 0 else { return e.still(after: -1) }
+        guard k < steps.count else { return e.still(after: steps.count - 1) }
+        let film = e.film
+        return film.scene(film.carried[k], values: film.carriedValues[k], camera: film.endCamera(step: k - 1, shot: steps[k - 1].shot))
+    }
+
+    /// Which of a step's lines and waits a part of it plays.
+    enum Said {
+        /// Every one up to the part's end: a step played whole, the lines before its start at once.
+        case all
+        /// Those from the part's start: the first part of a step.
+        case fromStart
+        /// Those after the part's start, which belong to the part before it.
+        case afterStart
+        case none
+    }
+
+    /// Step `k` of `e` from `from` to `to` on its clock, as a motion, with the viewer's kept strokes.
+    func segment(_ e: DocumentExplainer, _ k: Int, from: Double, to: Double, said: Said, strokes: [Kept]) -> Motion {
+        let a = from
+        let b = max(from, to)
+        let events = e.script(for: k).events.filter { event in
+            guard event.time <= b + 1e-9 else { return false }
+            switch said {
+            case .all: return true
+            case .fromStart: return event.time >= a - 1e-9
+            case .afterStart: return event.time > a + 1e-9
+            case .none: return false
+            }
+        }.map { event in
+            // What a part says as it begins, a gap after the part before ends, is said at once.
+            let t = event.time - a
+            return StepEvent(t < 10 * ResolvedAct.partGap ? 0 : t, event.action)
+        }
+        let moves = e.cameraMoves(step: k).compactMap { r -> ClosedRange<Double>? in
+            let lo = max(r.lowerBound, a)
+            let hi = min(r.upperBound, b)
+            return hi > lo ? (lo - a)...(hi - a) : nil
+        }
+        let me = self
+        return Motion(script: StepScript(duration: b - a, events: events), cameraMoves: moves) { t in
+            me.kept(e.scene(step: k, at: a + t), strokes, e)
+        }
+    }
+
+    /// `scene` with the viewer's kept strokes drawn over it, each in its role (section 15.2).
+    func kept(_ scene: Scene, _ strokes: [Kept], _ e: DocumentExplainer) -> Scene {
+        guard !strokes.isEmpty else { return scene }
+        var s = scene
+        for (n, stroke) in strokes.enumerated() {
+            let kind: SceneElement.Kind
+            if stroke.ink == "pencil" {
+                kind = .ink(stroke.points, op: nil)
+            } else if let op = ExplainerOperation(rawValue: stroke.ink) {
+                kind = .ink(stroke.points, op: op)
+            } else {
+                kind = .shape(.lines(stroke.points), Paint(stroke: e.film.painter.roles.ink(stroke.ink, fill: false) ?? .pencil))
+            }
+            s.elements.append(SceneElement("act.ink.\(n)", kind))
+        }
+        return s
+    }
+
+    func tally(_ act: ResolvedAct, _ done: Int) -> Tally? {
+        act.tally.flatMap(ExplainerOperation.init(rawValue:)).map { Tally(done, of: act.need, op: $0) }
+    }
+
+    // MARK: try one
+
+    /// Try one (section 15.5): the question, a box for the answer and the note, with the line said.
+    static func tryOne(_ e: DocumentExplainer) throws(DocumentRefusal) -> (line: Line, scene: Scene) {
+        let doc = e.document
+        guard let t = doc.root["try"]?.object else { return (Line(key: "", display: "", spoken: nil), Scene(size: e.resolved.size)) }
+        let r = Resolver(
+            doc, problem: e.problem, layout: e.resolved.layout, area: e.area, wording: e.resolved.wording, locale: e.resolved.locale,
+            playback: e.resolved.playback)
+        func fill(_ key: String) throws(DocumentRefusal) -> FilledEntry? {
+            guard let name = t[key]?.string else { return nil }
+            do { return try r.fill(name, at: "/try/" + key) } catch { throw DocumentRefusal(findings: error.findings(values: e.problem)) }
+        }
+        let say = try fill("say")?.line ?? Line(key: "", display: "", spoken: nil)
+        let size = e.resolved.size
+        let x = size.width / 2
+        let y = size.height * 0.42
+        var elements: [SceneElement] = []
+        if let q = try fill("question") { elements.append(SceneElement("try.question", .text(q.shown, at: CGPoint(x: x, y: y), style: .problem))) }
+        elements.append(SceneElement("try.answer", .target(CGRect(x: x - 60, y: y + 36, width: 120, height: 92))))
+        if let note = try fill("note") { elements.append(SceneElement("try.note", .text(note.shown, at: CGPoint(x: x, y: y + 190), style: .note))) }
+        return (say, Scene(elements: elements, size: size))
+    }
+}
+
+/// The resolutions of one guided document, one for each record of the viewer's marks.
+final class Resolutions: @unchecked Sendable {
+    private let lock = NSLock()
+    private var kept: [GuidedRecord: DocumentExplainer]
+    private let base: DocumentExplainer
+
+    init(_ base: DocumentExplainer) {
+        self.base = base
+        kept = [GuidedRecord(): base]
+    }
+
+    /// The document resolved with `record`. A record the document cannot be resolved with, which a
+    /// viewer's marks should never make, gives the resolution before any marks.
+    func explainer(for record: GuidedRecord, document: ExplainerDocument, playback: DocumentPlayback, area: CGSize?) -> DocumentExplainer {
+        lock.lock()
+        defer { lock.unlock() }
+        if let e = kept[record] { return e }
+        let e =
+            (try? DocumentExplainer(
+                document: document, problem: base.problem, wording: base.resolved.wording, locale: base.resolved.locale, playback: playback,
+                area: area, guided: record)) ?? base
+        kept[record] = e
+        return e
+    }
+
+    func keep(_ e: DocumentExplainer, for record: GuidedRecord) {
+        lock.lock()
+        defer { lock.unlock() }
+        kept[record] = e
+    }
+}
