@@ -981,6 +981,7 @@ final class Resolver: EvaluationScope {
             for (k, inst) in targets.enumerated() {
                 var l = saved
                 l["i"] = .number(Double(k))
+                l["index"] = .number(Double(inst.index ?? 0))
                 for key in letOrder(letObject, path) {
                     l[key] = try eval(DocumentPath.join(path, "let", key), locals: l)
                 }

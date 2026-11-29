@@ -325,6 +325,62 @@ struct DocumentGuidedTests {
         #expect(said(v).last == "\(a) times \(b) is \(a * b)!")
     }
 
+    /// The groups whose dots are all drawn counted: group `k` is `dot[k * b]` to `dot[k * b + b - 1]`.
+    func countedGroups(_ p: GuidedPlayer, a: Int, b: Int) -> Set<Int> {
+        Set((0..<a).filter { k in
+            (0..<b).allSatisfy { j in
+                if case let .circle(_, look)? = p.scene.element("dot.\(k * b + j)")?.kind { return look == .counted }
+                return false
+            }
+        })
+    }
+
+    /// The learner touches the groups in any order; each touch tints the dots of the group touched,
+    /// and the count goes on from the groups counted before (section 13.13: `index` and `i`).
+    @Test func equalGroupsTouchedInAnyOrderTintTheGroupTouched() throws {
+        let a = try make(DocumentFixture.equalGroups, Self.groups).2.problem["a"]?.integer ?? 0
+        #expect(a >= 2)
+        // The last group first, the groups from the second on and then the first, and in order.
+        for order in [Array((0..<a).reversed()), Array(1..<a) + [0], Array(0..<a)] {
+            let (p, v, g) = try make(DocumentFixture.equalGroups, Self.groups)
+            let b = g.problem["b"]?.integer ?? 0
+            reach(p, v, 2)
+            #expect(countedGroups(p, a: a, b: b).isEmpty)
+            let ring = (0..<a).map { box(g, "ring", $0) }
+            for (n, k) in order.enumerated() {
+                p.mark(.tap(middle(ring[k])))
+                play(p, v)
+                #expect(said(v).compactMap { Int($0) } == (1...(n + 1)).map { $0 * b }, "the count is of the groups taken, in \(order)")
+                #expect(countedGroups(p, a: a, b: b) == Set(order.prefix(n + 1)), "the dots of the groups touched, in \(order)")
+            }
+        }
+    }
+
+    /// The watched part takes the groups in order, where `index` is `i`.
+    @Test func equalGroupsWatchedTintsEachGroupAsItIsCounted() throws {
+        let e = try DocumentExplainer(document: DocumentFixture.equalGroups, problem: Self.groups)
+        let step = try #require(e.resolved.steps.first { $0.name == "skip" })
+        let count = try #require(step.actions.first { $0.name == "count" })
+        #expect(count.iterations.count == 3)
+        for it in count.iterations {
+            #expect(it.locals["index"] == it.locals["i"] && it.instance == DocumentInstance("ring", it.index))
+            let look = try #require(it.actions.first { $0.name == "look" })
+            #expect(look.targets == (0..<4).map { DocumentInstance("dot", it.index * 4 + $0) })
+        }
+    }
+
+    /// `index` is a local of an `each` and is reserved: an act's `then` object has no current
+    /// instance, and neither a document value nor an each's `let` may take the name.
+    @Test func indexIsInScopeOnlyInAnEach() throws {
+        let doc = try JSONValue.parse(DocumentFixture.data("equal-groups.explainer"))
+        #expect(read(doc).findings.isEmpty)
+        let look = try JSONValue.parse(#"{"do": "look", "target": "slice(dot, index * b, b)", "value": "counted"}"#)
+        has(read(doc.setting("/steps/skip/act/then", look)), .error, .expr, "/steps/skip/act/then/target", "'index' is not in scope here")
+        has(read(doc.setting("/steps/skip/actions/count/let/index", .string("i"))), .error, .schema,
+            "/steps/skip/actions/count/let/index", "reserved")
+        has(read(doc.setting("/let/index", .number(1))), .error, .schema, "/let/index", "reserved")
+    }
+
     // MARK: fading over visits (EXP-14)
 
     @Test func theVisitCountFadesBackward() throws {

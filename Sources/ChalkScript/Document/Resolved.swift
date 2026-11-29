@@ -118,7 +118,7 @@ public struct ResolvedIteration: Sendable {
     public var index: Int
     public var instance: DocumentInstance
     public var start: Double
-    /// The iteration's locals: `i` and the `each`'s `let`.
+    /// The iteration's locals: `i`, `index` and the `each`'s `let`.
     public var locals: [String: DocumentValue]
     public var actions: [ResolvedAction]
 }

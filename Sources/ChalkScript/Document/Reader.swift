@@ -1449,7 +1449,7 @@ final class DocumentChecker {
             bool(o, "caption", p)
         case "each":
             var local = plain
-            local.locals.insert("i")
+            local.locals.formUnion(["i", "index"])
             slot(o["gap"], p + "/gap", .number, local)
             var graph: [String: Set<String>] = [:]
             let letNames = Set(o["let"]?.object?.keys ?? [])

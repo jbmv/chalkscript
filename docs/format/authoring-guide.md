@@ -232,7 +232,7 @@ the others are optional, and a document without them is complete.
 Names of elements, steps, actions, parts, shots, layouts, parameters, `let` and `vars` match
 `^[a-z][A-Za-z0-9]{0,47}$`; entry names may have dots, as `do.trade`. Parameters, `let`, `vars`
 and elements share one namespace. Reserved: `and`, `or`, `not`, `true`, `false`, function names,
-and `i`, `n`, `x0`, `y0`, `left`, `areaW`, `areaH`. Steps and elements are maps; order comes from
+and `i`, `index`, `n`, `x0`, `y0`, `left`, `areaW`, `areaH`. Steps and elements are maps; order comes from
 `sequence` and from `z`. Colour values are written only under `colours` (topic `colour`); elsewhere name a role (topic `elements`).
 
 The studio plays the watched part of a document, the steps of `sequence`, and, for a document
@@ -497,13 +497,16 @@ The mark is in one line of the step, the step's own or a `say`'s, in every wordi
 | `tag` | appear | A small card with the entry `text` over each target, as wide as its text; its `dur` is how long it is shown, at full strength for the middle half (0.3 by default, so give `dur: 2` for a card to be read); its `ink` is `result` unless given. |
 | `pulse` | appear | Grows to 1.15 and back, about its `pivot` if it has one, and else its middle; a group pulses as one. |
 | `say` | instant | Queues the entry `line`; `count: true` for a count; `caption`. |
-| `each` | none | For each instance of `target`, runs `then` every `gap` seconds, with `i` and its `let`. |
+| `each` | none | For each instance of `target`, runs `then` every `gap` seconds, with `i`, `index` and its `let`. |
 | `frame` | camera | Moves the camera to the shot `shot` at `at`, over the camera's move (0.9 s) unless `dur` is given; `dur: 0` cuts. No `target` and no `mark`; only among a step's own actions. See topic `camera`. |
 
 `each` counts instances, or sets a number that changes within the step. It names a `target`, a
 `gap` in seconds, optional `let` locals evaluated with `i`, the instance's position from 0, in
 scope, and `then`, the actions run for each instance; an action in `then` without a `target` acts
-on the current instance. Count over `first(n, s)`, not over every instance with a `when` in `then`: an iteration it skips still takes
+on the current instance. `index` is the current instance's own index in its element, as in `ring[index]`:
+name what belongs to the instance with it, such as its dots, `"slice(dot, index * b, b)"`, and count
+with `i`. The two agree in the watched part, but in do it with me the learner may take the instances
+in any order (topic `acts`), and only `index` follows the one taken. Count over `first(n, s)`, not over every instance with a `when` in `then`: an iteration it skips still takes
 its `gap`. Numerals that do not change are not set by a verb: number repeated text
 elements with the element's own `let` (topic `elements`) and bring them in with `appear` and
 `each: 0.24`, a stagger. A step whose `when` is false for the problem is not among that problem's
@@ -850,7 +853,9 @@ reference, section 15.2; the ones an act needs are these.
   are taken in turn.
 - `then` is what a right mark plays, and `done` what the step says or plays once `need` is reached.
   Each line is an entry of the wording, with the `do.` entries in every wording that plays do it with
-  me.
+  me. A `then` that names an `each` runs its next iteration on the instance taken, with `i` the number
+  taken before and `index` the taken instance's index, so the learner may take the targets in any
+  order and what the iteration draws for its instance is still that instance's.
 - `misses` has a line for each wrong mark the learner is likely to make: a `tap` where a stroke is
   asked for, a `stroke` where a tap is asked for, `nothing` for a mark that takes no target, `tooMany`
   for a stroke that takes more than the step needs (`left` is how many it still needs), `order`, and

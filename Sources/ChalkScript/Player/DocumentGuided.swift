@@ -317,7 +317,8 @@ extension Resolver {
                         break
                     }
                     for h in taken {
-                        var l: [String: DocumentValue] = ["i": .number(Double(count))]
+                        // `i` counts the targets taken before; `index` names the one just taken (section 13.13).
+                        var l: [String: DocumentValue] = ["i": .number(Double(count)), "index": .number(Double(h.index ?? 0))]
                         let lets = o["let"]?.object ?? JSONObject()
                         for key in letOrder(lets, p) { l[key] = try eval(DocumentPath.join(p, "let", key), locals: l) }
                         var inner: [ResolvedAction] = []
