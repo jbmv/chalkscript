@@ -12,11 +12,15 @@ own views in a second host. It is not a product and keeps no record of a learner
   opened with it from Files.
 - It plays the document's watched part, its do it with me and its try one. A document with no
   step for a learner to do is played as watched steps only.
+- A bar above the learner's screen is for the adult who is trying the explainer. It goes back to
+  the list, plays a chosen part from its start, and starts the explainer over, each by a tap.
+- A progress dot plays its step when it is pressed. A learner's dots only show progress, so an
+  option turns this off for a child's session.
 - The options are behind a control at the top right that opens only when it is held for a second
   and a half, so that a child does not open it by a tap. They set which steps the learner does
-  (every step, or backward fading at a chosen visit), the part to start from, the sample
-  problem, whether the lines are spoken, the writing hand, and whether the size of each contact
-  on the drawing is shown.
+  (every step, or backward fading at a chosen visit), the sample problem, whether a dot plays
+  its step, whether the lines are spoken, the writing hand, the largest contact the drawing
+  follows, and whether the size of each contact on the drawing is shown.
 - The lines are spoken with the system voice.
 
 ## Build for the simulator
@@ -45,11 +49,18 @@ To open a document of your own, put the `.explainer` file where the Files app ca
 
 ## Measuring a hand
 
-On iOS the drawing follows one touch and ignores a contact larger than a fingertip
-(`Sources/ChalkScript/Player/TouchTracking.swift`). The limit, 40 points, is a first value that
-has not been measured against a child's hand. With "Show touch sizes" on, the bar at the top
-shows the largest radius of each contact as it lifts and whether the drawing followed it, which
-is how the limit is checked on a device.
+On iOS the drawing follows one touch and ignores a contact larger than a finger
+(`Sources/ChalkScript/Player/TouchTracking.swift`). The limit is 90 points and is changed in the
+options. It is set so that a finger is not turned away: readings of `UITouch.majorRadius` that
+others have published for an iPad put a fingertip at 12 to 31 points, a finger laid flat at 51 to
+64, and a hand at 115 and over. These come from older devices, and the limit has not been
+measured against a child's hand.
+
+With "Show touch sizes" on, a line under the bar gives each contact as it lifts: the radius it
+landed with, the largest it had, and why it was or was not followed. A second line says whether
+the controls beside the drawing take a press, and names the control whose press was last
+ignored. The controls ignore a press while a touch is on the drawing and for a second after it
+lifts, which is the rule for a resting palm.
 
 The distance within which a touch takes hold of a drag's handle is the act's `pad` in the
 document (24 units without one). To try another, change `pad` in the document and open it again.
@@ -57,8 +68,9 @@ document (24 units without one). To try another, change `pad` in the document an
 ## Tests
 
 `ChalkScriptTryUITests` drives the app in the simulator: it opens the clock, turns the short
-hand through the drawing's touch layer, and reads the element a screen reader is given. A
-simulated touch is one small contact, so these tests say nothing of a hand.
+hand through the drawing's touch layer, reads the element a screen reader is given, and gets
+around by the bar, a dot and Again. A simulated touch is one small contact, so these tests say
+nothing of a hand.
 
     xcodebuild -project TryApp/ChalkScriptTry.xcodeproj -scheme ChalkScriptTry \
         -destination 'platform=iOS Simulator,name=iPad mini (A17 Pro)' test

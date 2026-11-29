@@ -34,7 +34,7 @@ struct HomeView: View {
                     }
                     .accessibilityIdentifier("try.open")
                 } footer: {
-                    Text("A document is a file whose name ends in .explainer. It is played with its first sample problem. While it plays, hold Options at the top right to change the problem or the steps the learner does, or to come back here.")
+                    Text("A document is a file whose name ends in .explainer. It is played with its first sample problem. While it plays, the bar at the top comes back here, starts the explainer over and chooses the part, and a progress dot plays its step. Hold Options at the top right to change the problem, the steps the learner does and what a touch does.")
                 }
             }
             .navigationTitle("ChalkScript Try")
