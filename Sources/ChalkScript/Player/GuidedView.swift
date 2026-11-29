@@ -28,8 +28,8 @@ import SwiftUI
 /// the step (`GuidedPlayer.handle`), moved one place of rest at a time and checked when it is
 /// activated.
 ///
-/// The learner's dots only show where the learner is (EXP-8). With `dotsJump`, which only an authoring
-/// app sets, each dot is a control that plays its step.
+/// The learner's dots only show where the learner is (EXP-8). With `dotsJump`, which only an app
+/// for authoring or for trying an explainer sets, each dot is a control that plays its step.
 public struct GuidedView: View {
     private let player: GuidedPlayer
     private let forceStill: Bool
@@ -307,7 +307,7 @@ public struct GuidedView: View {
     @ViewBuilder private func dots(least: CGFloat) -> some View {
         let states = player.dots
         if dotsJump {
-            // For an authoring app: each dot plays its step.
+            // For an app that authors or tries an explainer: each dot plays its step.
             HStack(spacing: 0) {
                 ForEach(Array(states.enumerated()), id: \.offset) { i, state in
                     Button { player.jump(toStep: i) } label: {

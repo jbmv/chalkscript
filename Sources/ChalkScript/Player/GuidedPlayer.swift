@@ -553,12 +553,12 @@ public final class GuidedPlayer {
     }
 
     public func touchEnded(at p: CGPoint) {
-        // The camera may move again once the hand is off the drawing, even if the step changed
-        // under it and forgot the touch.
+        // The camera may move again and the controls are let go once the hand is off the drawing,
+        // even if the step changed under it and forgot the touch.
         runner.holdsCamera = false
+        palm.penUp()
         guard let t = touch else { return }
         touch = nil
-        palm.penUp()
         var points = t.points
         if points.last != p { points.append(p) }
         let tap = MarkGeometry.isTap(points, duration: clock() - t.began)
@@ -577,8 +577,8 @@ public final class GuidedPlayer {
     /// gesture): the palm rule lets go as it does for a lift, and what was being drawn is dropped.
     public func touchCancelled() {
         runner.holdsCamera = false
-        guard touch != nil else { return }
         palm.penUp()
+        guard touch != nil else { return }
         touch = nil
         ink.removeAll { $0.fadingSince == nil }
     }
