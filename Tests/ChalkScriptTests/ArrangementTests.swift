@@ -89,11 +89,12 @@ struct ArrangementTests {
         #expect(plan(Self.square, .automatic) == .stacked, "a square space is not wider than tall")
         #expect(plan(Self.wide, .automatic) == .column(width: 600, onLeft: false))
         #expect(plan(Self.wide, .automatic, .left) == .column(width: 600, onLeft: true))
-        // Too narrow for the column, the caption beside goes below.
         #expect(plan(Self.tall, .captionBelow) == .stacked)
-        #expect(plan(Self.tall, .captionBeside) == .stacked)
-        #expect(plan(CGSize(width: 390, height: 844), .captionBeside) == .stacked, "a phone held upright")
+        // The caption beside is beside in a space taller than wide too, in a narrower column.
+        #expect(plan(Self.tall, .captionBeside) == .column(width: 315, onLeft: false))
         #expect(plan(CGSize(width: 756, height: 1000), .captionBeside) == .column(width: 340, onLeft: false))
+        // Too narrow for the column, the caption beside goes below.
+        #expect(plan(CGSize(width: 390, height: 844), .captionBeside) == .stacked, "a phone held upright")
         for size in [Self.square, Self.wide] {
             #expect(plan(size, .captionBelow) == .stacked, "\(size)")
             guard case let .column(width, onLeft) = plan(size, .captionBeside, .left) else {
@@ -108,6 +109,42 @@ struct ArrangementTests {
         #expect(plan(Self.short, .captionBeside) == .scrollingColumn(width: 360, onLeft: false))
     }
 
+    /// One cut-off, the width that holds the narrowest column, serves Automatic and the caption
+    /// beside: 448 points, where the column at 0.45 of the width is 202 wide.
+    @Test func theCaptionIsBesideFromTheSameWidthInAutomaticAndInCaptionBeside() {
+        func beside(_ w: CGFloat, _ h: CGFloat, _ a: ScreenArrangement) -> Bool {
+            ExplainerScreen.captionIsBeside(for: CGSize(width: w, height: h), arrangement: a)
+        }
+        func plan(_ w: CGFloat, _ h: CGFloat, _ a: ScreenArrangement) -> ScreenPlan {
+            ScreenPlan.choose(for: CGSize(width: w, height: h), hand: .right, arrangement: a)
+        }
+        // Either side of the width that holds the column, in a space wider than tall and in a taller one.
+        for height: CGFloat in [400, 420, 900] {
+            #expect(!beside(447, height, .captionBeside), "447 by \(height)")
+            #expect(beside(448, height, .captionBeside), "448 by \(height)")
+            #expect(!beside(447, height, .automatic), "447 by \(height)")
+            #expect(!beside(448, height, .captionBelow) && !beside(1400, height, .captionBelow))
+        }
+        #expect(plan(447, 400, .automatic) == .stacked, "wider than tall, and too narrow for the column")
+        #expect(plan(448, 400, .automatic) == .column(width: 202, onLeft: false))
+        #expect(plan(448, 400, .captionBeside) == .column(width: 202, onLeft: false))
+        // Either side of Automatic's other cut-off, the space's shape: the explicit choice stays beside.
+        #expect(beside(601, 600, .automatic) && !beside(600, 600, .automatic) && !beside(600, 601, .automatic))
+        #expect(beside(601, 600, .captionBeside) && beside(600, 600, .captionBeside) && beside(600, 601, .captionBeside))
+        // A window of the studio a little wider than tall, under the width the caption beside once needed (756).
+        #expect(plan(748, 678, .automatic) == .column(width: 337, onLeft: false))
+        #expect(plan(748, 678, .captionBeside) == .column(width: 337, onLeft: false))
+        // Too short for the drawing, the cut-off is the same.
+        #expect(!beside(447, 360, .captionBeside) && beside(448, 360, .captionBeside) && !beside(800, 360, .automatic))
+        // Wherever Automatic puts the caption beside, the caption beside does too, and in the same column.
+        for w in stride(from: CGFloat(300), through: 1500, by: 7) {
+            for h in stride(from: CGFloat(300), through: 1200, by: 11) where beside(w, h, .automatic) {
+                #expect(plan(w, h, .captionBeside) == plan(w, h, .automatic), "\(w) by \(h)")
+            }
+        }
+        #expect(!ExplainerScreen.captionIsBeside(for: .zero, arrangement: .captionBeside))
+    }
+
     @Test func theDrawingAreaTheScreenSaysItGivesIsTheOneItGives() throws {
         let stage = Scene.stage.height / Scene.stage.width
         let expected: [(CGSize, ScreenArrangement, CGSize)] = [
@@ -119,7 +156,8 @@ struct ArrangementTests {
             (Self.wide, .captionBelow, CGSize(width: 1400, height: 800 - ScreenPlan.stackedChrome)),
             // The caption beside: the width less the column, its rule and the drawing's padding.
             (Self.wide, .automatic, CGSize(width: 1400 - 600 - 25.5, height: 776)),
-            (Self.tall, .captionBeside, CGSize(width: 700, height: 1000 - ScreenPlan.stackedChrome)),
+            (Self.tall, .captionBeside, CGSize(width: 700 - 315 - 25.5, height: 976)),
+            (CGSize(width: 440, height: 900), .captionBeside, CGSize(width: 440, height: 900 - ScreenPlan.stackedChrome)),
             (Self.square, .captionBeside, CGSize(width: 900 - 340 - 25.5, height: 876)),
             (Self.wide, .captionBeside, CGSize(width: 1400 - 600 - 25.5, height: 776)),
             // Too short: the stage's shape below, or the column laid out at the least height.

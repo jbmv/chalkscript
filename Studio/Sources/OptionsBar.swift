@@ -22,15 +22,15 @@ struct OptionsBar: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 10) {
+            // The two rows of controls wrap, so a pane narrower than a row cuts nothing off.
+            WrappingRow(spacing: 10, rowSpacing: 8) {
                 samplesMenu
                 ForEach(doc?.parameterOrder ?? [], id: \.self) { name in parameterField(name) }
-                Spacer(minLength: 0)
             }
             if let outside {
                 Text(outside).font(.caption).foregroundStyle(.red)
             }
-            HStack(spacing: 10) {
+            WrappingRow(spacing: 10, rowSpacing: 8) {
                 if let doc, doc.wordings.count > 1 {
                     Picker("Wording", selection: Binding(get: { model.playedWording ?? "" }, set: { model.setWording($0) })) {
                         ForEach(doc.wordings, id: \.self) { Text($0).tag($0) }
@@ -66,7 +66,6 @@ struct OptionsBar: View {
                 .toggleStyle(.checkbox)
                 .fixedSize()
                 .help("Says each line aloud in this Mac's voice while its step plays, so you can hear a draft. It stays as you leave it and changes nothing in the document.")
-                Spacer(minLength: 0)
             }
             // One row where the window is wide enough; otherwise the ticks take a row of their
             // own, and in a narrower window the view-only group takes two rows and then three,
@@ -96,6 +95,8 @@ struct OptionsBar: View {
             }
         }
         .controlSize(.small)
+        // The rows keep to the leading edge where none of them fills the pane.
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
         .padding(.vertical, 8)
         .onAppear(perform: resetDrafts)
@@ -222,7 +223,7 @@ struct OptionsBar: View {
             Text("Caption Beside").tag(ScreenArrangement.captionBeside)
         }
         .fixedSize()
-        .help("A preview of how an app that plays the explainer might arrange the screen round the drawing. The app chooses its own arrangement; this is not a setting of the document.")
+        .help("A preview of how an app that plays the explainer might arrange the screen round the drawing. The app chooses its own arrangement; this is not a setting of the document. Caption Beside needs a player at least 448 points wide, which the window has unless the sidebar is widened; in a narrower one the caption is below, and the status line says so.")
     }
 
     private var problem: [String: DocumentValue] { model.problem(for: document.name) }
@@ -321,5 +322,50 @@ struct OptionsBar: View {
         let refused = model.setProblem(values, for: document.name)
         outside = refused.isEmpty ? nil : refused.map(\.message).joined(separator: "; ")
         if !refused.isEmpty { resetDrafts() }
+    }
+}
+
+/// A row that wraps: its parts in order from the leading edge, each at its own size and centred
+/// in its row, and a new row begun where the next part does not fit in the width given.
+struct WrappingRow: Layout {
+    var spacing: CGFloat = 10
+    var rowSpacing: CGFloat = 8
+
+    /// Each row's parts and height, and the size of the whole, in `width`.
+    private func rows(in width: CGFloat, _ subviews: Subviews) -> (rows: [(parts: [(index: Int, size: CGSize)], height: CGFloat)], size: CGSize) {
+        var rows: [(parts: [(index: Int, size: CGSize)], height: CGFloat)] = []
+        var x: CGFloat = 0
+        var widest: CGFloat = 0
+        for (index, subview) in subviews.enumerated() {
+            let size = subview.sizeThatFits(.unspecified)
+            if rows.isEmpty || x + spacing + size.width > width {
+                rows.append((parts: [(index, size)], height: size.height))
+                x = size.width
+            } else {
+                rows[rows.count - 1].parts.append((index, size))
+                rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)
+                x += spacing + size.width
+            }
+            widest = max(widest, x)
+        }
+        let height = rows.map(\.height).reduce(0, +) + rowSpacing * CGFloat(max(rows.count - 1, 0))
+        return (rows, CGSize(width: widest, height: height))
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        rows(in: proposal.width ?? .infinity, subviews).size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in rows(in: bounds.width, subviews).rows {
+            var x = bounds.minX
+            for part in row.parts {
+                subviews[part.index].place(
+                    at: CGPoint(x: x, y: y + (row.height - part.size.height) / 2), proposal: ProposedViewSize(part.size))
+                x += part.size.width + spacing
+            }
+            y += row.height + rowSpacing
+        }
     }
 }

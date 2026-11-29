@@ -83,7 +83,7 @@ struct PalmGuardedStyle: ButtonStyle {
 /// app's choice, not the document's; the app passes it to `ExplainerView` or `GuidedView`.
 public enum ScreenArrangement: String, CaseIterable, Sendable {
     /// Chosen by the space, never by the device: the caption below the drawing in a space taller
-    /// than wide, beside it in a wider one.
+    /// than wide, beside it in a wider one that is wide enough for the column.
     case automatic
     /// The parts and dots above the drawing, and the line and the controls below it, in any space.
     case captionBelow
@@ -111,13 +111,22 @@ enum ScreenPlan: Equatable {
 
     /// Less height than this, and the screen scrolls rather than shrink the drawing further.
     static let scrollBelow: CGFloat = 400
-    /// The column is never narrower than this, so the controls fit in it side by side.
+    /// The column is this wide or wider where its share of the width allows, so the controls fit
+    /// in it side by side; in a narrower column they stand one above the other.
     static let minColumn: CGFloat = 340
-    /// Nor wider than this share of the width.
+    /// The column is never wider than this share of the width.
     static let maxColumnShare: CGFloat = 0.45
-    /// Less width than this, and the column could not be `minColumn` wide within its share, so the
-    /// caption beside becomes the caption below.
-    static let besideFrom: CGFloat = minColumn / maxColumnShare
+    /// The narrowest column there is: the large control at its least width of 170 points, within
+    /// the column's padding of 16 on each side.
+    static let leastColumn: CGFloat = 202
+
+    /// Whether a space of `size` is wide enough for the column: whether the column, within its
+    /// share of the width, is `leastColumn` wide. It is so from a width of 448 points. This one
+    /// cut-off serves Automatic and the caption beside alike, so that wherever Automatic puts the
+    /// caption beside, the explicit choice does too.
+    static func holdsColumn(_ size: CGSize) -> Bool {
+        columnWidth(for: size) >= leastColumn
+    }
 
     /// The heights of the bands above and below the drawing in the stacked arrangement. They are
     /// fixed, so the drawing area is known before the screen is laid out; what is in a band is
@@ -135,12 +144,12 @@ enum ScreenPlan: Equatable {
         switch arrangement {
         case .automatic:
             if size.height < scrollBelow { return .scroll }
-            return size.width > size.height ? .column(width: columnWidth(for: size), onLeft: onLeft) : .stacked
+            return size.width > size.height && holdsColumn(size) ? .column(width: columnWidth(for: size), onLeft: onLeft) : .stacked
         case .captionBelow:
             return size.height < scrollBelow ? .scroll : .stacked
         case .captionBeside:
-            // Too narrow for a column the controls fit in: the caption goes below.
-            if size.width < besideFrom { return choose(for: size, hand: hand, arrangement: .captionBelow) }
+            // Too narrow for a column that holds the large control: the caption goes below.
+            guard holdsColumn(size) else { return choose(for: size, hand: hand, arrangement: .captionBelow) }
             guard size.height < scrollBelow else { return .column(width: columnWidth(for: size), onLeft: onLeft) }
             let laidOut = CGSize(width: size.width, height: scrollBelow)
             return .scrollingColumn(width: columnWidth(for: laidOut), onLeft: onLeft)
@@ -291,6 +300,18 @@ public enum ExplainerScreen {
         case .stacked: CGSize(width: size.width, height: size.height - ScreenPlan.stackedChrome)
         case let .column(width, _): beside(width, height: size.height)
         case let .scrollingColumn(width, _): beside(width, height: ScreenPlan.scrollBelow)
+        }
+    }
+
+    /// Whether `ExplainerView` and `GuidedView` put the caption beside the drawing in a space of
+    /// `size` points with the `arrangement`. With `captionBeside` it is false only in a space too
+    /// narrow for the column, under 448 points wide, which takes the caption below; an app that
+    /// offers the choice can say so there.
+    public static func captionIsBeside(for size: CGSize, arrangement: ScreenArrangement = .automatic) -> Bool {
+        guard size.width > 0, size.height > 0 else { return false }
+        switch ScreenPlan.choose(for: size, hand: .right, arrangement: arrangement) {
+        case .column, .scrollingColumn: return true
+        case .stacked, .scroll: return false
         }
     }
 }

@@ -47,7 +47,31 @@ struct ContentView: View {
         // A closed window is heard no longer.
         .onDisappear { model.player?.stop() }
         .onChange(of: undoManager) { model.undoManager = undoManager }
+        #if DEBUG
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Self.windowSizeRequest)) { note in
+            Self.resizeWindow(to: note.object as? String)
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// In a debug build, another process may set the window's size by posting the distributed
+    /// notification below with the width and the height in points as its object ("660 720"), for
+    /// a session that cannot drag the window's edge. A size under the window's least gives the
+    /// least.
+    static let windowSizeRequest = Notification.Name("org.chalkscript.studio.windowSize")
+
+    private static func resizeWindow(to text: String?) {
+        let parts = (text ?? "").split(separator: " ").compactMap { Double($0) }
+        guard parts.count == 2, let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { return }
+        let least = window.minSize
+        let size = CGSize(width: max(parts[0], least.width), height: max(parts[1], least.height))
+        var frame = window.frame
+        frame.origin.y += frame.height - size.height
+        frame.size = size
+        window.setFrame(frame, display: true)
+    }
+    #endif
 }
 
 /// The documents of the project, by name, with a mark on any that has an error. A document's
@@ -213,6 +237,8 @@ struct RenameSheet: View {
 struct DocumentPane: View {
     let model: StudioModel
     @State private var arrangement: ScreenArrangement = .automatic
+    /// The space the player has, less its margin, which decides where the caption goes.
+    @State private var playerSpace: CGSize = .zero
     /// The appearance chosen for the preview; nil until one is chosen, when the Mac's is used.
     /// It is the window's, like the arrangement: no document holds it and it is not kept.
     @State private var chosenAppearance: ColorScheme? = DocumentPane.startingAppearance
@@ -236,6 +262,16 @@ struct DocumentPane: View {
         #endif
     }
 
+    /// What the status line says when Caption Beside is chosen and the player is too narrow for
+    /// the column, so that it shows the caption below (EXP-17): why, and what is shown, in few
+    /// enough words for a narrow pane. Nil otherwise. The window's least width gives the player the column's least beside
+    /// the sidebar at its ideal width, so this is said only beside a wider sidebar.
+    private var arrangementStatus: String? {
+        guard arrangement == .captionBeside, model.player != nil, playerSpace.width > 0,
+              !ExplainerScreen.captionIsBeside(for: playerSpace, arrangement: arrangement) else { return nil }
+        return "Too narrow for Caption Beside; the caption is below."
+    }
+
     static let playerMargin: CGFloat = 16
     /// The least height the player is given. In less than 400 points the player's screen scrolls
     /// rather than show its drawing, line and controls together.
@@ -251,6 +287,7 @@ struct DocumentPane: View {
                         ExplainerView(player: player, labels: .studio, forceStill: model.reduceMotion, dotsJump: true, arrangement: arrangement)
                             .id(model.playerSerial)
                             .environment(\.colorScheme, appearance.wrappedValue)
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { playerSpace = $0 }
                             .padding(Self.playerMargin)
                     } else {
                         RefusalView(document: shown, findings: model.refusal)
@@ -261,13 +298,21 @@ struct DocumentPane: View {
                 ContentUnavailableView("No document", systemImage: "rectangle.on.rectangle",
                                        description: Text("Choose a document in the sidebar."))
             }
-            StatusLine(model: model)
+            StatusLine(model: model, arrangementStatus: arrangementStatus)
         }
         // The model answers an agent's picture in the appearance previewed, and says in the
         // status line when the document is not made for it.
         .onChange(of: appearance.wrappedValue, initial: true) { _, now in
             model.previewAppearance = now == .dark ? .dark : .light
         }
+        #if DEBUG
+        // In a debug build, the distributed notification `org.chalkscript.studio.arrangement` with
+        // `automatic`, `captionBelow` or `captionBeside` as its object chooses the arrangement, for
+        // a session that cannot click the menu.
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("org.chalkscript.studio.arrangement"))) { note in
+            if let asked = (note.object as? String).flatMap(ScreenArrangement.init(rawValue:)) { arrangement = asked }
+        }
+        #endif
     }
 }
 
@@ -393,6 +438,8 @@ struct RefusalView: View {
 /// offers to add it (EXP-17).
 struct StatusLine: View {
     let model: StudioModel
+    /// Why the caption is not where the arrangement chosen puts it, if it is not.
+    var arrangementStatus: String?
     @State private var refused: String?
 
     var body: some View {
@@ -420,8 +467,13 @@ struct StatusLine: View {
     }
 
     /// What the studio has to say of the shown document's appearances: the values a tick added,
-    /// or why the preview is not drawn in the appearance chosen (EXP-20).
-    private var said: String? { model.notice ?? model.appearanceStatus }
+    /// why the preview is not drawn in the appearance chosen (EXP-20),
+    /// or why the caption is below with Caption Beside chosen.
+    private var said: String? {
+        if let notice = model.notice { return notice }
+        let statuses = [model.appearanceStatus, arrangementStatus].compactMap { $0 }
+        return statuses.isEmpty ? nil : statuses.joined(separator: " ")
+    }
 
     private var status: String {
         if model.listening == nil {

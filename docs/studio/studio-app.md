@@ -228,8 +228,13 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   explainer might arrange the screen round the drawing (EXP-17): **Automatic**, the default,
   puts the caption and controls below the drawing in a pane taller than wide and in a column
   beside it in a wider one; **Caption Below** and **Caption Beside** keep that arrangement
-  whatever the pane's shape, except that a pane too narrow for the column takes the caption
-  below. The drawing area changes with it, so a document that lays itself out for its area is
+  whatever the pane's shape. The column needs a player at least 448 points wide, and Automatic
+  and Caption Beside use that one figure, so Caption Beside gives a column wherever Automatic
+  does. The window's least width, 660 points, gives the player 448 beside the sidebar at its
+  usual width of 180. Beside a sidebar dragged wider the player can be narrower; Caption Beside
+  then shows the caption below, and the status line says "Too narrow for Caption Beside; the
+  caption is below." The rows of the options bar wrap, so nothing in the pane is cut off at the
+  least width. The drawing area changes with it, so a document that lays itself out for its area is
   laid out again, and a preview is taken inside the new area. It is not a setting of the
   document, and it is kept when another document is chosen.
 - **Made for.** Three ticks, Tall, Square and Wide, say which shapes the explainer is made
@@ -314,7 +319,11 @@ Both edit the open project, so run it against a temporary folder: the app's laun
 `-StudioProjectFolder` and `-StudioSocketPath` open a folder and listen on a socket of your choice
 without changing the app's saved settings. In a Debug build, the launch argument
 `-StudioPreviewAppearance` with `light` or `dark` starts the preview in that appearance, for a
-session that cannot click the control. In a Debug build, posting the distributed notification
+session that cannot click the control. In a Debug build, the distributed notification
+`org.chalkscript.studio.arrangement` with `automatic`, `captionBelow` or `captionBeside` as its
+object chooses the arrangement, and `org.chalkscript.studio.windowSize` with a width and a height
+in points as its object, such as `660 720`, sets the window's size, or its least size if that is
+larger. In a Debug build, posting the distributed notification
 `org.chalkscript.studio.windowPicture` with a file path as its object makes the app write a
 picture of its window to that path, for a session that cannot capture the screen. For a session
 that cannot send keys to another app, `org.chalkscript.studio.newExplainer` opens the New
