@@ -167,4 +167,31 @@ struct GuidedPreviewTests {
         let right = shaped.checkHandle(step, at)
         #expect(right.state.record.steps["hour"]?.done == true)
     }
+
+    /// A drag on the preview reaches the document through the wrapper: without this the clock's hands could not be turned with the mouse.
+    @Test func aDragOnThePreviewReachesTheDocumentThroughTheWrapper() throws {
+        let document = try #require(ExplainerDocument.read(contentsOf: MarkDragTests.clock).document)
+        let made = try GuidedDocument(document: document, problem: ["hour": .number(8), "minute": .number(30)])
+        let shaped = ShapedGuided(made, ratio: 1.1).laidOut(for: CGSize(width: 500, height: 500))
+        let step = try #require(shaped.guidedSteps.firstIndex { $0.input == .drag })
+        var state = shaped.start
+        for k in 0..<step { state = shaped.watch(k, from: state).state }
+        state = shaped.begin(step, state).state
+
+        // Drags from each place of a grid over the framed picture to the place opposite it: before
+        // the wrapper passed a drag on, every one was ignored; now at least one takes hold of the hand.
+        let size = shaped.picture(state, marking: step).size
+        var turned = 0
+        let n = 12
+        for i in 0..<n { for j in 0..<n {
+            let from = CGPoint(x: size.width * (CGFloat(i) + 0.5) / CGFloat(n), y: size.height * (CGFloat(j) + 0.5) / CGFloat(n))
+            let to = CGPoint(x: size.width - from.x, y: size.height - from.y)
+            var at = state
+            for drag in [Drag.began(from), .moved(to), .ended(to)] {
+                at = shaped.read(drag, step: step, at).state
+                if at != state { turned += 1 }
+            }
+        } }
+        #expect(turned > 0)
+    }
 }

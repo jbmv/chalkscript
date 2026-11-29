@@ -429,16 +429,30 @@ struct ShapedGuided: GuidedExplainer {
     /// frame moves the camera's viewport and a point is read through it, so nothing is moved;
     /// otherwise the frame moves the picture by the margin it adds, which is taken off here.
     private func unframed(_ mark: Mark, step: Int, _ state: State) -> Mark {
-        let scene = shown.picture(state, marking: step)
-        guard scene.camera == nil else { return mark }
-        let wide = framed(scene).size
-        let dx = (wide.width - scene.size.width) / 2, dy = (wide.height - scene.size.height) / 2
-        guard dx != 0 || dy != 0 else { return mark }
-        func back(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - dx, y: p.y - dy) }
+        let back = unframing(step: step, state)
         switch mark {
         case let .tap(p): return .tap(back(p))
         case let .stroke(points): return .stroke(points.map(back))
         }
+    }
+
+    /// `drag`, made on the framed picture of `state`, in the document's units, as for a mark.
+    private func unframed(_ drag: Drag, step: Int, _ state: State) -> Drag {
+        let back = unframing(step: step, state)
+        switch drag {
+        case let .began(p): return .began(back(p))
+        case let .moved(p): return .moved(back(p))
+        case let .ended(p): return .ended(back(p))
+        }
+    }
+
+    /// Takes a point on the framed picture of `state` to the document's units.
+    private func unframing(step: Int, _ state: State) -> (CGPoint) -> CGPoint {
+        let scene = shown.picture(state, marking: step)
+        guard scene.camera == nil else { return { $0 } }
+        let wide = framed(scene).size
+        let dx = (wide.width - scene.size.width) / 2, dy = (wide.height - scene.size.height) / 2
+        return { CGPoint(x: $0.x - dx, y: $0.y - dy) }
     }
 
     var guidedSteps: [GuidedStep] { shown.guidedSteps }
@@ -461,6 +475,10 @@ struct ShapedGuided: GuidedExplainer {
 
     func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State> {
         framed(shown.read(unframed(mark, step: step, state), step: step, state))
+    }
+
+    func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State> {
+        framed(shown.read(unframed(drag, step: step, state), step: step, state))
     }
 
     /// A drag's handle for a screen reader. It is named by the document and moved by places of rest,
