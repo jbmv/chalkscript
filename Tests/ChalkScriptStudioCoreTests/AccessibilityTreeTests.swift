@@ -40,6 +40,11 @@ struct AccessibilityTreeTests {
         // The step's value is the description, which VoiceOver speaks in place of the slider's number.
         #expect(handle.valueDescription == "pointing to the twelve")
         #expect(handle.allowed == ["increment", "decrement", "press"])
+        // VoiceOver does not decrement a slider at its least value, nor increment one at its
+        // greatest, so the slider's own number stands between them.
+        let (least, value, greatest) = (try #require(handle.number("accessibilityMinValue")),
+            try #require(handle.number("accessibilityValue")), try #require(handle.number("accessibilityMaxValue")))
+        #expect(least < value && value < greatest, "\(least) \(value) \(greatest)")
         // The picture gives way to the handle.
         #expect(hosted.element("explain.drawing") == nil)
         #expect(hosted.element("explain.caption")?.text == "Turn the short hand round to the 3.")
@@ -244,6 +249,16 @@ struct AXRead: @MainActor CustomStringConvertible {
     var text: String? { string("accessibilityValue") }
     /// The name a screen reader speaks: the label, or else the title.
     var name: String { [label, title].compactMap { $0 }.first { !$0.isEmpty } ?? "" }
+
+    /// A number the element gives, such as a slider's value and its least and greatest values.
+    func number(_ key: String) -> Double? {
+        guard object.responds(to: Selector((key))) else { return nil }
+        switch object.value(forKey: key) {
+        case let n as NSNumber: return n.doubleValue
+        case let s as String: return Double(s)
+        default: return nil
+        }
+    }
 
     /// The actions it takes, of increment, decrement and press.
     var allowed: [String] {
