@@ -1,13 +1,14 @@
 import AppKit
 import AVFoundation
 import ChalkScript
+import ChalkScriptStudioCore
 
 /// Speaks an explainer's lines with the system voice (EXP-10), so that a draft is heard in the
 /// studio's window. A line with no spoken form is finished at once and nothing is said.
 @MainActor
 final class SystemVoice: ExplainerVoice {
     /// The user default that holds whether the window speaks lines.
-    static let enabledKey = "StudioSpeakLines"
+    static let enabledKey = OptionsBar.speakLinesKey
 
     private let voice: AVSpeechSynthesisVoice?
     private let volume: Float

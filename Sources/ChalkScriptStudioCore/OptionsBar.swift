@@ -1,5 +1,4 @@
 import ChalkScript
-import ChalkScriptStudioCore
 import SwiftUI
 
 /// The problem the document is played with, chosen from its samples or typed within its
@@ -10,7 +9,14 @@ import SwiftUI
 /// the arrangement an app might give the screen; and, set apart from both, the ticks for the
 /// shapes and the appearances the explainer is made for, which change the document (EXP-17,
 /// EXP-20).
-struct OptionsBar: View {
+///
+/// It is built here and not in the app so that `swift test` can host it and read what a screen
+/// reader is given by it. On the Mac a picker's title is a text of its own beside the control, so
+/// each control is also named itself, which changes nothing that is drawn.
+public struct OptionsBar: View {
+    /// The user default that holds whether the window speaks lines.
+    public static let speakLinesKey = "StudioSpeakLines"
+
     let model: StudioModel
     let document: StudioDocument
     @Binding var arrangement: ScreenArrangement
@@ -19,9 +25,16 @@ struct OptionsBar: View {
     @State private var outside: String?
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
+    public init(model: StudioModel, document: StudioDocument, arrangement: Binding<ScreenArrangement>, appearance: Binding<ColorScheme>) {
+        self.model = model
+        self.document = document
+        _arrangement = arrangement
+        _appearance = appearance
+    }
+
     private var doc: ExplainerDocument? { document.document }
 
-    var body: some View {
+    public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             // The two rows of controls wrap, so a pane narrower than a row cuts nothing off.
             WrappingRow(spacing: 10, rowSpacing: 8) {
@@ -37,12 +50,14 @@ struct OptionsBar: View {
                     Picker("Wording", selection: Binding(get: { model.playedWording ?? "" }, set: { model.setWording($0) })) {
                         ForEach(doc.wordings, id: \.self) { Text($0).tag($0) }
                     }
+                    .accessibilityLabel(Text("Wording"))
                     .fixedSize()
                 }
                 if let doc, doc.locales.count > 1 {
                     Picker("Language", selection: Binding(get: { model.locale ?? doc.sourceLocale }, set: { model.setLocale($0) })) {
                         ForEach(doc.locales, id: \.self) { Text($0).tag($0) }
                     }
+                    .accessibilityLabel(Text("Language"))
                     .fixedSize()
                 }
                 // Do it with me is the learner's and is always paced; the choice is kept for Watch.
@@ -51,6 +66,7 @@ struct OptionsBar: View {
                     Text("Skippable").tag(DocumentPlayback.Control.skippable)
                 }
                 .pickerStyle(.segmented)
+                .accessibilityLabel(Text("Playback"))
                 .fixedSize()
                 .disabled(doingWithMe)
                 .help(doingWithMe
@@ -66,7 +82,7 @@ struct OptionsBar: View {
                         ? "Reduce Motion is on in this Mac's Accessibility settings, so each step shows its finished picture at once. Turn it off there to play motion here."
                         : "Shows each step's finished picture at once, with no motion and the camera already on its last view, as a learner with Reduce Motion on sees it. Lines are still shown and said. It changes nothing in the document.")
                 Toggle("Speak lines", isOn: Binding(get: { model.speaksLines }, set: { on in
-                    UserDefaults.standard.set(on, forKey: SystemVoice.enabledKey)
+                    UserDefaults.standard.set(on, forKey: Self.speakLinesKey)
                     model.setSpeaksLines(on)
                 }))
                 .toggleStyle(.checkbox)
@@ -122,6 +138,7 @@ struct OptionsBar: View {
                 Text("Do it with me").tag(PreviewPart.doWithMe)
             }
             .pickerStyle(.segmented)
+            .accessibilityLabel(Text("Part"))
             .fixedSize()
             .disabled(model.guidedUnavailable != nil || model.player == nil)
             .help(model.guidedUnavailable?.detail
@@ -154,6 +171,7 @@ struct OptionsBar: View {
                 Text("Fading, visit \(visit)").tag(LearnerSteps.fading(visit: visit))
             }
         }
+        .accessibilityLabel(Text("Learner does"))
         .fixedSize()
         .disabled(!doingWithMe)
         .help("Which steps the learner does is the choice of the app that plays the explainer, from the steps the document allows; this stands in for that choice. Every step is the default. Fading is one policy an app may use: the app counts the times a learner has done the explainer, and on the first visit the learner does only the last step, then one step more on each return, from the last step back. Now the learner does \(Self.list(does))\(rest); the dots of those steps are ringed. Of this problem's steps a learner can do \(Self.list(steps)), so visit \(steps.count) is the last that differs. Changing it starts the part again. It is the window's and is saved to no document.")
@@ -192,6 +210,7 @@ struct OptionsBar: View {
             ForEach(Preset.allCases) { Text($0.title).tag(Preset?.some($0)) }
         }
         .pickerStyle(.segmented)
+        .accessibilityLabel(Text("Preview (not saved)"))
         .fixedSize()
         .help("The shape of the area the drawing is shown in, framed inside the pane. It changes nothing in the document.")
     }
@@ -204,6 +223,7 @@ struct OptionsBar: View {
             Text("Dark").tag(ColorScheme.dark)
         }
         .pickerStyle(.segmented)
+        .accessibilityLabel(Text("Appearance"))
         .fixedSize()
         .help("Shows the explainer as it looks on a screen set to light or to dark, so you can check that its colours read well in both. It starts as this Mac is set, and changes nothing in the document.")
     }
@@ -283,6 +303,7 @@ struct OptionsBar: View {
             Text("Caption Below").tag(ScreenArrangement.captionBelow)
             Text("Caption Beside").tag(ScreenArrangement.captionBeside)
         }
+        .accessibilityLabel(Text("App arrangement"))
         .fixedSize()
         .help("A preview of how an app that plays the explainer might arrange the screen round the drawing. The app chooses its own arrangement; this is not a setting of the document. Caption Beside needs a player at least 448 points wide, which the window has unless the sidebar is widened; in a narrower one the caption is below, and the status line says so.")
     }
@@ -318,6 +339,7 @@ struct OptionsBar: View {
                 })) {
                 ForEach(values.map { "\($0)" }, id: \.self) { Text($0).tag($0) }
             }
+            .accessibilityLabel(Text(verbatim: name))
             .fixedSize()
         default:
             HStack(spacing: 2) {
@@ -327,9 +349,11 @@ struct OptionsBar: View {
                     .multilineTextAlignment(.trailing)
                     .onSubmit(applyDrafts)
                     .help(range(declaration))
+                    .accessibilityLabel(Text(verbatim: name))
                 if type == "int" {
                     Stepper("", onIncrement: { step(name, by: 1) }, onDecrement: { step(name, by: -1) })
                         .labelsHidden()
+                        .accessibilityLabel(Text(verbatim: name))
                 }
             }
         }
