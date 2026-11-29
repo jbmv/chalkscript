@@ -172,13 +172,16 @@ final class StudioUITests: XCTestCase {
         picture("subtraction-trade")
         measure("drawing frame \(drawing.frame) line: \(text(caption))")
 
-
-        // The picture is the Square preview (1.1 wide to 1 high) centred in the drawing at its full
-        // height. In this step the ten is from 0.25 to 0.31 of its width and from 0.33 to 0.94 of
-        // its height, as a picture of the window shows it.
+        // The picture is the Square preview (1.1 wide to 1 high), scaled to fit the drawing and
+        // centred in it, as the clock's test places the face. Its size comes from the drawing's
+        // frame, so the height of the window's text, which sets the frame, does not move a point.
+        // In this step the ten is from 0.25 to 0.31 of the picture's width and from 0.33 to 0.94
+        // of its height, as a picture of the window shows it.
         let frame = drawing.frame
-        let box = CGSize(width: frame.height * 1.1, height: frame.height)
-        let origin = drawing.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0)).withOffset(CGVector(dx: -box.width / 2, dy: 0))
+        let height = min(frame.height, frame.width / 1.1)
+        let box = CGSize(width: height * 1.1, height: height)
+        let origin = drawing.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -box.width / 2, dy: -box.height / 2))
+        measure("picture \(box)")
         func at(_ x: Double, _ y: Double) -> XCUICoordinate { origin.withOffset(CGVector(dx: x * box.width, dy: y * box.height)) }
 
         // A tap where there is nothing, at the top right of the picture, is answered under the line.

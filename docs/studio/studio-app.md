@@ -393,7 +393,51 @@ the screen is locked, unless `STUDIO_UITEST_FORCE=1` is set, and it prints how l
 the screen, a little over a minute for all of them. Neither `swift test` nor `Studio/build.sh`
 runs them, and they have a scheme of their own, `ChalkScriptStudioUITests`, so that testing the
 app's scheme does not start them. They are run on demand, before a change to the window or to the learner's
-screen is merged, at a time no one is using the Mac.
+screen is merged.
+
+**The tests in a virtual machine.** `scripts/ui-tests-in-vm.sh` runs the same tests in a macOS
+guest, so that they take the guest's pointer, keyboard and screen and leave the Mac's own free to
+use. The guest is run by [Tart](https://tart.run) (`brew install openai/tools/tart`) without a window, and
+Apple's licence for macOS allows two macOS guests on each Mac for software development and
+testing. It needs room for the guest: the Xcode image it clones is about 90 GB, and the guest's
+disk is declared at 140 GB. The environment chooses where things
+go, so that both can be kept on an external disk:
+
+```
+export TART_HOME=/Volumes/Disk/tart                 Tart's images and guests (default ~/.tart)
+export UITEST_VM_WORK=/Volumes/Disk/chalkscript     the tree under test and each run's results
+scripts/ui-tests-in-vm.sh setup                     once: clone the image, give it XcodeGen
+scripts/ui-tests-in-vm.sh run                       test the commit at HEAD, in the guest
+scripts/ui-tests-in-vm.sh run StudioUITests/testX   one test
+```
+
+`setup` sets the guest's processors, memory and display, installs XcodeGen in it, enables
+Automation Mode in it, which XCTest needs to drive apps without a password, and gives it this
+Mac's languages and region. `run` tests the committed tree, not uncommitted changes (`UITEST_VM_REF`
+names another commit), copies it into the guest's own disk so that builds after the first are
+incremental, starts the guest if it is stopped and stops it again afterwards (`UITEST_VM_KEEP_RUNNING`
+leaves it running), and copies the run's log, result bundle, pictures and `measure.txt` to
+`results/` in the work folder. `UITEST_VM`, `UITEST_VM_IMAGE` and the other variables are listed
+at the top of the script. A run takes about the time given in the next paragraph plus the
+guest's start and stop.
+
+One command uses the guest at a time. A second `run`, `stop` or `setup` that finds it in use
+says which command holds it, by which process and since when, and exits with 75, or waits first
+for `UITEST_VM_WAIT` seconds. The lock is a link in the work folder naming the process, so a run
+that was killed does not hold it. When `TART_HOME` or `UITEST_VM_WORK` is on a volume that is
+not attached, the script says so in one line and exits with 69 before it touches anything.
+
+The guest has this Mac's languages because the image lists some thirty preferred languages, among
+them Thai and Vietnamese, which make each line of text taller (18.5 points for 16) and so move
+what a test finds from a picture. The tests place their points from the frames of the elements,
+and pass with either set: `UITEST_VM_LANGUAGES=image scripts/ui-tests-in-vm.sh run` gives the
+guest the image's own languages for one run, after `scripts/ui-tests-in-vm.sh image-languages` has
+read them, and the next run sets them back to the Mac's.
+
+`Studio/UITests/run.sh` on the Mac itself is still used for what the guest cannot show: a
+comparison with how the tests behave on the Mac's own display, and a check of the tests in the
+Mac's own languages, scale or appearance. It needs the Mac free and unlocked, so it is not run
+while the Mac is in use; otherwise the tests are run in the guest.
 
 ## Testing without Claude
 
