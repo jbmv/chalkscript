@@ -9,7 +9,10 @@ public struct ExplainerDocument: Sendable {
     /// The version of the format this reader implements.
     public static let readerVersion = (major: 1, minor: 0)
     /// The capabilities this reader implements (section 2.3).
-    public static let capabilities: Set<String> = ["components.arithmetic", "drawing.turn", "drawing.follow", "drawing.planes"]
+    public static let capabilities: Set<String> = ["components.arithmetic", "drawing.turn", "drawing.follow", "drawing.planes", "input.drag"]
+    /// The capabilities that add an input and nothing that is drawn (section 2.3). A player that reads
+    /// one but does not offer the input plays the document, with the steps that ask for it watched.
+    public static let inputCapabilities: Set<String> = ["input.drag"]
 
     public let json: JSONValue
     /// The document's findings when it was read.
@@ -25,6 +28,12 @@ public struct ExplainerDocument: Sendable {
         self.findings = findings
         self.coverage = coverage
         self.expressions = expressions
+    }
+
+    /// The capabilities of `inputCapabilities` that the document requires, in the order it lists them: those
+    /// a player must offer for the viewer to do the steps that ask for them, and otherwise watches.
+    public var requiredInputs: [String] {
+        (root["requires"]?.array ?? []).compactMap(\.string).filter { Self.inputCapabilities.contains($0) }
     }
 
     /// Whether the document conforms: a reader found no error in it (section 22).

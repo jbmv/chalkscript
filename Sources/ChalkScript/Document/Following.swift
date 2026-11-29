@@ -277,7 +277,11 @@ struct FollowAnalysis: Sendable {
                 visit(action["then"])
             }
         }
-        for (_, step) in root["steps"]?.object?.entries ?? [] { visit(step["actions"]) }
+        for (_, step) in root["steps"]?.object?.entries ?? [] {
+            visit(step["actions"])
+            // A drag in do it with me changes the value it names (section 15.2).
+            if step["act"]?["input"] == .string("drag"), case let .string(name)? = step["act"]?["value"] { out.insert(name) }
+        }
         return out
     }
 

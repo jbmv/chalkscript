@@ -102,13 +102,25 @@ made when the document is resolved for that problem, and lists each place that f
 first only. A fault in the instances an element draws is listed before faults in the camera and
 the actions, which depend on the instances.
 
-This version defines four capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
+This version defines five capabilities: `components.arithmetic` (section 9.4), `drawing.turn`
 (section 9.5), which holds the key `turn` and the verb `turn`, `drawing.follow` (section 9.7),
 which holds the form of `set` that changes a `vars` value, the following of it and an element's
-`opacity`, and
+`opacity`,
 `drawing.planes` (section 9.8), which holds `planes`, an element's `plane` and a shot's `tilt`,
-`plane`, `from` and `backdrop`. A player that lacks `drawing.planes` refuses the document and does not draw its planes flat,
-which would put each plane's drawing on the ground, a different drawing and not a plainer one. Later versions are expected to add capabilities for other kinds of drawing, such as
+`plane`, `from` and `backdrop`, and `input.drag` (section 15.9), which holds the input `drag` of an
+`act` and What if?'s reading of a drag from the drawing (section 15.6). A player that lacks `drawing.planes` refuses the document and does not draw its planes flat,
+which would put each plane's drawing on the ground, a different drawing and not a plainer one.
+
+*A capability that adds only an input.* `input.drag` changes what a viewer may do and nothing that is
+drawn: a step with a drag, played without it, is the step as watched, which is what Show me plays
+(section 15.3). It is therefore the one kind of capability that a player which reads it need not
+offer. A player that reads such a capability (it reads the keys, and the reader reports the findings
+of section 21 for them) but does not offer the input plays the document, plays each step that asks for
+the input as it is watched, and tells whoever plays it which capability it lacks. A player that does
+not read it refuses the document, as for every other capability. A document that uses it lists it in
+`requires` with `drawing.follow`, which a drag cannot work without. A player in this repository
+reads `ExplainerDocument.capabilities` and, of those, offers the inputs it implements; a document's
+`requiredInputs` are those of `ExplainerDocument.inputCapabilities` it lists. Later versions are expected to add capabilities for other kinds of drawing, such as
 parts placed in space by their own coordinates for exploded views (the name `drawing.space` is kept for
 it), and imported vector artwork with named parts.
 Each will be listed in `requires` by the documents that use it, so it cannot change the meaning of
@@ -120,7 +132,9 @@ A reader lists every key that this version, the document's required capabilities
 reader's own minor version do not define, as a warning with its path, and otherwise ignores it.
 A value of the wrong type, a missing required key, an unknown verb, an unknown element kind, an
 unknown input and a reference to a name that does not exist are errors. A document with an error is
-not played.
+not played. A reader that does not implement `input.drag` therefore reads a document that lists it
+as having an error, a `capability` finding at its place in `requires` that names the capability;
+what a player that reads it does and does not offer is section 2.3's.
 
 The JSON Schema is stricter than a reader: it refuses unknown keys, so that a misspelt key is
 caught when a document is written.
@@ -243,7 +257,7 @@ evaluated at, so their order in the document does not matter.
 
 `vars` maps names to expressions that give their starting values, computed from parameters and
 `let` values. A `vars` value changes when a viewer's action binds it (section 15), when a viewer
-drags it (section 15.6), and, with the capability `drawing.follow`, when a `set` with `value`
+drags it (sections 15.6 and 15.9), and, with the capability `drawing.follow`, when a `set` with `value`
 changes it during a step of the watched part (section 9.7). Without such a `set`, every `vars`
 value keeps its starting value in the watched part. A value that a `set` changes must start as a
 number.
@@ -798,8 +812,11 @@ throughout, and every instance with an `opacity` at full strength, which is a di
 not a plainer one.
 
 A document lists `drawing.follow` in `requires` when any of its steps has a `set` with `value`, when a `let` of the document names a `vars` value, or when an element gives `opacity`. The
-`vars` value must start as a number. It is changed only in the watched part: a `set` with `value` in
-`why` or in an `act`'s `then` is a `schema` error.
+`vars` value must start as a number. It is changed only in the watched part, and by a drag in do it
+with me (section 15.9): a `set` with `value` in `why` or in an `act`'s `then` is a `schema` error.
+A value that a drag changes is a changing value for what follows in this section, as one that a
+`set` changes is: the keys that must not name it, the instances that follow it and the `order`
+warnings.
 
 *Which instances follow.* An instance follows a value when any of its keys that section 9.1 lists
 as following names it, directly or through a `let` of the document or of its element, or through another instance's `let` value taken as `s.m` (section 7); when it is a group with a member that
@@ -1410,7 +1427,9 @@ no `target` and no `text`, and takes time. Kind: its own, with the style's `trav
 
 Start: the value it holds as the action starts. At eased progress *p* the value is the start plus
 *p* times the difference between `to` and the start. End: `to`. Two `set`s of one value whose spans
-overlap, or that start together, are an `eval` error that names both. Inside an `each`'s `then`, a
+overlap, or that start together, are an `eval` error that names both. Where a step's `act` is a drag
+of the value, Show me plays the `set` from the value the viewer left, so that the value goes on, or
+back, from where it is to the `set`'s `to` (section 15.9). Inside an `each`'s `then`, a
 `set` with `value` is allowed and gives a value for each iteration.
 
 ### 13.10 `tag`
@@ -1639,7 +1658,8 @@ order, each waiting for the viewer before the next begins. Do it with me is play
 do-it-with-me problem of section 5.5, What if? starts from it, and try one uses the try-one problem.
 Which steps the viewer does in do it with me, and how support is faded over repeated visits, is the
 player's and the consuming app's to decide; the document declares which steps can be done. A step
-the viewer does not do is played as in the watched part. A step the viewer does is played from what
+the viewer does not do is played as in the watched part, and so is a step whose act is a drag, in a
+player that does not offer the input `drag` (section 2.3). A step the viewer does is played from what
 their marks take (section 15.3), and the steps after it select and draw from the state it leaves:
 the instances the viewer took, not those the watched part names.
 
@@ -1647,9 +1667,9 @@ the instances the viewer took, not those the watched part names.
 
 | Key | Holds |
 |---|---|
-| `input` | `stroke` or `tap`. Required. |
+| `input` | `stroke`, `tap` or `drag` (the capability `input.drag`, section 15.9). Required. |
 | `say` | The instruction, said before the viewer can act; marks made while it is said are ignored. By default the step's line. The step's line is not said while the viewer does the step. |
-| `targets` | The selection a right mark may take, evaluated as the step opens. Required. |
+| `targets` | The selection a right mark may take, evaluated as the step opens. Required for `stroke` and `tap`; a drag has none. |
 | `need` | How many targets the viewer's right marks take to complete the step. By default 1 for `stroke` and every target for `tap`, and never more than there are targets. A step with no targets is done as it opens. |
 | `many` | `true` if one stroke may take several targets. By default `false`. |
 | `order` | Selections that must be marked in this order: `["cten", "cone"]` asks for tens first. |
@@ -1664,6 +1684,9 @@ the instances the viewer took, not those the watched part names.
 | `interrupts` | `true` if a line said on a mark cuts off the one before, as in counting by touch. |
 | `misses` | Lines for marks the step cannot use (section 15.4). |
 
+An act with `input: "drag"` has the keys of section 15.9 in place of `targets`, `need`, `many`, `order`,
+`bind`, `keep`, `ink`, `tally` and `interrupts`, which a drag does not have.
+
 A step with `act` has no shot that is tilted or on a plane, in its `shot`, its `doShot`, or a `frame` among its actions:
 a touch is read on the flat drawing, and a player reads it through a camera that is not tilted. A
 shot with `follow` has neither a `tilt` nor a `plane` other than the ground. Each is a `capability` finding.
@@ -1676,6 +1699,8 @@ actions that a right mark or `done` plays (section 15.3) moves the camera as in 
 and the next mark is read once it has landed.
 
 ### 15.3 Right marks
+
+What is right for a drag, and what it plays, is section 15.9's.
 
 A mark is *right* when it takes a target that has not been taken, in the order `order` requires.
 A mark on a target already taken, and on no other target, is ignored. What a right mark plays,
@@ -1705,6 +1730,8 @@ target's width or along half its height. When several targets qualify, the one t
 through furthest is taken, and, with `many`, also those it runs through at least 0.3 times as far.
 
 ### 15.4 Misses
+
+The misses of a drag are section 15.9's.
 
 `misses` maps a kind of miss to the line said for it:
 
@@ -1742,14 +1769,18 @@ document uses it yet.
 | `handle` | The selection the viewer drags. Required. |
 | `bind` | The `vars` name the drag changes. Required. |
 | `range` | `[min, max]`, the values it may take. Required. |
-| `axis` | `x` or `y`, the direction of the drag. Required. |
-| `per` | Drawing units per unit of the value. Required. |
+| `axis` | `x` or `y`, the direction of the drag. Required, unless the document lists `input.drag`, which allows both `axis` and `per` to be left out together. |
+| `per` | Drawing units per unit of the value. Required with `axis`, on the same terms. |
 | `snap` | The value is rounded to a multiple of this when the viewer lets go. By default 1. |
 | `goals` | An array of goals, each with `when` (a truth value of the `vars`), `say` (the line said when it is met) and `show` (the value the player sets to show the goal). At least one. |
 | `done` | A line said when every goal is met. |
 
 Everything drawn follows the value as it is dragged. A goal is checked when the viewer lets go. The
 picture holds still while a goal's line is said.
+
+A What if? without `axis` and `per` reads its drag from the drawing, as a drag in do it with me does
+(section 15.9): the `handle` must follow `bind`, and the viewer moves it along whatever path its keys
+give it. `bind` stays this part's name for the value; an act's is `value`.
 
 ### 15.7 `why`
 
@@ -1763,9 +1794,122 @@ The package's guided player plays a document's watched part, do it with me with 
 one, on the problems section 5.5 picks. The app that plays it says how many times the viewer has
 done the explainer, and the viewer does that many of the last steps that can be done. It does not
 yet play What if? (section 15.6) or `why` (section 15.7), and it refuses a document whose `tally`
-names a role that is not an operation's. It does not play do it with me in a wording that lacks the
+names a role that is not an operation's. It does not yet offer the input `drag` (section 15.9). It does not play do it with me in a wording that lacks the
 entries do it with me says (section 14.5), nor with the `skippable` playback, which plays only the
 watched part (section 17).
+
+### 15.9 A drag: the capability `input.drag`
+
+A step whose `act` has `input: "drag"` asks the viewer to move a *handle*, an instance that follows a
+`vars` value, until the value is right. The viewer takes hold of the handle and moves it, and the
+player changes the value so that the handle follows the finger; everything that follows the value
+moves with it (section 9.7). A document that uses a drag lists `input.drag` and `drawing.follow` in
+`requires`. A player that reads `input.drag` and does not offer the input plays the step as watched
+(section 2.3).
+
+| Key | Holds |
+|---|---|
+| `handle` | The selection the viewer may take hold of, one instance at a time. Required. At least one of its instances must follow `value` (section 9.7), directly or through a `let`; otherwise the drag would move nothing, which is a `ref` error. |
+| `value` | The name of a `vars` value, which starts as a number and which the drag changes. Required. |
+| `range` | `[min, max]`, the values it may take. Required. |
+| `wrap` | `true` if the range is a cycle: past `max` the value goes on from `min`, and below `min` from `max`. It may be `true` only where the drawing is the same at both ends, which is an `eval` error where it is not. By default `false`: the value stops at the ends. |
+| `snap` | When the viewer lets go, the value is rounded to `min` plus a multiple of this. By default 1. It must be above 0. |
+| `right` | A truth value of the `vars`, checked when the viewer lets go. By default the value is right when it equals the `to` of the step's one `set` of `value`. |
+| `pad` | How far round the handle as drawn a touch still takes hold of it, in drawing units. By default 24. |
+| `label` | An entry: the handle's name, for a person who hears it ("the short hand"). Required. |
+| `reads` | An entry: the handle's value as read aloud ("pointing to the 8"), filled with the values at that moment. Required. |
+| `say`, `begin`, `then`, `done`, `misses` | As for every act (sections 15.2 to 15.4), with the misses below. |
+
+`targets`, `need`, `many`, `order`, `bind`, `keep`, `ink`, `tally` and `interrupts` do not apply to a
+drag; each is a `schema` error on one. Conversely, `handle`, `value`, `range`, `wrap`, `snap`, `right`,
+`label` and `reads` are keys of a drag alone, and are a `schema` error on a stroke or a tap. A drag
+needs exactly one `set` of `value` in its step, whose `to` is the value that is right, or a `right`
+that says which values are; with neither, or with more than one `set`, the act is a `schema` error.
+`then: "watch"` plays the step's own actions from the current state, and the `set` has nothing left
+to do.
+
+*Reading the drag.* The document does not say along what the handle moves: its path is whatever the
+handle's keys make of the value. A hand turned by an expression of the value moves round its pivot, a
+bar whose end names the value moves along a line, and a point whose `at` names two expressions of the
+value moves along that curve. A player reads it from the drawing:
+
+1. A touch takes hold of the handle when it lies within `pad` of the handle's drawn shape (the area a
+   shape fills, the stroke of a line), not of its bounds. Where it lies within `pad` of the handle and
+   of another instance that a `misses` key selects, the handle wins; otherwise the nearer drawn shape
+   does. The *grabbed point* is the point of the handle's outline nearest the touch, kept as a place on
+   the outline so that it moves with the handle however the document draws it.
+2. As the finger moves, the value becomes the one nearest the current value at which the grabbed point
+   is nearest the finger. Choosing the nearest to the current value, and not the best anywhere,
+   keeps the reading continuous: a hand that looks the same at two values is followed from the one it
+   is at. Everything that follows the value is drawn with it at once.
+3. Where the grabbed point turns about a fixed point (the handle's `pivot`, where only its `turn`
+   follows the value), a finger within 40 units of the pivot does not change the value.
+4. With `wrap` the value is taken round the cycle; without it the value stops at `min` or `max` while
+   the finger goes on.
+
+*Letting go.* The value follows the finger smoothly and is not stepped. When the viewer lets go, it is
+rounded by `snap`, the handle glides there in 0.15 seconds (at once with motion reduced), and `right` is
+checked once, with the rounded value, not while the viewer drags. A right drag ends the step: `then`
+plays, then `done`. The value after a right drag is held as a value that a `set` leaves is held
+(section 9.7), and the next step is evaluated with it as it begins. With the default `right` that is
+the `set`'s `to`, so the steps after are as in the watched part. Where `right` admits other values and a
+later step's `set` of the value goes to a number that names a parameter the step's own `set` names and
+`right` does not, the later step goes on from the value the viewer left and arrives at the one the
+parameter gives; a reader warns of it (section 15.10).
+
+*Misses.* A drag that is let go somewhere other than right is a miss, said in a kind line and never with
+a mark or sound of failure. The kinds, in the order they are tried:
+
+| Key | The drag |
+|---|---|
+| a selection | It took hold of an instance of that selection instead of the handle; the handle does not move. |
+| `tap` | A tap on the handle, where a drag is asked for. |
+| `nothing` | A touch that took hold of nothing, moved like a drag (beyond 14 units) and was made by one finger on the drawing. |
+| `short` | Let go between where it began and the right value, in the direction of increasing value. It is said as a hint: it does not count as a miss, and Show me is not offered for it. |
+| `place` | Any other value. |
+
+A line is filled with the values as the viewer let go, so that `place` can say where the handle points.
+The handle stays where it was let go, so that the viewer goes on from there. A touch that is let go where
+it took hold, with no change of value, is ignored. A `misses` key selects a selection, as in section
+15.4, except `tap`, `nothing`, `short` and `place`, which are kinds of a drag; `stroke`, `tooMany` and
+`order` are not kinds of a drag and are a `schema` error in one. A selection must not select the
+handle (an `eval` error). After a second miss, a player offers to show the step, as section 15.4 says.
+
+*Show me.* Showing a step with a drag plays it as in the watched part from the current state: the `set`
+runs from the value the viewer left to its `to`, so the handle turns on, or back, from where it is
+rather than jumping to the step's start first. With motion reduced it shows the finished picture. The
+step then counts as shown, as for a stroke or a tap.
+
+*Touch and speech.* A drag is a one-finger gesture. A player follows one touch at a time, by identity,
+and ignores a second one. The handle is also reachable without a touch: for a person using a screen
+reader it is an element named by `label` whose value is `reads`, moved by one `snap` at a time, and the
+step is checked when the person activates it, which stands in for letting go. A handle that a finger
+cannot take hold of, or whose places of rest are too close to tell apart, is a `touch` warning
+(section 15.10).
+
+### 15.10 What a reader finds in a drag
+
+A reader reports the following, in addition to the structure of section 15.9. The findings that
+evaluate the document do so for each sample, and carry the problem's values (section 21); they are made
+at the shape of the narrowest area that `areas` declares, with its longer side taken as 800 points, or at
+the shape of the layout's own picture where there is no `areas`.
+
+| Finding | Code | Severity |
+|---|---|---|
+| `handle` has no instance that follows `value`, directly or through a `let`. | `ref` | error |
+| `value` is not a `vars` value, or does not start as a number; `input.drag` or `drawing.follow` is not in `requires`. | `ref`, `capability` | error |
+| The step has no `set` of `value` and no `right`; or more than one `set` of it. | `schema` | error |
+| `range` has no length, or `snap` is not above 0. | `eval` | error |
+| The `set`'s `to` lies outside `range`, or is not `min` plus a multiple of `snap`, so that the right value cannot be reached. | `eval` | error |
+| `wrap` is `true` and the drawing of the instances that follow `value` at `min` differs from that at `max`, so that going round would jump. | `eval` | error |
+| At the step's start the value already satisfies `right`. | `eval` | warning |
+| The far end of the handle (its point furthest from its pivot) doubles back on its own path over the range, so that a drag could not tell two nearby values apart. A hand that turns the same way throughout does not, though it passes the same place again. | `eval` | warning |
+| The capsule of the handle (its drawn shape grown by `pad`) is narrower than 44 points, or two places of rest of its far end are nearer than 44 points. | `touch` | warning |
+| The capsule of an instance that a `misses` key selects overlaps that of the handle as the step begins, further from the handle's pivot than 40 units and a `pad`. | `touch` | warning |
+| A `misses` key selects the handle. | `eval` | error |
+| `label` or `reads` is missing; `reads` fills to the same text at two places of rest where the handle is drawn differently. | `schema`, `wording` | error, warning |
+| A `right` that admits values other than the `set`'s `to` while a later step's `set` of the value names a parameter that the step's `set` names and `right` does not. | `eval` | warning |
+| A drag in a step whose shot is tilted or on a plane (as for every act, section 15.2). | `capability` | error |
 
 ## 16. Style
 
@@ -2001,7 +2145,8 @@ The *still* of a step is the state at its end: every action's end, including its
 is shown when the step pauses, and what is shown in place of the motion when motion is reduced. A
 step's marks are removed as the next step begins. Tags and pulses leave nothing in a still. A
 still has each `vars` value that a `set` changed at its end, and so does a picture shown with motion
-reduced. A still is seen through the camera of the step's last shot, which may be tilted
+reduced. A value that a drag in do it with me leaves is part of the state the next step starts from
+(section 15.9), and the still of a step has it. A still is seen through the camera of the step's last shot, which may be tilted
 (section 10.3), so a still of a tilted shot is a picture in perspective.
 
 ## 19. The canonical form, the hash and the revision
@@ -2058,13 +2203,14 @@ A reader and a validator report *findings*. Each has:
 | `json` | The file is not JSON, is not an object, or has a duplicate key. Its path is that of the object with the duplicate key, or empty, and its message gives the line and column. |
 | `format` | `format` is missing or is not `chalkscript-explainer`. |
 | `version` | The major version is not implemented (error), or the minor version is newer than the reader's (warning). |
-| `capability` | A required capability is not implemented, or one used is not required, a `z` that names a changing value and an element's `opacity` among the uses of `drawing.follow`. |
-| `schema` | A missing key, a value of the wrong type, an unknown verb, kind or input, or a name that does not match its pattern. |
+| `capability` | A required capability is not implemented, or one used is not required, a `z` that names a changing value and an element's `opacity` among the uses of `drawing.follow`, and an act with the input `drag` among the uses of `input.drag` and of `drawing.follow` (section 15.9). |
+| `schema` | A missing key, a value of the wrong type, an unknown verb, kind or input, or a name that does not match its pattern. A drag with a key of a stroke or a tap, a stroke or a tap with a key of a drag, and a drag with no `set` of its value and no `right`, or with more than one `set` (section 15.9). |
 | `unknown` | An unknown key (warning). |
-| `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` among them), role, curve or profile that does not exist, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
+| `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` and a drag's `value` among them), role, curve or profile that does not exist, or a drag's handle that follows no value it changes, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
-| `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording; a mark that is malformed, is twice in a text, is in a `visual` entry or a phrase, or is in the shown text but not the spoken (errors); a translation, form or case that lacks a mark an action waits for (a warning). |
-| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that changes more than once in the step, or frames no part or region, or in which a `frame` runs while the camera follows, names the step (section 10.4). A `frame` that starts with another or overlaps another, or starts before the change a following shot follows ends (section 13.15), names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. |
+| `touch` | A handle that a finger cannot take hold of or tell from its neighbours, or a handle whose capsule overlaps another's (section 15.10). Always a warning (EXP-18). |
+| `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording; a mark that is malformed, is twice in a text, is in a `visual` entry or a phrase, or is in the shown text but not the spoken (errors); a translation, form or case that lacks a mark an action waits for (a warning); a drag's `reads` that gives the same text at two places where the handle is drawn differently (a warning). |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that changes more than once in the step, or frames no part or region, or in which a `frame` runs while the camera follows, names the step (section 10.4). A `frame` that starts with another or overlaps another, or starts before the change a following shot follows ends (section 13.15), names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. The findings of a drag in do it with me that need a problem's values (section 15.10) are `eval` findings with the problem's `values`: the right value out of reach, a wrap that would jump, a step already right as it begins, a handle that folds back, a miss that selects the handle, and a right that leaves a later step's parameter unfixed. |
 | `motion` | A motion a learner may not follow (sections 10.4 and 13.15): a `frame` with another action running during it, or a wait for the voice inside it; a followed change with another action running, or shorter than the camera's move; a followed region that does not change steadily by a quarter, or whose share of the view does not (section 10.4). An error in a profile whose `motion` is `rules`, and a warning in one whose `motion` is `advice`, which gives the reason and says that the `maths` profile refuses it. It has the problem's `values`. |
 | `range` | A problem outside the parameters' ranges. |
 | `camera` | A warning for a step in which an instance that the camera does not dim lies at an edge of the picture, or is cut by it by a sliver (section 10.3). Its path is the step's, and its `time` is the step's clock at the moment of the instance that lies nearest the edge, or absent where that is the still. |
@@ -2099,7 +2245,7 @@ Beside this reference:
 | `explainer-1.0.schema.json` | The JSON Schema (draft 2020-12) of a version 1.x document. It checks structure and types; it does not parse expressions or resolve references, which a reader does. |
 | `examples/subtraction.explainer` | Two-digit subtraction, trading a ten when the ones are too few, with two English wordings and do it with me. It uses a tall layout with the camera, and declares the shapes 0.6 to 1.35 (tall) and 1.35 to 2.2 (stage). |
 | `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
-| `check-schema.py` | Checks that the schema accepts both examples and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, a shot whose `follow` is not a name, and a plane without `at`, a plane tilted above 90 and a lens below 10. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
+| `check-schema.py` | Checks that the schema accepts both examples and the clock of the studio's test fixtures (the one document with a drag act), and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, a shot whose `follow` is not a name, and a plane without `at`, a plane tilted above 90 and a lens below 10. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
 
 ## 23. Prior art
 
