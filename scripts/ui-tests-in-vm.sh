@@ -93,7 +93,8 @@ run)
     began=$(date +%s)
     guest /bin/zsh -lc "mkdir -p ~/chalkscript && rsync -a --delete --exclude Studio/build \"$share/tree/\" ~/chalkscript/"
     status=0
-    guest /bin/zsh -lc "cd ~/chalkscript && STUDIO_UITEST_KEEP=1 Studio/UITests/run.sh $*" \
+    # In the guest nobody is at the keyboard, so run.sh's wait for a minute without use is passed over.
+    guest /bin/zsh -lc "cd ~/chalkscript && STUDIO_UITEST_KEEP=1 STUDIO_UITEST_FORCE=1 Studio/UITests/run.sh $*" \
         > "$work/last-run.txt" 2>&1 || status=$?
     cat "$work/last-run.txt"
     kept=$(sed -n 's/^run.sh: kept //p' "$work/last-run.txt" | tail -1)
