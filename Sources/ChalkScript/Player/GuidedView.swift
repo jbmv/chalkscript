@@ -175,10 +175,7 @@ public struct GuidedView: View {
     /// that is adjusted a place of rest at a time and checked when it is activated, so that the
     /// handle is set without a drag. It takes no touch.
     private func handleElement(_ handle: GuidedHandle) -> some View {
-        Color.clear
-            .allowsHitTesting(false)
-            .accessibilityElement()
-            .accessibilityLabel(Text(verbatim: handle.label))
+        handleBase(handle)
             .accessibilityValue(Text(verbatim: handle.value))
             .accessibilityAdjustableAction { direction in
                 switch direction {
@@ -189,6 +186,25 @@ public struct GuidedView: View {
             }
             .accessibilityAction { player.checkHandle() }
             .accessibilityIdentifier("explain.handle")
+    }
+
+    /// The handle's element and its name. On the Mac it is a slider: an element with a default
+    /// action is otherwise given the role of a button, which VoiceOver presses and does not offer
+    /// to adjust, though the element takes the actions that adjust it. The slider's own value is
+    /// not read, because the step's value is given as its description.
+    @ViewBuilder private func handleBase(_ handle: GuidedHandle) -> some View {
+        #if os(macOS)
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityRepresentation {
+                Slider(value: .constant(0), in: 0...1) { Text(verbatim: handle.label) }
+            }
+        #else
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: handle.label))
+        #endif
     }
 
     /// `drawing` with the touches on it sent to the player.
