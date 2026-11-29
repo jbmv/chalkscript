@@ -85,7 +85,7 @@ stop() { running && tart stop "$vm" || true; }
 # one step, whose target says who holds it. A holder is gone when its process is, or when a
 # process of that number started at another time.
 lock="$work/lock"
-started() { ps -o lstart= -p "$1" 2> /dev/null | sed 's/^ *//'; }
+started() { ps -o lstart= -p "$1" 2> /dev/null | sed 's/^ *//; s/ *$//'; }
 mine="pid=$$;lstart=$(started $$);user=$(id -un);command=${1:-} in $repo"
 holder() { readlink "$lock" 2> /dev/null | sed -n "s/.*$1=\([^;]*\).*/\1/p"; }
 release() { [ "$(readlink "$lock" 2> /dev/null)" != "$mine" ] || rm -f "$lock"; }
