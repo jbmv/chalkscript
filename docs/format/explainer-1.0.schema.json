@@ -460,11 +460,17 @@
         "handle",
         "bind",
         "range",
-        "axis",
-        "per",
         "goals"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "dependentRequired": {
+        "axis": [
+          "per"
+        ],
+        "per": [
+          "axis"
+        ]
+      }
     },
     "colours": {
       "description": "Colours the document names for itself: a value for each appearance the document is made for, or a suggested colour of its profile, and a cue. That the values match the appearances is a finding of the reader.",
@@ -3169,7 +3175,8 @@
         "input": {
           "enum": [
             "stroke",
-            "tap"
+            "tap",
+            "drag"
           ]
         },
         "say": {
@@ -3205,6 +3212,40 @@
         },
         "pad": {
           "$ref": "#/$defs/number"
+        },
+        "handle": {
+          "$ref": "#/$defs/selection"
+        },
+        "value": {
+          "$ref": "#/$defs/name"
+        },
+        "range": {
+          "type": "array",
+          "prefixItems": [
+            {
+              "$ref": "#/$defs/number"
+            },
+            {
+              "$ref": "#/$defs/number"
+            }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "wrap": {
+          "type": "boolean"
+        },
+        "snap": {
+          "$ref": "#/$defs/number"
+        },
+        "right": {
+          "$ref": "#/$defs/truth"
+        },
+        "label": {
+          "$ref": "#/$defs/entryName"
+        },
+        "reads": {
+          "$ref": "#/$defs/entryName"
         },
         "begin": {
           "$ref": "#/$defs/name"
@@ -3248,10 +3289,79 @@
         }
       },
       "required": [
-        "input",
-        "targets"
+        "input"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "input": {
+                "const": "drag"
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "then": {
+            "required": [
+              "handle",
+              "value",
+              "range",
+              "label",
+              "reads"
+            ],
+            "properties": {
+              "targets": false,
+              "need": false,
+              "many": false,
+              "order": false,
+              "bind": false,
+              "keep": false,
+              "ink": false,
+              "tally": false,
+              "interrupts": false,
+              "misses": {
+                "propertyNames": {
+                  "type": "string",
+                  "pattern": "^(?!(stroke|tooMany|order)$)."
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "input": {
+                "enum": [
+                  "stroke",
+                  "tap"
+                ]
+              }
+            },
+            "required": [
+              "input"
+            ]
+          },
+          "then": {
+            "required": [
+              "targets"
+            ],
+            "properties": {
+              "handle": false,
+              "value": false,
+              "range": false,
+              "wrap": false,
+              "snap": false,
+              "right": false,
+              "label": false,
+              "reads": false
+            }
+          }
+        }
+      ]
     },
     "step": {
       "type": "object",

@@ -5,7 +5,7 @@ required key, a value of the wrong type, or an `areas` entry that lacks `layout`
 `ratio` is not two numbers above 0, an empty `areas`, an element's `let` that is not an object of
 named values, a `turn` or `pivot` on a text element, an outline or a piece, or a `turn` verb whose `to` is not a
 number, a `set` with both `value` and `text`, with `value` and no `to`, with `value` and a `target`, or with a `value` that is not a name, a document colour with no value and no suggested colour or with a value that is not `#RRGGBB`, an `appearances` that is empty, repeats a name, is not an array or names anything but `light` and `dark`, a `profile` that is not a name, and a
-`style.palette`, a `width` on a line, arrow, outline or shape that is 0, below 0, a list or an empty string, and a `width` on a text element, an element's `opacity` below 0, above 1 or a list, a `vanchor` of a text element that is not `baseline` or `middle`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, an arc entry of two numbers, with a key other than `arc`, `from` and `to`, or without `to`, a plane without `at`, with a `tilt` above 90 or a `scale` of 0 or with a key it does not have, an element whose `plane` is a number, a shot whose `tilt` is a list, whose `plane` is a number, whose `from` is not a point or whose `backdrop` is not a role, a shot whose `up` is a list, a shot whose `follow` is a number or is not a name, a step whose `camera` is anything but `cut`, a `frame` without a `shot`, with a `target` or a `mark`, or inside an `each`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, a `wait` that is neither `voice` nor a mark written `@name`, and a `style.overrides` entry with no value. It must accept a `style.overrides` entry with its values, with or without `asked`, a `profile`, `appearances` of one or of both, `colours` by values (one value in a document made for one appearance) and by a suggested colour, a `tag` with an `ink`, arc entries among a shape's `points`, a group with its keys, an `appear` from a point or an instance, an element's `let` of expressions, a shot's `up`, a shot's `follow`, planes with every key, an element's `plane` and a shot's `tilt`, `plane`, `from` and `backdrop` (the capability `drawing.planes`), a camera's `lens`, a `frame` with a duration, a curve and a wait, an action that waits for a mark, a text element's `vanchor` of `baseline` or `middle`, and the keys `turn` and `pivot` of a line, arrow or
+`style.palette`, a `width` on a line, arrow, outline or shape that is 0, below 0, a list or an empty string, and a `width` on a text element, an element's `opacity` below 0, above 1 or a list, a `vanchor` of a text element that is not `baseline` or `middle`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, an arc entry of two numbers, with a key other than `arc`, `from` and `to`, or without `to`, a plane without `at`, with a `tilt` above 90 or a `scale` of 0 or with a key it does not have, an element whose `plane` is a number, a shot whose `tilt` is a list, whose `plane` is a number, whose `from` is not a point or whose `backdrop` is not a role, a shot whose `up` is a list, a shot whose `follow` is a number or is not a name, a step whose `camera` is anything but `cut`, a `frame` without a `shot`, with a `target` or a `mark`, or inside an `each`, a group without `members`, with a `progress` in its `start` or with a `width`, an `appear` with both `from` and `rise` or with a `from` that is not a point or a selection, a `wait` that is neither `voice` nor a mark written `@name`, a `style.overrides` entry with no value, and, in the clock beside the examples, a drag act without `handle`, `value`, `range`, `label` or `reads`, with a key of a stroke or a tap (`targets`, `need`, `many`, `order`, `bind`, `keep`, `ink`, `tally`, `interrupts`), with a `range` of one number, a `wrap` that is not true or false, an input that is not `stroke`, `tap` or `drag`, or a miss of `stroke`, `tooMany` or `order`, a stroke or a tap with a key of a drag, and a `whatIf` with `axis` and no `per` or `per` and no `axis`. It must accept the clock, `O'clock and half past` (the capability `input.drag`), which has two drag acts, a drag with a `right`, a `pad` and no `wrap`, and a `whatIf` with both `axis` and `per` and with neither. It must accept a `style.overrides` entry with its values, with or without `asked`, a `profile`, `appearances` of one or of both, `colours` by values (one value in a document made for one appearance) and by a suggested colour, a `tag` with an `ink`, arc entries among a shape's `points`, a group with its keys, an `appear` from a point or an instance, an element's `let` of expressions, a shot's `up`, a shot's `follow`, planes with every key, an element's `plane` and a shot's `tilt`, `plane`, `from` and `backdrop` (the capability `drawing.planes`), a camera's `lens`, a `frame` with a duration, a curve and a wait, an action that waits for a mark, a text element's `vanchor` of `baseline` or `middle`, and the keys `turn` and `pivot` of a line, arrow or
 shape and the verb `turn` (the capability `drawing.turn`), a `set` of a `vars` value with a duration, a curve and a wait, also inside an `each`, and an element's `opacity` that is a number from 0 to 1 or an expression (the capability `drawing.follow`), and a `width` that is a number above 0 or an expression on a line, arrow, outline and shape. Each refused document is an example with one
 change, and the check also requires that the schema refuses it at the place that was changed. That a
 document that uses `drawing.turn`, `drawing.follow` or `drawing.planes` lists it in `requires` is a finding of the reader, not of the schema.
@@ -26,6 +26,8 @@ SCHEMA = HERE / "explainer-1.0.schema.json"
 HAND = {"kind": "shape", "closed": True, "fill": "text", "pivot": [200, 300],
         "points": [[210, 300], [200, 200], [190, 300], [200, 320]]}
 EXAMPLES = [HERE / "examples" / "subtraction.explainer", HERE / "examples" / "equal-groups.explainer"]
+# The clock, the one document with drag acts, kept with the studio's test fixtures.
+CLOCK = HERE.parent.parent / "Tests" / "ChalkScriptStudioCoreTests" / "Fixtures" / "clock-oclock-half-past.explainer"
 
 ANNOTATIONS = {"$schema", "$defs", "title", "description"}
 KEYWORDS = {
@@ -456,22 +458,82 @@ def main():
         ("a shot's up, a number and an expression",
          lambda d: d.update({"shots": {"look": {"region": [0, 0, 100, 100], "up": 90}, "along": {"region": [0, 0, 100, 100], "up": "a * 45"}}})),
     ]
-    for what, change in accepted:
-        found = errors(changed(groups, change))
-        print(f"{'accepted' if not found else 'REFUSED'}: {what}")
-        for p, m in found[:10]:
-            print(f"    {p}: {m}")
-        failures += bool(found)
+    # The clock, with a drag act in two of its steps, and the drag acts changed one key at a time.
+    clock = json.loads(CLOCK.read_text(encoding="utf-8"))
+    found = errors(clock)
+    print(f"{'accepted' if not found else 'REFUSED'}: {CLOCK.name}")
+    for p, m in found[:10]:
+        print(f"    {p}: {m}")
+    failures += bool(found)
 
-    for what, where, change in refused:
-        found = errors(changed(groups, change))
-        named = any(p == where or (where and p.startswith(where + "/")) for p, _ in found)
-        ok = bool(found) and named
-        print(f"{'refused' if ok else 'NOT REFUSED AT THE PLACE CHANGED'}: {what}, at {where or '/'}")
-        if not ok:
+    def hour_act(d):
+        return d["steps"]["hour"]["act"]
+
+    what_if = {"say": "do.half", "handle": "minuteHand", "bind": "t", "range": [0, 720], "snap": 5,
+               "goals": [{"when": "t == 510", "say": "do.half", "show": 510}], "done": "do.half"}
+    drag_accepted = [
+        ("a drag with a right, a pad and no wrap",
+         lambda d: (hour_act(d).pop("wrap"), hour_act(d).update({"right": "t == hourT", "pad": 30}))),
+        ("a drag whose handle, range and snap are expressions",
+         lambda d: hour_act(d).update({"handle": "hourHand", "range": [0, "60 * 12"], "snap": "30 * 2"})),
+        ("a What if? with neither axis nor per (the capability input.drag)",
+         lambda d: d.update({"whatIf": dict(what_if)})),
+        ("a What if? with both axis and per",
+         lambda d: d.update({"whatIf": dict(what_if, axis="x", per=1)})),
+    ]
+    drag_refused = [
+        (f"a drag without {key}", "/steps/hour/act", (lambda key: lambda d: hour_act(d).pop(key))(key))
+        for key in ["handle", "value", "range", "label", "reads"]
+    ] + [
+        (f"a drag with {key}, which is a key of a stroke or a tap", "/steps/hour/act",
+         (lambda key, value: lambda d: hour_act(d).update({key: value}))(key, value))
+        for key, value in [("targets", "nums"), ("need", 1), ("many", True), ("order", ["nums"]), ("bind", "t"), ("keep", True),
+                           ("ink", "pencil"), ("tally", "add"), ("interrupts", True)]
+    ] + [
+        (f"a drag with a miss of {kind}", "/steps/hour/act/misses",
+         (lambda kind: lambda d: hour_act(d)["misses"].update({kind: "do.holdIt"}))(kind))
+        for kind in ["stroke", "tooMany", "order"]
+    ] + [
+        ("a drag whose range is one number", "/steps/hour/act/range", lambda d: hour_act(d).update({"range": [0]})),
+        ("a drag whose wrap is not true or false", "/steps/hour/act/wrap", lambda d: hour_act(d).update({"wrap": "yes"})),
+        ("a drag whose right is a list", "/steps/hour/act/right", lambda d: hour_act(d).update({"right": [1]})),
+        ("a drag whose value is not a name", "/steps/hour/act/value", lambda d: hour_act(d).update({"value": ["t"]})),
+        ("an act whose input is not stroke, tap or drag", "/steps/hour/act/input", lambda d: hour_act(d).update({"input": "swipe"})),
+        ("an act with no input", "/steps/hour/act", lambda d: hour_act(d).pop("input")),
+        ("a What if? with axis and no per", "/whatIf", lambda d: d.update({"whatIf": dict(what_if, axis="x")})),
+        ("a What if? with per and no axis", "/whatIf", lambda d: d.update({"whatIf": dict(what_if, per=1)})),
+        ("a What if? without a handle", "/whatIf", lambda d: d.update({"whatIf": {k: v for k, v in what_if.items() if k != "handle"}})),
+    ]
+    stroke_refused = [
+        (f"a stroke or a tap with {key}, which is a key of a drag", "/steps/skip/act",
+         (lambda key, value: lambda d: d["steps"]["skip"]["act"].update({key: value}))(key, value))
+        for key, value in [("handle", "dot"), ("value", "g"), ("range", [0, 1]), ("wrap", True), ("snap", 1), ("right", "g == 1"),
+                           ("label", "same"), ("reads", "same")]
+    ] + [
+        ("a stroke or a tap without targets", "/steps/skip/act", lambda d: d["steps"]["skip"]["act"].pop("targets")),
+    ]
+
+    def run(base, accepted_cases, refused_cases):
+        nonlocal failures
+        for what, change in accepted_cases:
+            found = errors(changed(base, change))
+            print(f"{'accepted' if not found else 'REFUSED'}: {what}")
             for p, m in found[:10]:
                 print(f"    {p}: {m}")
-        failures += not ok
+            failures += bool(found)
+
+        for what, where, change in refused_cases:
+            found = errors(changed(base, change))
+            named = any(p == where or (where and p.startswith(where + "/")) for p, _ in found)
+            ok = bool(found) and named
+            print(f"{'refused' if ok else 'NOT REFUSED AT THE PLACE CHANGED'}: {what}, at {where or '/'}")
+            if not ok:
+                for p, m in found[:10]:
+                    print(f"    {p}: {m}")
+            failures += not ok
+
+    run(groups, accepted, refused + stroke_refused)
+    run(clock, drag_accepted, drag_refused)
 
     print("ok" if not failures else f"{failures} failure(s)")
     return 1 if failures else 0
