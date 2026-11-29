@@ -20,6 +20,10 @@ claims, and no statistics or anecdotes used for effect.
 ## Code
 
 - `swift build` and `swift test` pass before a pull request is opened.
+- The Studio's checks are of two kinds ([docs/studio/studio-app.md](docs/studio/studio-app.md),
+  Testing). Those that take nothing from the screen are part of `swift test`. The UI tests in
+  `Studio/UITests/` take the pointer and the keyboard, need a free, unlocked Mac, and are run only
+  by `Studio/UITests/run.sh`.
 - Every number an explainer draws, shows or speaks is computed from the problem's values
   (EXP-2). An explainer's text is not typed into Swift source.
 - Comments follow [docs/COMMENTS.md](docs/COMMENTS.md).

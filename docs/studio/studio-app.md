@@ -31,8 +31,9 @@ the app is signed ad hoc and runs only on the Mac that built it.
 
 | Path | Holds |
 |---|---|
-| `Sources/ChalkScriptStudioCore/` | Everything that is not user interface: the open project and its documents, checking, applying and saving an edit, watching the folder, and the studio's end of the helper protocol. `swift test` covers it. |
+| `Sources/ChalkScriptStudioCore/` | Everything that is not user interface: the open project and its documents, checking, applying and saving an edit, watching the folder, and the studio's end of the helper protocol. `swift test` covers it. It also holds the options bar, so that `swift test` can read what a screen reader is given by it. |
 | `Studio/Sources/` | The window, in SwiftUI. |
+| `Studio/UITests/` | The UI tests, which take the screen, and the script that runs them (see Testing). |
 | `Studio/Extension/` | The desktop extension's `manifest.json` and the script that packs it. |
 | `Studio/Scripts/drive-helper.py` | An MCP client that drives the helper over stdio, for testing the loop without Claude. |
 | `docs/format/authoring-guide.md` | The guide the helper's `guide` tool returns. |
@@ -351,6 +352,48 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
 A saved document keeps its keys in their order. It is written with two-space indentation and an
 object or array kept on one line where it fits in 100 columns, so a file laid out by hand changes
 little after an edit.
+
+## Testing
+
+The window has two kinds of automated check, kept apart by what they take from the person at the
+Mac.
+
+**Checks that take nothing from the screen.** `AccessibilityTreeTests`, in
+`Tests/ChalkScriptStudioCoreTests/`, hosts the learner's screen and the options bar in a window
+that is never shown and reads their accessibility elements in the test's own process: roles,
+labels, values, value descriptions, identifiers and the actions an element allows, which they also
+call. They show no window, do not make the process active and use neither the pointer nor the
+keyboard, so they run at any time, with another app in front, and are part of `swift test`:
+
+```
+swift test --filter AccessibilityTreeTests
+```
+
+They cover views that can be built without the app: those of `Sources/ChalkScript` and of
+`Sources/ChalkScriptStudioCore`. They do not read the Studio's whole window, its menus or its
+sheets, and they do not hear VoiceOver. Reading the running app through the accessibility API from
+another process would need that process to be given Accessibility access in System Settings, which
+a test run does not have.
+
+**Checks that take the screen.** The XCUITest tests in `Studio/UITests/` launch a copy of the app,
+built as `org.chalkscript.studio.uitest` on a project folder made for the run, bring it to the
+front and use the pointer and the keyboard: they turn the clock's hand with the mouse, mark
+subtraction's trade step, choose from the Learner does menu, read the window's tree and run
+XCTest's accessibility audit. A person's typing during a run goes to the copy, so they need a free,
+unlocked Mac.
+
+```
+Studio/UITests/run.sh                        every test
+Studio/UITests/run.sh StudioUITests/testX    one test
+Studio/UITests/run.sh --build-only           builds them, which takes nothing from the screen
+```
+
+The script refuses to start when the Mac's keyboard or pointer has been used in the last minute, or
+the screen is locked, unless `STUDIO_UITEST_FORCE=1` is set, and it prints how long the tests held
+the screen, a little over a minute for all of them. Neither `swift test` nor `Studio/build.sh`
+runs them, and they have a scheme of their own, `ChalkScriptStudioUITests`, so that testing the
+app's scheme does not start them. They are run on demand, before a change to the window or to the learner's
+screen is merged, at a time no one is using the Mac.
 
 ## Testing without Claude
 
