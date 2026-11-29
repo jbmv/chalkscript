@@ -949,7 +949,7 @@ what it covers over the whole change, and not round what it covers as the step b
 | `tilt` | How far the camera is raised from looking straight down, in degrees, from 0 to 90: 0 looks down, as a shot without the key does, and 90 looks level along `up`. A number or an expression, as `up` is. The capability `drawing.planes` (section 9.8). |
 | `plane` | The plane the shot's parts lie on, or `ground`. By default the ground. The capability `drawing.planes`. |
 | `from` | The point `[x, y]` of the ground that the camera stands above, each a number or an expression of values that do not change, as `region` is. Only with a `tilt` above 0. By default the camera stands where the lens puts it (section 10.3). The capability `drawing.planes`. |
-| `backdrop` | A colour role (section 16.1), as an element's `fill` names one, that fills the picture behind every plane while the camera holds the shot (section 10.3). By default none, and the sheet shows. The capability `drawing.planes`. |
+| `backdrop` | A colour role (section 16.1), as an element's `fill` names one, that fills the whole drawing area behind every plane while the camera holds the shot (section 10.3). By default none, and the sheet shows. The capability `drawing.planes`. |
 
 With `tilt` the direction `up` is also the way the camera faces, and the camera does not roll, so the
 horizon is level; a camera going round something, as round a machine, is a change of `up` at one
@@ -1050,11 +1050,15 @@ and where *d* is not above 0, so that what it frames is not ahead of it (an `eva
 `up` facing *m*). In the example above, the shot with `"from": [790, 260]` has its eye at (790, 260)
 at height 182.5, wherever the panel stands along the direction 270.
 
-A shot's `backdrop` fills the camera's viewport with the colour of its role, in the appearance shown,
-behind every plane, the ground included. It is not dimmed, and fixed elements are drawn over it. While
+A shot's `backdrop` fills the whole drawing area the player gives the drawing with the colour of its
+role, in the appearance shown, behind every plane, the ground included. The area is the player's, not
+the picture's: where the picture is fitted into an area of another shape, the backdrop fills the bands
+beside or above and below it as well as the picture, and the band at the top of the layout (`band`). It
+is not dimmed, and fixed elements are drawn over it. While
 the camera moves to a shot with a backdrop, that backdrop is drawn at the move's eased progress over
 the backdrop of the shot it leaves, if that has one; while it moves to a shot without one, the
-backdrop of the shot it leaves is drawn at what remains of the move. A flat picture has no need of
+backdrop of the shot it leaves is drawn at what remains of the move; in either case the fade is over the
+whole area. Where a shot has no backdrop, the bands show the sheet as before. A flat picture has no need of
 the key: a rectangle on the drawing that covers the view serves, since an element whose bounds contain
 the shot's region is not dimmed and a flat camera does not show its edges. Seen in perspective, such a
 rectangle stands in space and its edges are seen. The colour checks (section 16.5) do not hold a

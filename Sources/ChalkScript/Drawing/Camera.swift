@@ -40,7 +40,7 @@ public struct Camera: Equatable, Sendable {
     /// The ground point a tilted camera stands above, in the drawing's units (`drawing.planes`); nil
     /// where it stands at the distance its lens gives.
     public var from: CGPoint?
-    /// The colours that fill the picture behind every plane, drawn in order (`drawing.planes`): the
+    /// The colours that fill the whole drawing area behind every plane, drawn in order (`drawing.planes`): the
     /// shot's backdrop, or, during a move, the two shots' as far as the move has faded them.
     public var backdrops: [CameraBackdrop] = []
 
@@ -218,7 +218,7 @@ public struct Camera: Equatable, Sendable {
     }
 }
 
-/// A colour filling the camera's picture behind everything it shows, at an opacity (EXP-18).
+/// A colour filling the whole drawing area behind everything the camera shows, at an opacity (EXP-18).
 public struct CameraBackdrop: Equatable, Sendable {
     public var ink: Ink
     public var opacity: Double

@@ -671,8 +671,9 @@ struct PlanesTests {
     }
 
     /// The colour of the pixel at `point` of `scene` drawn at 710 by 400 points, in sRGB from 0 to 1.
-    @MainActor func pixel(_ scene: Scene, dark: Bool, at point: (Int, Int)) throws -> RGB {
-        let renderer = ImageRenderer(content: ExplainerStage(scene: scene).frame(width: 710, height: 400).environment(\.colorScheme, dark ? .dark : .light))
+    @MainActor func pixel(_ scene: Scene, dark: Bool, at point: (Int, Int), area: CGSize = CGSize(width: 710, height: 400)) throws -> RGB {
+        let renderer = ImageRenderer(content: ExplainerStage(scene: scene).frame(width: area.width, height: area.height)
+            .background(ExplainerStyle.standard.palette(dark: dark).sheet.color).environment(\.colorScheme, dark ? .dark : .light))
         renderer.scale = 1
         let image = try #require(renderer.cgImage)
         var bytes = [UInt8](repeating: 0, count: image.width * image.height * 4)
@@ -707,6 +708,36 @@ struct PlanesTests {
             bare.camera?.backdrops = []
             #expect(!close(try pixel(bare, dark: dark, at: (2, 2)), sky))
         }
+    }
+
+    @MainActor @Test func aBackdropFillsTheWholeAreaWhateverItsShapeAndFadesOverIt() throws {
+        let e = try explainer(try Self.backdrop())
+        let still = e.still(after: 2)
+        let ink = try #require(still.camera?.backdrops.first?.ink)
+        let sheet = ExplainerStyle.standard.palette(dark: false)
+        let sky = ink.rgb(sheet)
+        // A shape wider and one taller than the scene's: the picture is fitted in the area with bands, and the
+        // backdrop fills the bands too, at every corner and in the middle of each edge.
+        for area in [CGSize(width: 1000, height: 300), CGSize(width: 300, height: 700), CGSize(width: 710, height: 400)] {
+            let w = Int(area.width), h = Int(area.height)
+            for point in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3), (w / 2, 2), (2, h / 2), (w - 3, h / 2), (w / 2, h - 3)] {
+                let seen = try pixel(still, dark: false, at: point, area: area)
+                #expect(close(seen, sky), "\(area) \(point): \(seen) against \(sky)")
+            }
+            // A scene without the backdrop keeps the sheet in its bands.
+            var bare = still
+            bare.camera?.backdrops = []
+            #expect(close(try pixel(bare, dark: false, at: (2, 2), area: area), sheet.sheet))
+        }
+        // Half faded, the bands and the picture are the same colour, so the fade is over the whole area.
+        var half = still
+        half.camera?.backdrops = [CameraBackdrop(ink: ink, opacity: 0.5)]
+        let area = CGSize(width: 1000, height: 300)
+        let band = try pixel(half, dark: false, at: (2, 150), area: area)
+        let inside = try pixel(half, dark: false, at: (500, 2), area: area)
+        #expect(close(band, inside), "\(band) against \(inside)")
+        let mixed = RGB(red: (sky.red + sheet.sheet.red) / 2, green: (sky.green + sheet.sheet.green) / 2, blue: (sky.blue + sheet.sheet.blue) / 2)
+        #expect(close(band, mixed), "\(band) against \(mixed)")
     }
 
     @Test func aBackdropFadesInWithTheMoveAndOutWithTheNext() throws {

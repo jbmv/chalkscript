@@ -341,11 +341,6 @@ struct PlaneStage {
 
     static func draw(_ scene: Scene, camera: Camera, space: PlaneSpace, seen: GraphicsContext, fixed: GraphicsContext, with drawing: StageDrawing) {
         let stage = PlaneStage(pose: camera.pose(in: space), space: space, drawing: drawing, camera: camera)
-        for backdrop in camera.backdrops where backdrop.opacity > 0 {
-            var layer = seen
-            layer.opacity = backdrop.opacity
-            layer.fill(Path(camera.viewport), with: .color(drawing.colour(backdrop.ink).color))
-        }
         let moving = scene.elements.filter { $0.isVisible && !$0.fixed }
         for plane in stage.order(moving) {
             for element in moving where space.plane(ofElement: element.id) == plane {
@@ -770,6 +765,12 @@ extension PlaneStage {
 }
 
 extension Scene {
+    /// The colours drawn behind everything over the whole drawing area, not only the picture: the backdrops
+    /// of a scene seen in space, whose camera has them (EXP-18).
+    var backdrops: [CameraBackdrop] {
+        PlaneStage.draws(self) ? camera?.backdrops ?? [] : []
+    }
+
     /// What this scene shows of its texts and elements, when it is seen in space; nil otherwise.
     public var spaceReport: SpaceReport? {
         guard PlaneStage.draws(self), let space, let camera else { return nil }

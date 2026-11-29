@@ -329,7 +329,7 @@
             "$ref": "#/$defs/point"
           },
           "backdrop": {
-            "description": "A colour role that fills the picture behind every plane while the camera holds the shot (section 10.3); needs the capability drawing.planes.",
+            "description": "A colour role that fills the whole drawing area behind every plane while the camera holds the shot (section 10.3); needs the capability drawing.planes.",
             "$ref": "#/$defs/role"
           }
         },

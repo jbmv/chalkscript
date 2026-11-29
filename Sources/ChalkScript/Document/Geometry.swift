@@ -337,7 +337,7 @@ struct CameraFraming {
         /// region lie on, in that plane's own drawing; nil for the ground (`drawing.planes`).
         var tilt: Double = 0
         var plane: String?
-        /// The ground point a tilted shot stands above, and the colour role that fills the picture behind
+        /// The ground point a tilted shot stands above, and the colour role that fills the whole drawing area behind
         /// its planes (`drawing.planes`).
         var from: CGPoint?
         var backdrop: String?

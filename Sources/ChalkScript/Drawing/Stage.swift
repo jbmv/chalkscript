@@ -71,7 +71,14 @@ public struct ExplainerStage: View {
             Self.draw(scene, in: &context, size: size, with: StageDrawing(palette: palette, fonts: fonts))
         }
         .aspectRatio(scene.size.width / scene.size.height, contentMode: .fit)
-        if let r = usedRatio {
+        if !scene.backdrops.isEmpty {
+            // A backdrop fills the whole area the stage is given, so the canvas is the area and `draw` fits the
+            // scene in it, as it fits it in an area it is given by a caller that sizes the canvas itself.
+            Canvas { context, size in
+                Self.draw(scene, in: &context, size: size, with: StageDrawing(palette: palette, fonts: fonts))
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let r = usedRatio {
             canvas
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .aspectRatio(r, contentMode: .fit)
@@ -104,8 +111,15 @@ public struct ExplainerStage: View {
         return record.used
     }
 
-    /// Draws `scene` into `context`, a drawing area of `size` points.
+    /// Draws `scene` into `context`, a drawing area of `size` points. A shot's backdrop is drawn first over
+    /// the whole area, not only over the picture the scene is fitted into, so no band of the sheet shows
+    /// either side of or above and below the picture.
     static func draw(_ scene: Scene, in context: inout GraphicsContext, size: CGSize, with drawing: StageDrawing) {
+        for backdrop in scene.backdrops where backdrop.opacity > 0 {
+            var layer = context
+            layer.opacity = backdrop.opacity
+            layer.fill(Path(CGRect(origin: .zero, size: size)), with: .color(drawing.colour(backdrop.ink).color))
+        }
         let (s, origin) = scene.fit(in: size)
         context.translateBy(x: origin.x, y: origin.y)
         context.scaleBy(x: s, y: s)

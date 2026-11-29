@@ -686,8 +686,9 @@ away it is seen with less perspective, not smaller. `from` needs a `tilt` above 
 frames must lie ahead along `up`; the finding gives the `up` that faces it.
 
 To fill the picture behind the panel, as a night sky round the Moon, give the shot `"backdrop": "night"`,
-a colour role as `fill` takes. While the camera holds the shot the whole picture behind every plane is
-that colour, in the appearance shown; it fades in during the move to the shot, as the camera tilts up,
+a colour role as `fill` takes. While the camera holds the shot the whole drawing area behind every plane is
+that colour, in the appearance shown, including the bands of the sheet that a player leaves beside or above and
+below the picture when its area has a shape other than the layout's; it fades in during the move to the shot, as the camera tilts up,
 and out during the move away, and the top-down view keeps the sheet. Give the panel's card the same
 role, and its edge disappears into the sky. Do not make the card larger instead: a larger card stands
 on the ground and is seen as a wall during the tilt. A flat shot needs no backdrop, since a rectangle

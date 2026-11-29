@@ -1,6 +1,8 @@
 import ChalkScript
 import ChalkScriptMCP
+import CoreGraphics
 import Foundation
+import ImageIO
 import Testing
 @testable import ChalkScriptStudioCore
 
@@ -1801,7 +1803,8 @@ struct TiltedShowTests {
         #expect(abs(first - second) < 0.02 && eyes.allSatisfy { abs($0[1] - 260) < 0.1 }, "the eye keeps to one line: \(eyes)")
     }
 
-    @Test func aShotThatSaysWhereItStandsAndHasABackdropReportsBothAndTheTimelineSaysWhereItStands() throws {
+    /// The sky document with its `look` step in a shot that has a backdrop of the colour `muted`.
+    private func nightProject() throws -> TemporaryProject {
         let night = #""night":{"frame":["sky"],"margin":15,"plane":"sky","up":270,"tilt":90,"from":[900,260],"backdrop":"muted"}"#
         let text = source.replacingOccurrences(of: #""overview":{"#, with: night + #","overview":{"#)
             .replacingOccurrences(of: #""look":{"say":"line","shot":"sky"}"#, with: #""look":{"say":"line","shot":"night"}"#)
@@ -1810,7 +1813,66 @@ struct TiltedShowTests {
         let file = folder.appendingPathComponent("sky.explainer")
         try Data(text.utf8).write(to: file)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let model = try openModel(try TemporaryProject(examples: [file]))
+        return try TemporaryProject(examples: [file])
+    }
+
+    /// The colour of the pixel at (`x`, `y`) of `image`, in 0 to 255.
+    private func colour(_ image: CGImage, _ x: Int, _ y: Int) throws -> [Int] {
+        let cell = try #require(image.cropping(to: CGRect(x: x, y: y, width: 1, height: 1)))
+        var pixel = [UInt8](repeating: 0, count: 4)
+        let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+        try pixel.withUnsafeMutableBytes { buffer in
+            let c = try #require(CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: space,
+                                           bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            c.draw(cell, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
+        return pixel.prefix(3).map(Int.init)
+    }
+
+    @Test func aBackdropFillsTheWholeAreaOfAPictureAtAnyRatioAndOfAVideoFrame() throws {
+        let model = try openModel(try nightProject())
+        let palette = ExplainerStyle.standard.palette(dark: false)
+        for ratio in [2.6, 0.6, 1.78] {
+            let r = try show(model, #"{"doc":"sky","step":"look","image":true,"appearance":"light","ratio":\#(ratio)}"#)
+            let data = try #require(r["image"]?["data"]?.string.flatMap { Data(base64Encoded: $0) })
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let (w, h) = (image.width, image.height)
+            for point in [(2, 2), (w - 3, 2), (2, h - 3), (w - 3, h - 3), (w / 2, 2), (2, h / 2), (w - 3, h / 2), (w / 2, h - 3)] {
+                let seen = try colour(image, point.0, point.1)
+                #expect(near(seen, palette.muted, within: 3), "ratio \(ratio) at \(point): \(seen)")
+            }
+            // The shot before it has no backdrop, and its bands are the sheet.
+            let meet = try show(model, #"{"doc":"sky","step":"meet","image":true,"appearance":"light","ratio":\#(ratio)}"#)
+            let bare = try #require(meet["image"]?["data"]?.string.flatMap { Data(base64Encoded: $0) }.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
+                .flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+            #expect(near(try colour(bare, 2, 2), palette.sheet, within: 3))
+        }
+        // A video frame: the drawing area of a shape other than the frame's is the backdrop's colour, and the margin is the sheet.
+        model.select("sky")
+        model.previewAppearance = .light
+        let exportSource = try #require(model.videoExportSource)
+        var settings = VideoExportSettings()
+        settings.drawingShape = "Square"
+        let plan = try VideoExportPlan(exportSource, settings: settings)
+        var clock = VideoExport.Clock(plan)
+        // The camera moves into the sky shot and out of it again within a second or so, so the frame is the first
+        // in which the backdrop is all but fully in.
+        var frames = 0
+        while (clock.player.scene.camera?.backdrops.first?.opacity ?? 0) < 0.99, frames < 5000, !clock.advanceFrame() { frames += 1 }
+        #expect((clock.player.scene.camera?.backdrops.first?.opacity ?? 0) >= 0.99, "the camera reached the sky shot")
+        let frame = try #require(FrameView.image(plan, scene: clock.player.scene, areaUse: clock.player.areaUse, caption: clock.caption))
+        let area = plan.drawingArea
+        let k = VideoFrame.pixelsPerPoint
+        for (x, y) in [(area.minX + 2, area.minY + 2), (area.maxX - 2, area.minY + 2), (area.minX + 2, area.maxY - 2), (area.maxX - 2, area.maxY - 2)] {
+            let seen = try colour(frame, Int(x * k), Int(y * k))
+            #expect(near(seen, palette.muted, within: 3), "video at \(x), \(y): \(seen)")
+        }
+        #expect(near(try colour(frame, 4, 4), palette.sheet, within: 3))
+    }
+
+    @Test func aShotThatSaysWhereItStandsAndHasABackdropReportsBothAndTheTimelineSaysWhereItStands() throws {
+        let model = try openModel(try nightProject())
         let r = try show(model, #"{"doc":"sky","step":"look","image":true}"#)
         let camera = try #require(r["camera"]?.object)
         #expect(try numbers(camera["from"]) == [900, 260], "\(String(describing: camera["from"]))")
