@@ -254,6 +254,46 @@ struct DocumentGuidedTests {
 
     // MARK: equal groups: taps, in any order
 
+    /// A voice that keeps time by the player's clock (`EstimatedVoice`) finishes an instruction
+    /// said while no motion plays, so the step opens for marks: the runner moves the voice's time
+    /// while a line is said, not only while a motion runs.
+    @Test func anInstructionSaidWithNoMotionEndsWithTheEstimatedVoice() throws {
+        let lesson = try GuidedDocument.lesson(document: DocumentFixture.equalGroups, watching: Self.groups, area: nil)
+        let p = GuidedPlayer(lesson: lesson, voice: EstimatedVoice(), labels: Fixture.guidedLabels, fading: .max, drivesItself: false)
+        p.jump(to: .doWithMe)
+        p.primary()
+        var frames = 0
+        while p.phase != .doing(2), frames < 40_000 {
+            p.advance(by: 1.0 / 60)
+            frames += 1
+        }
+        #expect(p.phase == .doing(2))
+        frames = 0
+        while !p.readsMarks, frames < 20_000 {
+            p.advance(by: 1.0 / 60)
+            frames += 1
+        }
+        #expect(!p.moving && !p.voiceBusy)
+        #expect(!p.listening && p.readsMarks, "the instruction ended and the step opened for marks")
+    }
+
+    /// The same with the player moving its own clock, as the Studio's does: nothing but real time
+    /// passes while the instruction is said, and the step opens.
+    @Test func anInstructionSaidWithNoMotionEndsWhenThePlayerDrivesItself() async throws {
+        let lesson = try GuidedDocument.lesson(document: DocumentFixture.equalGroups, watching: Self.groups, area: nil)
+        let p = GuidedPlayer(lesson: lesson, voice: EstimatedVoice(), labels: Fixture.guidedLabels, fading: .max, drivesItself: true)
+        p.jump(to: .doWithMe)
+        p.jump(toStep: 2)
+        #expect(p.phase == .doing(2) && p.listening && !p.moving)
+        var waited = 0.0
+        while !p.readsMarks, waited < 15 {
+            try await Task.sleep(for: .milliseconds(100))
+            waited += 0.1
+        }
+        #expect(p.readsMarks, "the instruction ended in real time")
+        p.stop()
+    }
+
     @Test func equalGroupsCountsEachGroupTouched() throws {
         let doc = DocumentFixture.equalGroups
         let (p, v, g) = try make(doc, Self.groups)

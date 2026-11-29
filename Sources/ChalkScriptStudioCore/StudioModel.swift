@@ -109,16 +109,6 @@ public final class StudioModel {
         return EstimatedVoice()
     }
 
-    /// The voice do it with me is played with. The learner's player says an instruction, a miss
-    /// and the line of try one while no motion plays, when its clock stands still and the
-    /// stand-in that keeps time by that clock would never finish the line; so its stand-in keeps
-    /// time by itself. A player whose clock is advanced by hand, as a test's is, has the
-    /// stand-in that the clock moves.
-    func makeGuidedVoice(locale: String) -> any ExplainerVoice {
-        if speaksLines, let speakingVoice { return speakingVoice(locale) }
-        return drivesPlayer ? TimedVoice() : EstimatedVoice()
-    }
-
     // MARK: the project
 
     /// Opens a project folder and watches it for changes made by other programs.
@@ -480,7 +470,7 @@ public final class StudioModel {
             if part == .doWithMe, let lesson {
                 let shaped = ShapedGuided(lesson, ratio: ratio)
                 let g = GuidedPlayer(
-                    lesson: GuidedLesson(watch: shaped, doWithMe: shaped, tryOne: shaped), voice: makeGuidedVoice(locale: e.resolved.locale),
+                    lesson: GuidedLesson(watch: shaped, doWithMe: shaped, tryOne: shaped), voice: makeVoice(locale: e.resolved.locale),
                     labels: .studio, fading: visit, reduceMotion: reduceMotion, drivesItself: drivesPlayer)
                 if let guidedArea { g.layOut(for: guidedArea) }
                 g.jump(to: .doWithMe)
@@ -991,45 +981,6 @@ extension GuidedLabels {
         watchAgain: "Watch again", again: "Again", showMe: "Show me", why: "Why?", gotIt: "Got it",
         orShowMe: Line(key: "studio.orShowMe", display: "Or click Show me.", spoken: "Or click Show me."),
         progress: { "Step \($0) of \($1)" }, tally: { "\($0) of \($1)" })
-}
-
-/// A voice that says nothing and finishes each line once the line's estimated time
-/// (`ReadingTime.seconds`) has passed in real time, reaching each of its marks after the estimate
-/// of the words before it. It is `EstimatedVoice` for a player that says lines while its clock
-/// stands still.
-@MainActor
-final class TimedVoice: ExplainerVoice {
-    /// Changes with each line and each stop, so that nothing of an earlier line is reported.
-    private var said = 0
-
-    func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) {
-        say(line, onMark: { _ in }, onFinish: onFinish)
-    }
-
-    func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) {
-        said += 1
-        let seconds = ReadingTime.seconds(line)
-        guard seconds > 0 else {
-            for mark in line.marks { onMark(mark.name) }
-            return onFinish()
-        }
-        let this = said
-        func after(_ delay: Double, _ report: @escaping @MainActor () -> Void) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.said == this else { return }
-                    report()
-                }
-            }
-        }
-        for mark in line.marks { after(ReadingTime.seconds(to: mark, in: line)) { onMark(mark.name) } }
-        after(seconds) { [weak self] in
-            self?.said += 1
-            onFinish()
-        }
-    }
-
-    func stop() { said += 1 }
 }
 
 /// A document's do it with me as the window shows it (EXP-17): laid out and framed as
