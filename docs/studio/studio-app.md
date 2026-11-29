@@ -372,10 +372,10 @@ it. The events are put in the app's own queue, so they reach the controls and th
 gesture as the mouse's do, and the pointer is not moved. A window that is not the key window
 gives a first press to its controls and not to the drawing, as it does a press of the mouse,
 so a mark on the drawing needs the app in front; the object `front` brings it there. The
-names of these three notifications begin with the bundle identifier of the copy that answers
-them, which is `org.chalkscript.studio` unless the app is built with another: a copy built
-under another identifier, for testing beside the one in use, hears only what is posted under
-its own. The other notifications here have the fixed names given. In a Debug build, posting the distributed notification
+names of these three notifications, and of the others in this section, begin with the bundle
+identifier of the copy that answers them, which is `org.chalkscript.studio` unless the app is
+built with another: a copy built under another identifier, for testing beside the one in use,
+hears only what is posted under its own. In a Debug build, posting the distributed notification
 `org.chalkscript.studio.windowPicture` with a file path as its object makes the app write a
 picture of its window to that path, for a session that cannot capture the screen. For a session
 that cannot send keys to another app, `org.chalkscript.studio.newExplainer` opens the New
