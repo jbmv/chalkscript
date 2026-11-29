@@ -131,13 +131,16 @@ final class TryModel {
         return .fading(visit: min(visit, max(1, doable)))
     }
 
-    /// What the choice means for the document played, for the options.
+    /// What the choice means for the problem played, for the options.
     var learnerStepsNote: String {
+        let every = "the learner does every step a learner can do; this problem has \(doable)."
         let change = "Changing this starts Do it with me again."
         guard case let .fading(visit) = shownLearnerSteps else {
-            return "The learner does each of the \(doable) steps a learner can do. Fading is for a player that counts a learner's visits. \(change)"
+            return "T\(every.dropFirst()) Fading is for a player that counts a learner's visits. \(change)"
         }
-        return "With fading at visit \(visit) the learner does the last \(visit) of the \(doable) steps a learner can do, and watches the others. \(change)"
+        guard visit < doable else { return "At visit \(visit) of a player that fades, \(every) \(change)" }
+        let last = visit == 1 ? "only the last" : "the last \(visit)"
+        return "At visit \(visit) of a player that fades, the learner does \(last) of the \(doable) steps a learner can do, and watches the others. \(change)"
     }
 
     func setProblem(_ index: Int) {
