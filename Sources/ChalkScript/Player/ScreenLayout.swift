@@ -29,6 +29,18 @@ public final class PalmGuard {
     private var liftedAt = -Double.infinity
     private var voided: Set<String> = []
 
+    /// Why a press on a control is ignored.
+    public enum Hold: Equatable, Sendable {
+        /// A touch is on the drawing.
+        case touchDown
+        /// A touch on the drawing lifted less than `quiet` ago.
+        case afterLift
+    }
+
+    /// The control whose press was the last to end, when that press was ignored, for an app that
+    /// shows why a control did not respond.
+    public private(set) var lastIgnored: String?
+
     public init() {
         let start = ContinuousClock.now
         now = {
@@ -49,8 +61,14 @@ public final class PalmGuard {
         liftedAt = now()
     }
 
+    /// Why a press on a control is ignored now, or nil when it is not.
+    public var hold: Hold? {
+        if down && now() - downAt < Self.stuckAfter { return .touchDown }
+        return now() - liftedAt < Self.quiet ? .afterLift : nil
+    }
+
     /// Whether a press on a control is ignored now.
-    public var holds: Bool { (down && now() - downAt < Self.stuckAfter) || now() - liftedAt < Self.quiet }
+    public var holds: Bool { hold != nil }
 
     /// A touch on control `id` begins. If the rule holds now, the press presses nothing, even if
     /// it ends after the rule has let go.
@@ -61,7 +79,9 @@ public final class PalmGuard {
     /// A press on control `id` ends: whether it does what the control does.
     public func accepts(_ id: String) -> Bool {
         let void = voided.remove(id) != nil
-        return !void && !holds
+        let accepted = !void && !holds
+        lastIgnored = accepted ? nil : id
+        return accepted
     }
 }
 

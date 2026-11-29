@@ -43,6 +43,12 @@ final class TryModel {
     var speaks: Bool { didSet { defaults.set(speaks, forKey: Keys.speaks) } }
     var leftHanded: Bool { didSet { defaults.set(leftHanded, forKey: Keys.leftHanded) } }
     var showsContacts: Bool { didSet { defaults.set(showsContacts, forKey: Keys.showsContacts) } }
+    /// Whether a progress dot plays its step, which an adult trying the explainer wants and a
+    /// learner's screen does not have (EXP-8).
+    var dotsJump: Bool { didSet { defaults.set(dotsJump, forKey: Keys.dotsJump) } }
+    /// The largest contact the drawing follows, in points (`TouchRules.fingertip`).
+    var fingertip: Double { didSet { defaults.set(fingertip, forKey: Keys.fingertip) } }
+    static let fingertipRange = 30.0...200.0
     /// The last contacts on the drawing, newest first, shown while `showsContacts`.
     private(set) var contacts: [TouchContact] = []
 
@@ -56,6 +62,8 @@ final class TryModel {
         static let speaks = "TrySpeakLines"
         static let leftHanded = "TryLeftHanded"
         static let showsContacts = "TryShowContacts"
+        static let dotsJump = "TryDotsJump"
+        static let fingertip = "TryFingertip"
         /// Launch arguments: a bundled document to open, the part to start at, and the visit that fading is at.
         static let open = "TryOpen"
         static let part = "TryPart"
@@ -64,10 +72,12 @@ final class TryModel {
     }
 
     init() {
-        defaults.register(defaults: [Keys.speaks: true])
+        defaults.register(defaults: [Keys.speaks: true, Keys.dotsJump: true, Keys.fingertip: TouchRules().fingertip])
         speaks = defaults.bool(forKey: Keys.speaks)
         leftHanded = defaults.bool(forKey: Keys.leftHanded)
         showsContacts = defaults.bool(forKey: Keys.showsContacts)
+        dotsJump = defaults.bool(forKey: Keys.dotsJump)
+        fingertip = min(max(defaults.double(forKey: Keys.fingertip), Self.fingertipRange.lowerBound), Self.fingertipRange.upperBound)
         let urls = Bundle.main.urls(forResourcesWithExtension: "explainer", subdirectory: nil) ?? []
         let examples = Bundle.main.urls(forResourcesWithExtension: "explainer", subdirectory: "examples") ?? []
         bundled = (urls + examples).compactMap { url in
@@ -79,7 +89,7 @@ final class TryModel {
         if let name = defaults.string(forKey: Keys.open), let entry = bundled.first(where: { $0.url.deletingPathExtension().lastPathComponent == name }) {
             let visit = defaults.integer(forKey: Keys.fading)
             if visit > 0 { learnerSteps = .fading(visit: visit) }
-            open(entry.url, problem: defaults.integer(forKey: Keys.problem), startAt: defaults.string(forKey: Keys.part) == "doWithMe" ? .doWithMe : .watch)
+            open(entry.url, problem: defaults.integer(forKey: Keys.problem), startAt: defaults.string(forKey: Keys.part).flatMap(GuidedPart.init(rawValue:)) ?? .watch)
         }
     }
 
@@ -149,7 +159,10 @@ final class TryModel {
         rebuild(startAt: .watch)
     }
 
+    /// Plays the explainer again from the start of `part`.
     func start(at part: GuidedPart) { rebuild(startAt: part) }
+
+    var touchRules: TouchRules { TouchRules(fingertip: fingertip) }
 
     func note(_ contact: TouchContact) {
         guard showsContacts else { return }
@@ -181,7 +194,7 @@ final class TryModel {
                 if doable > 0 {
                     let player = GuidedPlayer(
                         lesson: lesson, voice: voice(for: lesson.watch.explainer.resolved.locale), labels: .tryApp, learnerSteps: learnerSteps)
-                    if part == .doWithMe { player.jump(to: .doWithMe) }
+                    if part != .watch { player.jump(to: part) }
                     guided = player
                     return
                 }
@@ -207,7 +220,7 @@ final class TryModel {
 
     /// Makes the player again with the voice chosen, at the part it was playing.
     func voiceChanged() {
-        rebuild(startAt: guided?.part == .doWithMe ? .doWithMe : .watch)
+        rebuild(startAt: guided?.part ?? .watch)
     }
 }
 

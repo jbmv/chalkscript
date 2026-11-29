@@ -2,15 +2,20 @@ import SwiftUI
 
 /// The limits by which a finger on the drawing is told from a hand resting on it (EXP-17).
 public struct TouchRules: Equatable, Sendable {
-    /// The largest radius of contact read as a fingertip, in points. A larger contact is taken for
+    /// The largest radius of contact read as a finger, in points. A larger contact is taken for
     /// a palm or the side of a hand and is never followed. A Pencil is followed whatever its size.
+    ///
+    /// The default is set so that a finger is not turned away, at the cost of following a small
+    /// hand: published readings of `UITouch.majorRadius` on an iPad put a fingertip at 12 to 31, a
+    /// finger laid flat at 51 to 64 with a tolerance of 6, and a hand at 115 and over. It has not
+    /// been measured against a child's hand.
     public var fingertip: Double
     /// How far a touch may move from where it began and still be at rest, in points.
     public var rest: Double
     /// How long a touch at rest is down before a new touch is followed in its place, in seconds.
     public var restTime: Double
 
-    public init(fingertip: Double = 40, rest: Double = 10, restTime: Double = 0.3) {
+    public init(fingertip: Double = 90, rest: Double = 10, restTime: Double = 0.3) {
         self.fingertip = fingertip
         self.rest = rest
         self.restTime = restTime
@@ -19,11 +24,29 @@ public struct TouchRules: Equatable, Sendable {
 
 /// One contact on the drawing as it ended, for an app that measures hands.
 public struct TouchContact: Equatable, Sendable {
+    /// What became of a contact.
+    public enum Outcome: Equatable, Sendable {
+        /// Followed until it lifted.
+        case followed
+        /// Never followed: it landed larger than `TouchRules.fingertip`.
+        case tooLarge
+        /// Never followed: another touch was being followed when it landed.
+        case second
+        /// Followed and let go: it grew past `TouchRules.fingertip` before it moved.
+        case grew
+        /// Followed and let go: it was at rest when a new touch landed.
+        case gaveWay
+    }
+
+    /// The radius of contact it landed with, in points.
+    public var landed: Double
     /// The largest radius of contact it had, in points.
     public var radius: Double
     public var pencil: Bool
+    public var outcome: Outcome
+
     /// Whether the drawing followed it at any time.
-    public var followed: Bool
+    public var followed: Bool { outcome != .tooLarge && outcome != .second }
 }
 
 /// Chooses the one touch the drawing follows from all that are on it, by identity.
@@ -57,15 +80,20 @@ struct TouchFollower {
         var origin: CGPoint
         var began: Double
         var pencil: Bool
+        var landed: Double
+        var largest: Double
         var moved = false
+
+        func contact(_ outcome: TouchContact.Outcome) -> TouchContact {
+            TouchContact(landed: landed, radius: largest, pencil: pencil, outcome: outcome)
+        }
     }
 
     var rules = TouchRules()
     private var followed: Followed?
-    /// The touches that are down and not followed, with the largest radius each has had and
-    /// whether it was followed before.
-    private var others: [Int: (radius: Double, pencil: Bool, followed: Bool)] = [:]
-    private var largest = 0.0
+    /// The touches that are down and not followed, each with the largest radius it has had and
+    /// why it is not followed.
+    private var others: [Int: TouchContact] = [:]
 
     init(rules: TouchRules = TouchRules()) {
         self.rules = rules
@@ -76,7 +104,7 @@ struct TouchFollower {
 
     mutating func began(_ c: Contact) -> [Event] {
         guard c.pencil || c.radius <= rules.fingertip else {
-            others[c.id] = (c.radius, c.pencil, false)
+            others[c.id] = TouchContact(landed: c.radius, radius: c.radius, pencil: c.pencil, outcome: .tooLarge)
             return []
         }
         guard let f = followed else {
@@ -84,26 +112,26 @@ struct TouchFollower {
             return [.began(c.point)]
         }
         if !f.moved, !f.pencil, c.time - f.began >= rules.restTime {
-            others[f.id] = (largest, f.pencil, true)
+            others[f.id] = f.contact(.gaveWay)
             follow(c)
             return [.cancelled, .began(c.point)]
         }
-        others[c.id] = (c.radius, c.pencil, false)
+        others[c.id] = TouchContact(landed: c.radius, radius: c.radius, pencil: c.pencil, outcome: .second)
         return []
     }
 
     mutating func moved(_ c: Contact) -> [Event] {
         guard var f = followed, f.id == c.id else {
-            if let o = others[c.id] { others[c.id] = (max(o.radius, c.radius), o.pencil, o.followed) }
+            if let o = others[c.id] { others[c.id]?.radius = max(o.radius, c.radius) }
             return []
         }
-        largest = max(largest, c.radius)
+        f.largest = max(f.largest, c.radius)
         if !f.moved, hypot(c.point.x - f.origin.x, c.point.y - f.origin.y) > rules.rest { f.moved = true }
         // A hand that comes down edge first is small when it lands and grows where it lies. A
         // finger that flattens while it drags has moved, and is kept.
         if !f.moved, !f.pencil, c.radius > rules.fingertip {
             followed = nil
-            others[f.id] = (largest, f.pencil, true)
+            others[f.id] = f.contact(.grew)
             return [.cancelled]
         }
         followed = f
@@ -114,10 +142,9 @@ struct TouchFollower {
     mutating func ended(_ id: Int, at point: CGPoint) -> (events: [Event], contact: TouchContact?) {
         if let f = followed, f.id == id {
             followed = nil
-            return ([.ended(point)], TouchContact(radius: largest, pencil: f.pencil, followed: true))
+            return ([.ended(point)], f.contact(.followed))
         }
-        let o = others.removeValue(forKey: id)
-        return ([], o.map { TouchContact(radius: $0.radius, pencil: $0.pencil, followed: $0.followed) })
+        return ([], others.removeValue(forKey: id))
     }
 
     /// The system took the touch `id` away.
@@ -131,8 +158,7 @@ struct TouchFollower {
     }
 
     private mutating func follow(_ c: Contact) {
-        followed = Followed(id: c.id, origin: c.point, began: c.time, pencil: c.pencil)
-        largest = c.radius
+        followed = Followed(id: c.id, origin: c.point, began: c.time, pencil: c.pencil, landed: c.radius, largest: c.radius)
     }
 }
 

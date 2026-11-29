@@ -1,8 +1,8 @@
 import XCTest
 
 /// The app driven in the simulator with the lines not spoken. A simulated touch is one small
-/// contact, so these tests show that the drawing's touch layer reads a drag and that a screen
-/// reader is given the handle; they say nothing of a hand.
+/// contact, so these tests show that the drawing's touch layer reads a drag, that a screen
+/// reader is given the handle, and that an adult gets around; they say nothing of a hand.
 ///
 /// With `TRY_PICTURES` set in the test runner's environment to a folder, each test writes
 /// pictures of the screen there.
@@ -82,6 +82,61 @@ final class TryAppUITests: XCTestCase {
         picture("03-clock-watching")
     }
 
+    private var state: XCUIElement { app.descendants(matching: .any)["explain.debug.state"] }
+
+    /// What an adult does to get around, each without the hold that guards the options: the part
+    /// from the bar's menu, a step from its dot, Again, starting over, and back to the list.
+    func testAnAdultGetsToTheShortHandByItsDotUsesAgainStartsOverAndGoesBack() {
+        launch(["-TryOpen", "clock-oclock-half-past", "-TryDebugState", "YES"])
+        XCTAssertTrue(primary.waitForExistence(timeout: 20))
+        picture("07-bar")
+        app.buttons["try.part"].tap()
+        let doWithMe = app.buttons["try.part.doWithMe"]
+        XCTAssertTrue(doWithMe.waitForExistence(timeout: 5))
+        picture("08-part-menu")
+        doWithMe.tap()
+        XCTAssertTrue(wait(state, timeout: 10) { $0.contains("doWithMe") }, "the menu did not start do it with me: \(state.value ?? "")")
+
+        // The fourth dot is the step in which the short hand is turned.
+        let dot = app.buttons["explain.dot.3"]
+        XCTAssertTrue(dot.waitForExistence(timeout: 5))
+        dot.tap()
+        XCTAssertTrue(wait(handle, timeout: 20) { $0.hasPrefix("pointing to") }, "the dot did not open the short hand's step")
+        XCTAssertTrue(wait(state, timeout: 20) { $0.contains("doing:3") }, "state: \(state.value ?? "")")
+        picture("09-short-hand-by-its-dot")
+
+        // Again says the step's instruction again, during which the step is listening.
+        app.buttons["explain.again"].tap()
+        XCTAssertTrue(wait(state, timeout: 5) { $0.contains("listening:3") }, "Again did not start the step again: \(state.value ?? "")")
+        picture("10-again")
+
+        app.buttons["try.startOver"].tap()
+        XCTAssertTrue(wait(state, timeout: 10) { $0.contains("watch") && $0.contains("ready") }, "state: \(state.value ?? "")")
+        picture("11-started-over")
+
+        app.buttons["try.back"].tap()
+        XCTAssertTrue(app.buttons["try.open"].waitForExistence(timeout: 5))
+        picture("12-back-at-the-list")
+    }
+
+    /// Again responds on a watched step once it has played.
+    func testAgainReplaysAWatchedStep() {
+        launch(["-TryOpen", "clock-oclock-half-past", "-TryDebugState", "YES"])
+        XCTAssertTrue(primary.waitForExistence(timeout: 20))
+        primary.tap()
+        XCTAssertTrue(wait(state, timeout: 60) { $0.contains("paused:0") }, "state: \(state.value ?? "")")
+        app.buttons["explain.again"].tap()
+        XCTAssertTrue(wait(state, timeout: 5) { $0.contains("playing:0") }, "Again did not replay the step: \(state.value ?? "")")
+    }
+
+    /// With the option off the dots are not controls, as on a learner's screen.
+    func testTheDotsAreNotControlsWhenTheOptionIsOff() {
+        launch(["-TryOpen", "clock-oclock-half-past", "-TryDotsJump", "NO"])
+        XCTAssertTrue(primary.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.buttons["explain.dot.3"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["explain.dots"].exists)
+    }
+
     func testOptionsOpenWhenHeldAndNotWhenTapped() {
         launch(["-TryOpen", "clock-oclock-half-past"])
         let options = app.descendants(matching: .any)["try.options"]
@@ -93,8 +148,12 @@ final class TryAppUITests: XCTestCase {
         options.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 2.2)
         XCTAssertTrue(app.descendants(matching: .any)["try.learnerSteps"].waitForExistence(timeout: 5))
         picture("06-options")
-        app.buttons["try.close"].tap()
-        XCTAssertTrue(app.buttons["try.open"].waitForExistence(timeout: 5))
+        let dots = app.switches["try.dotsJump"]
+        XCTAssertTrue(dots.exists)
+        XCTAssertEqual(dots.value as? String, "1", "dots play their step unless it is turned off")
+        app.swipeUp()
+        XCTAssertTrue(app.descendants(matching: .any)["try.fingertip"].waitForExistence(timeout: 5))
+        picture("06b-options-touches")
     }
 
     func testAScreenReaderIsGivenTheShortHandAsAnElementWithAValue() {
