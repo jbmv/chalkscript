@@ -249,10 +249,10 @@ extension StudioModel {
             let name = try Self.string(params, "doc")
             let step = try Self.string(params, "step")
             guard let list = params["marks"]?.array, (1...Self.markLimit).contains(list.count) else {
-                throw MethodError(code: Studio.RPCError.invalidParams, "marks must list from one to \(Self.markLimit) marks, each {\"tap\": ...} or {\"stroke\": ...}.")
+                throw MethodError(code: Studio.RPCError.invalidParams, "marks must list from one to \(Self.markLimit) marks, each a tap, stroke, drag, adjust, activate, release or map.")
             }
-            var aims: [GuidedTrial.Aim] = []
-            for m in list { aims.append(try Self.aim(m)) }
+            var aims: [MarkRequest] = []
+            for m in list { aims.append(try Self.request(m)) }
             var visit: Int?
             if let v = params["visit"] {
                 guard let n = v.int, n >= 1 else { throw MethodError(code: Studio.RPCError.invalidParams, "visit must be a whole number from 1.") }
@@ -277,9 +277,23 @@ extension StudioModel {
             do throws(GuidedTrial.Refusal) {
                 var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, visit: visit)
                 lines = MarkAccount.opening(trial.opening, in: name)
-                for (k, aim) in aims.enumerated() {
-                    let made = try trial.make(aim)
-                    lines += MarkAccount.attempt(k + 1, made, of: trial.opening.need)
+                let drag = trial.opening.drag
+                for (k, request) in aims.enumerated() {
+                    switch request {
+                    case let .mark(aim):
+                        let made = try trial.make(aim)
+                        lines += MarkAccount.attempt(k + 1, made, of: trial.opening.need)
+                    case let .drag(aim):
+                        lines += MarkAccount.drag(k + 1, try trial.drag(aim), value: drag?.value ?? "value", lo: drag?.lo ?? 0, hi: drag?.hi ?? 0)
+                    case .release:
+                        lines += MarkAccount.drag(k + 1, try trial.release(), value: drag?.value ?? "value", lo: drag?.lo ?? 0, hi: drag?.hi ?? 0)
+                    case let .adjust(places):
+                        lines += MarkAccount.voiceOver(k + 1, try trial.adjust(by: places), value: drag?.value ?? "value")
+                    case .activate:
+                        lines += MarkAccount.voiceOver(k + 1, try trial.activate(), value: drag?.value ?? "value")
+                    case let .map(name, values):
+                        lines += MarkAccount.drag(k + 1, try trial.mapping(on: name, at: values), value: drag?.value ?? "value", lo: drag?.lo ?? 0, hi: drag?.hi ?? 0)
+                    }
                 }
                 done = trial.finished
             } catch {
@@ -332,30 +346,132 @@ extension StudioModel {
         return values
     }
 
+    /// What one entry of `marks` asks for.
+    enum MarkRequest {
+        case mark(GuidedTrial.Aim)
+        case drag(GuidedTrial.DragAim)
+        case release
+        case adjust(Int)
+        case activate
+        case map(on: String?, at: [Double]?)
+    }
+
+    static let markForms =
+        "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; "
+        + "for a drag, {\"drag\": [[x, y], ...]} or {\"drag\": {\"on\": \"hourHand\", \"to\": 480}} or {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, "
+        + "{\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}."
+
     /// A mark of the `mark` call: `{"tap": [x, y]}`, `{"tap": "ten[0]"}`, `{"stroke": [[x, y], ...]}`,
-    /// `{"stroke": "ten[0]"}` or `{"stroke": ["one[1]", "one[2]"]}`.
-    private static func aim(_ mark: WireJSON) throws(MethodError) -> GuidedTrial.Aim {
-        let bad = MethodError(
-            code: Studio.RPCError.invalidParams,
-            "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units.")
-        guard let o = mark.object, o.members.count == 1 else { throw bad }
+    /// `{"stroke": "ten[0]"}` or `{"stroke": ["one[1]", "one[2]"]}`; or, for a drag, `{"drag": [[x, y], ...]}`,
+    /// `{"drag": {"on": "hourHand", "to": 480}}`, `{"release": true}`, `{"adjust": 2}`, `{"activate": true}` or `{"map": true}`.
+    private static func request(_ mark: WireJSON) throws(MethodError) -> MarkRequest {
+        let bad = MethodError(code: Studio.RPCError.invalidParams, Self.markForms)
         func point(_ v: WireJSON) -> CGPoint? {
             guard let p = v.array, p.count == 2, let x = p[0].double, let y = p[1].double, x.isFinite, y.isFinite else { return nil }
             return CGPoint(x: x, y: y)
         }
+        guard let o = mark.object, o.members.count == 1 else { throw bad }
+        if let drag = o["drag"] {
+            if let list = drag.array {
+                let points = list.compactMap(point)
+                guard points.count == list.count, points.count >= 2 else { throw bad }
+                return .drag(GuidedTrial.DragAim(.path(points)))
+            }
+            guard let d = drag.object else { throw bad }
+            let known: Set<String> = ["on", "from", "to", "path", "back", "hold", "lift"]
+            guard d.members.allSatisfy({ known.contains($0.key) }) else { throw bad }
+            func flag(_ key: String) throws(MethodError) -> Bool {
+                guard let v = d[key] else { return false }
+                guard let b = v.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "\(key) of a drag is true or false.") }
+                return b
+            }
+            let back = try flag("back"), hold = try flag("hold")
+            var lift: Double?
+            if let l = d["lift"] {
+                guard let f = l.double, f > 0, f < 1 else {
+                    throw MethodError(code: Studio.RPCError.invalidParams, "lift of a drag is a fraction above 0 and below 1, where it lets go and takes hold again.")
+                }
+                lift = f
+            }
+            if let path = d["path"] {
+                guard d.members.allSatisfy({ ["path", "back", "hold", "lift"].contains($0.key) }), let list = path.array else { throw bad }
+                let points = list.compactMap(point)
+                guard points.count == list.count, points.count >= 2 else { throw bad }
+                return .drag(GuidedTrial.DragAim(.path(points), back: back, hold: hold, lift: lift))
+            }
+            guard let to = d["to"] else { throw bad }
+            let start: GuidedTrial.DragAim.Start
+            if let from = d["from"] {
+                guard d["on"] == nil, let p = point(from) else { throw bad }
+                start = .point(p)
+            } else {
+                if let on = d["on"] {
+                    guard let name = on.string, !name.isEmpty else { throw bad }
+                    start = .handle(name)
+                } else {
+                    start = .handle(nil)
+                }
+            }
+            let end: GuidedTrial.DragAim.End
+            if let x = to.double, x.isFinite {
+                guard d["from"] == nil else { throw MethodError(code: Studio.RPCError.invalidParams, "A drag to a value goes on the handle: give on, not from.") }
+                end = .value(x)
+            } else if let p = point(to) {
+                end = .point(p)
+            } else {
+                throw bad
+            }
+            return .drag(GuidedTrial.DragAim(.between(start, end), back: back, hold: hold, lift: lift))
+        }
+        if let adjust = o["adjust"] {
+            guard let n = adjust.int, n != 0, abs(n) <= 1000 else { throw bad }
+            return .adjust(n)
+        }
+        if let activate = o["activate"] {
+            guard activate.bool == true else { throw bad }
+            return .activate
+        }
+        if let release = o["release"] {
+            guard release.bool == true else { throw bad }
+            return .release
+        }
+        if let map = o["map"] {
+            if map.bool == true { return .map(on: nil, at: nil) }
+            if let list = map.array {
+                let values = list.compactMap(\.double).filter(\.isFinite)
+                guard values.count == list.count, !values.isEmpty, values.count <= 60 else { throw bad }
+                return .map(on: nil, at: values)
+            }
+            if let m = map.object, m.members.allSatisfy({ $0.key == "on" || $0.key == "at" }) {
+                var values: [Double]?
+                if let at = m["at"] {
+                    guard let list = at.array else { throw bad }
+                    let v = list.compactMap(\.double).filter(\.isFinite)
+                    guard v.count == list.count, !v.isEmpty, v.count <= 60 else { throw bad }
+                    values = v
+                }
+                var on: String?
+                if let name = m["on"] {
+                    guard let s = name.string, !s.isEmpty else { throw bad }
+                    on = s
+                }
+                return .map(on: on, at: values)
+            }
+            throw bad
+        }
         if let tap = o["tap"] {
-            if let name = tap.string, !name.isEmpty { return .tapOn(name) }
+            if let name = tap.string, !name.isEmpty { return .mark(.tapOn(name)) }
             guard let p = point(tap) else { throw bad }
-            return .tap(p)
+            return .mark(.tap(p))
         }
         if let stroke = o["stroke"] {
-            if let name = stroke.string, !name.isEmpty { return .strokeOn([name]) }
+            if let name = stroke.string, !name.isEmpty { return .mark(.strokeOn([name])) }
             guard let list = stroke.array, !list.isEmpty else { throw bad }
             let names = list.compactMap(\.string).filter { !$0.isEmpty }
-            if names.count == list.count { return .strokeOn(names) }
+            if names.count == list.count { return .mark(.strokeOn(names)) }
             let points = list.compactMap(point)
             guard points.count == list.count, points.count >= 2 else { throw bad }
-            return .stroke(points)
+            return .mark(.stroke(points))
         }
         throw bad
     }

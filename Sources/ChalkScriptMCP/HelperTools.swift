@@ -55,7 +55,7 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
     {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"mark","description":"Make taps and strokes in a step of a document's do it with me; see what the step did with each: target taken or the miss, line said, tally, done. A mark is {tap|stroke: [x,y], a path, or instances such as ten[0]}.",
+    {"name":"mark","description":"Make taps, strokes and drags in a step of a document's do it with me; see what the step did with each: taken or the miss, line said, done. A mark is {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"visit":{"type":"integer","minimum":1}},"required":["doc","step","marks"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. name names it, from copies one. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
@@ -138,10 +138,10 @@ public enum HelperTools {
                 params["doc"] = try string("doc", required: true)
                 params["step"] = try string("step", required: true)
                 guard let marks = arguments["marks"]?.array, (1...24).contains(marks.count) else {
-                    throw ArgumentProblem(message: "The argument marks is required and must list from one to 24 marks, each {\"tap\": ...} or {\"stroke\": ...}.")
+                    throw ArgumentProblem(message: "The argument marks is required and must list from one to 24 marks, each a tap, stroke, drag, adjust, activate, release or map.")
                 }
                 guard marks.allSatisfy(Self.isMark) else {
-                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units.")
+                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}.")
                 }
                 params["marks"] = .array(marks)
                 if let problem = arguments["problem"] {
@@ -222,6 +222,14 @@ public enum HelperTools {
         }
         func name(_ v: JSONValue) -> Bool { v.string?.isEmpty == false }
         switch member.key {
+        case "drag":
+            if let list = member.value.array { return list.count >= 2 && list.allSatisfy(point) }
+            return member.value.object.map { !$0.members.isEmpty } ?? false
+        case "adjust": return (member.value.int ?? 0) != 0
+        case "activate", "release": return member.value.bool == true
+        case "map":
+            if member.value.bool == true || member.value.object != nil { return true }
+            return member.value.array.map { !$0.isEmpty && $0.allSatisfy { $0.double?.isFinite == true } } ?? false
         case "tap": return name(member.value) || point(member.value)
         case "stroke":
             if name(member.value) { return true }

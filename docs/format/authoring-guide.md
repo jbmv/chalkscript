@@ -48,8 +48,8 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
-- `mark {doc, step, marks, problem?, visit?}`: makes taps and strokes in a step that has an `act`, as a
-  viewer would, and says what the step did with each (topic `acts`). It plays nothing in the window.
+- `mark {doc, step, marks, problem?, visit?}`: makes taps, strokes and drags in a step that has an `act`, as a
+  viewer would, and says what the step did with each (topics `acts` and `drag`). It plays nothing in the window.
 - `guide {topic?}`: this guide.
 
 The timeline is the text that comes after `show`'s first line, for the step and problem shown. Its
@@ -844,7 +844,7 @@ reference, section 15.2; the ones an act needs are these.
 }
 ```
 
-- `input` is `tap` or `stroke`. `targets` is a selection of the instances a right mark may take, and
+- `input` is `tap` or `stroke`; for a handle that the learner moves, `drag` (topic `drag`). `targets` is a selection of the instances a right mark may take, and
   `need` how many of them complete the step (every target for a tap, one for a stroke, and never
   more than there are targets). `many` lets one stroke take several. `order` lists selections that
   are taken in turn.
@@ -890,6 +890,87 @@ the learner also does are done right first.
 A step with `act` has `check` findings too: a `touch` warning for a target too small to take or two
 tap targets that overlap, and an `eval` warning for a `need` the targets cannot meet and a `misses`
 selection that holds a target. The reader measures them before any mark is made.
+
+## drag: a handle the learner moves, and checking it
+
+An act with `"input": "drag"` asks the learner to move one drawn thing, the *handle*, until a `vars` value
+is right: a hand turned to a number on a clock, or the end of a bar slid along a line. It needs
+`input.drag` and `drawing.follow` in `requires`, a value in `vars` that starts as a number, and one
+`set` of that value in the step, whose `to` is the right value. Everything that follows the value moves
+with the handle, as it does in the watched part. The act below is the short hand of the clock fixture;
+the hand turns by `t / 2` degrees and the long hand by `6 * t`, so one value moves both and they cannot
+disagree.
+
+```json
+"hour": {
+  "say": "hourLine",
+  "actions": {"turn": {"do": "set", "value": "t", "to": "hourT", "dur": 2}},
+  "act": {
+    "input": "drag", "say": "do.hour",
+    "handle": "hourHand", "value": "t", "range": [0, 720], "wrap": true, "snap": 60,
+    "then": "watch",
+    "label": "do.shortHandName", "reads": "do.shortHandReads",
+    "misses": {"place": "do.hourPlace", "short": "do.keepGoing", "tap": "do.holdIt", "nothing": "do.onTheShortHand"}
+  }
+}
+```
+
+- `handle` selects what may be taken hold of, `value` is the `vars` name it changes and `range` the values it
+  may take. The document does not say along what: the player reads the path from how the handle is drawn,
+  so write the dependence once in the drawing (`turn`, an end's `x`, a point's `at`) and not again in the act.
+  A handle that does not follow `value` is a `ref` error.
+- `snap` rounds the value when the learner lets go, and `right` is checked then, once. By default the value is
+  right when it equals the `to` of the step's `set`; give `right`, a truth value of the `vars`, to accept others.
+  `wrap: true` makes the range a cycle, which needs the drawing to be the same at both ends (`eval` error where
+  it is not).
+- `label` and `reads` are entries: the handle's name and its value as read aloud ("pointing to the 8"), for a
+  person who uses VoiceOver. Both are required. `reads` should say something different at each place of rest.
+- `pad` (24 by default) is how far round the drawn handle a touch still takes hold of it. A thin hand needs it;
+  check the size with the `touch` warnings (topic `findings`).
+- `misses` has a line for each of: a selection of another instance, `tap` (a touch that did not move), `nothing`
+  (a touch that took hold of nothing and moved), `short` (let go well short of the right value, in the
+  direction of increasing value, said as a hint and not counted as a miss) and `place` (any other value, which can
+  say where the handle points). `stroke`, `tooMany` and `order` are not misses of a drag.
+- Turn one hand at a time. Where one value moves two hands, give the learner the one that moves the other alone:
+  the short hand while the long hand is not drawn, then the long hand while the short hand follows. A long hand
+  is drawn the same at every multiple of 60 of `t`, so the places of rest of such a step that are 60 apart look
+  and read alike; start it from a whole hour and ask for a part of the hour.
+
+Check a drag with `mark` before telling the person it is done. The marks of a drag are these, and may follow
+one another in one call (at most 24):
+
+- `{"map": true}` first. It lists each place of rest of the handle (up to 24, evenly spread; the right value and
+  the value now are always among them), the value there, where the grabbed point is, and what `reads` says. The
+  grabbed point is the handle's point farthest from its pivot. `{"map": [60, 480]}` asks for those values only,
+  and `{"map": {"on": "hourHand", "at": [60]}}` for another handle. The places that `reads` says alike are
+  places a learner cannot tell apart by ear.
+- `{"drag": {"on": "hourHand", "to": 480}}` takes hold of the handle at the grabbed point and turns it to the value
+  by the way the drawing goes there, in moves of about 6 units, the way of increasing value. `"back": true` goes
+  round the other way (only with `wrap`). `on` may be left out when the step has one handle.
+- `{"drag": {"from": [x, y], "to": [x, y]}}` goes in a straight line, and `{"drag": [[x, y], ...]}` through the
+  points; the points given are filled in so that no move is longer than 6 units. Use them to try a touch off the
+  handle (`nothing`), on another instance (a selection), or across the pivot.
+- Add `"hold": true` to leave the finger down; the next drag goes on from where it is, and `{"release": true}` lets
+  go. Add `"lift": 0.5` to let go half way and take hold again where the handle then is, as a child does who lifts
+  a finger part way.
+- `{"adjust": 2}` moves the handle two places of rest on (negative is back) as a screen reader's swipe does, and
+  `{"activate": true}` checks it where it is, as a double tap does. Adjusting checks nothing, so the places
+  passed on the way are not misses.
+
+The account says, for each drag, what it took hold of (the instance and the grabbed point, or for nothing the
+nearest handle, how far it was from the touch and how far outside `pad`), the value at eight of the moves, the most
+the grabbed point was from the finger, the moves that the dead radius held (a finger within 40 units of the
+pivot does not turn the hand), the value let go at and the place it snapped to, whether it was right, a `short`
+hint or a miss of which kind and the line said, what plays when it is right and which elements the picture then draws
+differently, and whether the step is done.
+
+To check an act: turn the handle to the right value and read what plays; for each key of `misses` make the touch
+that is that miss and read the line it says (a `place` miss at a place next to the right one, a `short` hint
+part way, a touch on another instance, a tap, a touch beside the handle); adjust and activate the handle and see
+that `reads` is said for each place and `done` is true at the right one; and check the step at the visit where the
+learner does it and at a later visit, with `visit`, since a later step starts from the value the learner left. A
+line that names the wrong place, a `short` that never appears, or a `nothing` that says "took" means the act or
+the drag is wrong: change `snap`, `pad`, `right` or the `misses` lines, or the drag, and ask again.
 
 ## taps: the size of what a learner marks
 
