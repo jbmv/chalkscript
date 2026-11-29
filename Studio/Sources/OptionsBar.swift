@@ -3,7 +3,8 @@ import ChalkScriptStudioCore
 import SwiftUI
 
 /// The problem the document is played with, chosen from its samples or typed within its
-/// parameters, the wording, language and playback, whether each step is shown as Reduce Motion
+/// parameters, the part previewed and, for do it with me, the visit (EXP-14), the wording,
+/// language and playback, whether each step is shown as Reduce Motion
 /// shows it, and whether lines are spoken; then, grouped
 /// apart as view-only, the area the drawing is previewed at, the appearance it is previewed in and
 /// the arrangement an app might give the screen; and, set apart from both, the ticks for the
@@ -31,6 +32,7 @@ struct OptionsBar: View {
                 Text(outside).font(.caption).foregroundStyle(.red)
             }
             WrappingRow(spacing: 10, rowSpacing: 8) {
+                partControls
                 if let doc, doc.wordings.count > 1 {
                     Picker("Wording", selection: Binding(get: { model.playedWording ?? "" }, set: { model.setWording($0) })) {
                         ForEach(doc.wordings, id: \.self) { Text($0).tag($0) }
@@ -43,13 +45,17 @@ struct OptionsBar: View {
                     }
                     .fixedSize()
                 }
-                Picker("Playback", selection: Binding(get: { model.control }, set: { model.setControl($0) })) {
+                // Do it with me is the learner's and is always paced; the choice is kept for Watch.
+                Picker("Playback", selection: Binding(get: { doingWithMe ? .paced : model.control }, set: { model.setControl($0) })) {
                     Text("Paced").tag(DocumentPlayback.Control.paced)
                     Text("Skippable").tag(DocumentPlayback.Control.skippable)
                 }
                 .pickerStyle(.segmented)
                 .fixedSize()
-                .help("Paced plays as a learner sees it. Skippable plays the helper's version, where Next finishes a step at once and counts run faster. Click a dot to play its step in either.")
+                .disabled(doingWithMe)
+                .help(doingWithMe
+                    ? "Do it with me is the learner's part and is always paced. The playback chosen here is used again in Watch."
+                    : "Paced plays as a learner sees it. Skippable plays the helper's version, where Next finishes a step at once and counts run faster. Click a dot to play its step in either.")
                 // The player is still whenever the Mac's setting is on, so the tick cannot be taken
                 // off then.
                 Toggle("Reduce Motion", isOn: Binding(get: { systemReduceMotion || model.reduceMotion }, set: { model.setReduceMotion($0) }))
@@ -101,6 +107,56 @@ struct OptionsBar: View {
         .padding(.vertical, 8)
         .onAppear(perform: resetDrafts)
         .onChange(of: model.playerSerial) { resetDrafts() }
+    }
+
+    /// Whether the window is playing the shown document's do it with me.
+    private var doingWithMe: Bool { model.guided != nil }
+
+    /// The part previewed and, beside it, the visit that do it with me is previewed as; or, for
+    /// a document that cannot play do it with me, the part's control disabled beside the reason.
+    /// They stay together when the row wraps.
+    private var partControls: some View {
+        HStack(spacing: 10) {
+            Picker("Part", selection: Binding(get: { doingWithMe ? PreviewPart.doWithMe : .watch }, set: { model.setPart($0) })) {
+                Text("Watch").tag(PreviewPart.watch)
+                Text("Do it with me").tag(PreviewPart.doWithMe)
+            }
+            .pickerStyle(.segmented)
+            .fixedSize()
+            .disabled(model.guidedUnavailable != nil || model.player == nil)
+            .help(model.guidedUnavailable?.detail
+                ?? "The part of the learner's version that is played. In Do it with me the mouse is the learner's pencil: a click on the drawing is a tap and a drag is a stroke, and Show me plays the step instead. It is played on the problem shown, always paced, and goes on to Try one as in an app. It changes nothing in the document.")
+            if let unavailable = model.guidedUnavailable {
+                Label(unavailable.reason, systemImage: "info.circle")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .help(unavailable.detail)
+            } else if model.player != nil {
+                // A document that cannot be played says so in the pane, and has no visit.
+                visitControl
+            }
+        }
+        .fixedSize()
+    }
+
+    /// The visit that do it with me is previewed as, which stands in for the count an app keeps
+    /// (EXP-14): the window's, saved to no document. Which steps the learner does on it is shown
+    /// by the rings round the player's dots and said in the help; the row has no room for it in
+    /// the window's least width.
+    private var visitControl: some View {
+        let steps = model.doableSteps
+        let does = model.learnerSteps
+        let rest = does.count == steps.count ? "" : " and watches the rest"
+        return Stepper(value: Binding(get: { model.shownVisit }, set: { model.setVisit($0) }), in: 1...max(1, steps.count)) {
+            Text("Visit \(model.shownVisit)").monospacedDigit()
+        }
+        .disabled(!doingWithMe)
+        .help("An app counts the times a learner has done an explainer, and on each return the learner does one step more, from the last step back. This stands in for that count. On visit \(model.shownVisit) the learner does \(Self.list(does))\(rest); the dots of those steps are ringed. Of this problem's steps a learner can do \(Self.list(steps)), so visit \(steps.count) is the last that differs. Changing it starts the part again. It is the window's and is saved to no document.")
+    }
+
+    /// "count", "takeTens and count", "takeOnes, takeTens and count".
+    private static func list(_ names: [String]) -> String {
+        names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " and " + names[names.count - 1]
     }
 
     /// The Preview control, the appearance and the arrangement, in one group marked as changing

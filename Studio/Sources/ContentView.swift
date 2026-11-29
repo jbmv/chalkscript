@@ -42,24 +42,85 @@ struct ContentView: View {
             // The launch argument `-StudioReduceMotion YES` starts with Reduce Motion ticked, for a
             // session that cannot click the control.
             if UserDefaults.standard.bool(forKey: "StudioReduceMotion") { model.setReduceMotion(true) }
+            // `-StudioVisit 2` and `-StudioPart doWithMe` start with that visit and that part.
+            let visit = UserDefaults.standard.integer(forKey: "StudioVisit")
+            if visit > 0 { model.setVisit(visit) }
+            if let part = UserDefaults.standard.string(forKey: "StudioPart").flatMap(PreviewPart.init(rawValue:)) { model.setPart(part) }
             #endif
         }
         // A closed window is heard no longer.
-        .onDisappear { model.player?.stop() }
+        .onDisappear {
+            model.player?.stop()
+            model.guided?.stop()
+        }
         .onChange(of: undoManager) { model.undoManager = undoManager }
         #if DEBUG
         .onReceive(DistributedNotificationCenter.default().publisher(for: Self.windowSizeRequest)) { note in
             Self.resizeWindow(to: note.object as? String)
         }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Self.mouseRequest)) { note in
+            Self.useMouse(note.object as? String)
+        }
         #endif
     }
 
     #if DEBUG
+    /// The name of a distributed notification this copy of the app answers in a debug build: the
+    /// app's bundle identifier and `request`. A copy built under another identifier therefore
+    /// hears only what is posted to it, and not what is posted to the copy a person is using.
+    static func debugRequest(_ request: String) -> Notification.Name {
+        Notification.Name((Bundle.main.bundleIdentifier ?? "org.chalkscript.studio") + "." + request)
+    }
+
     /// In a debug build, another process may set the window's size by posting the distributed
     /// notification below with the width and the height in points as its object ("660 720"), for
     /// a session that cannot drag the window's edge. A size under the window's least gives the
     /// least.
-    static let windowSizeRequest = Notification.Name("org.chalkscript.studio.windowSize")
+    static let windowSizeRequest = debugRequest("windowSize")
+
+    /// In a debug build, another process may use the mouse in the window, for a session that has
+    /// none, by posting the distributed notification below with `click 398 480` or
+    /// `drag 398 440 398 680` as its object: a press and a release at one point, or a press at
+    /// the first point, a drag to the second and a release there. A point is in points from the
+    /// top left corner of the window, as a picture of the window shows it. The events are put
+    /// in the app's own queue, so they reach the window's controls and the drawing's gesture as
+    /// the mouse's do, and the pointer is not moved. A window that is not the key window gives a
+    /// first press to its controls and not to the drawing, as it does a press of the mouse, so
+    /// a mark on the drawing needs the app in front: the object `front` brings it there, and
+    /// nothing else here does.
+    static let mouseRequest = debugRequest("mouse")
+
+    private static func useMouse(_ text: String?) {
+        let words = (text ?? "").split(separator: " ")
+        let n = words.dropFirst().compactMap { Double($0) }
+        guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else { return }
+        let height = window.frame.height
+        func post(_ type: NSEvent.EventType, _ x: Double, _ y: Double, after delay: Double) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                guard let event = NSEvent.mouseEvent(
+                    with: type, location: CGPoint(x: x, y: height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)
+                else { return }
+                NSApp.postEvent(event, atStart: false)
+            }
+        }
+        switch (words.first, n.count) {
+        case ("click", 2):
+            post(.leftMouseDown, n[0], n[1], after: 0)
+            post(.leftMouseUp, n[0], n[1], after: 0.08)
+        case ("drag", 4):
+            post(.leftMouseDown, n[0], n[1], after: 0)
+            for k in 1...12 {
+                let f = Double(k) / 12
+                post(.leftMouseDragged, n[0] + (n[2] - n[0]) * f, n[1] + (n[3] - n[1]) * f, after: 0.03 * Double(k))
+            }
+            post(.leftMouseUp, n[2], n[3], after: 0.42)
+        case ("front", _):
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        default: break
+        }
+    }
 
     private static func resizeWindow(to text: String?) {
         let parts = (text ?? "").split(separator: " ").compactMap { Double($0) }
@@ -231,7 +292,9 @@ struct RenameSheet: View {
     }
 }
 
-/// The shown document: its options, its player and its findings. The player alone is drawn in
+/// The shown document: its options, its player and its findings. The player is the studio's
+/// own for the watched part, and the learner's (`GuidedView`) while do it with me is previewed,
+/// where the mouse makes the learner's marks (EXP-14). The player alone is drawn in
 /// the appearance chosen in the options bar, or, when the document is not made for that one, in
 /// the one it is made for (EXP-20); the rest of the window keeps the Mac's.
 struct DocumentPane: View {
@@ -272,10 +335,49 @@ struct DocumentPane: View {
         return "Too narrow for Caption Beside; the caption is below."
     }
 
+    /// The appearance do it with me is drawn in: the one chosen, or, for a document not made for
+    /// it, the one it is made for, as the studio's own player draws the watched part (EXP-20).
+    private func guidedAppearance(_ shown: StudioDocument) -> ColorScheme {
+        let asked: Appearance = appearance.wrappedValue == .dark ? .dark : .light
+        let used = Appearance.use(asked: asked, madeFor: shown.document?.appearances ?? Appearance.both).used
+        return used == .dark ? .dark : .light
+    }
+
     static let playerMargin: CGFloat = 16
     /// The least height the player is given. In less than 400 points the player's screen scrolls
     /// rather than show its drawing, line and controls together.
     static let playerLeast: CGFloat = 400 + 2 * playerMargin
+    /// The least height do it with me is laid out in with the caption below the drawing: the
+    /// height the player has in a window of the least size, which leaves the drawing about 120
+    /// points.
+    static let guidedLeast: CGFloat = 420
+    /// The least height it is laid out in with the caption beside the drawing: what the column
+    /// takes at its narrowest, where the controls stand one above the other, with a hint of two
+    /// lines, the tally and Show me.
+    static let guidedColumnLeast: CGFloat = 580
+
+    /// How do it with me is arranged in `space`, the height it is laid out in, and whether each
+    /// of its `steps` dots is a control that plays its step. Automatic
+    /// puts the caption below where the space is too short for the column, which the learner's
+    /// screen needs more height for than the watched one; the arrangement is otherwise the one
+    /// chosen. A space shorter than the arrangement needs gives the height it needs. With the
+    /// caption below, the dots share a row with the names of the parts, and as controls each
+    /// is 44 points wide; where the row has no room for both, the dots only show the place, so
+    /// that the names are not cut short. A click on a finding still plays its step.
+    private func guidedScreen(in space: CGSize, steps: Int) -> (arrangement: ScreenArrangement, height: CGFloat, dotsJump: Bool) {
+        var chosen = arrangement
+        if chosen == .automatic, space.height < Self.guidedColumnLeast, ExplainerScreen.captionIsBeside(for: space, arrangement: chosen) {
+            chosen = .captionBelow
+        }
+        let beside = ExplainerScreen.captionIsBeside(
+            for: CGSize(width: space.width, height: max(space.height, Self.guidedColumnLeast)), arrangement: chosen)
+        let height = max(space.height, beside ? Self.guidedColumnLeast : Self.guidedLeast)
+        return (chosen, height, beside || space.width >= Self.partNamesWidth + 44 * CGFloat(steps))
+    }
+
+    /// The width the names of the three parts take in the row they share with the dots, with
+    /// the row's margins and the least gap between the two.
+    static let partNamesWidth: CGFloat = 300
 
     var body: some View {
         VStack(spacing: 0) {
@@ -283,7 +385,38 @@ struct DocumentPane: View {
                 OptionsBar(model: model, document: shown, arrangement: $arrangement, appearance: appearance)
                 Divider()
                 PlayerFirstLayout(playerLeast: Self.playerLeast, notesLeast: 72) {
-                    if let player = model.player {
+                    if let guided = model.guided {
+                        // The learner's screen has a hint, a tally and Show me besides what the
+                        // watched one has, and in less height than it needs it would run over
+                        // the options above it and the notes below. There it keeps the height
+                        // it needs and scrolls, as the watched screen does in less than its own
+                        // least, and it is never drawn outside its space.
+                        GeometryReader { space in
+                            let screen = guidedScreen(in: space.size, steps: guided.steps.count)
+                            let view = GuidedView(player: guided, forceStill: model.reduceMotion, dotsJump: screen.dotsJump, arrangement: screen.arrangement)
+                                .frame(width: space.size.width, height: screen.height)
+                                .onGeometryChange(for: CGSize.self) { $0.size } action: { playerSpace = $0 }
+                            if space.size.height >= screen.height {
+                                view
+                            } else {
+                                ScrollView(.vertical) { view }
+                            }
+                        }
+                        .clipped()
+                        .id(model.playerSerial)
+                        .environment(\.colorScheme, guidedAppearance(shown))
+                        .padding(Self.playerMargin)
+                        // The status line reads the area from the studio's own player, which
+                        // is not on screen now, so it is laid out for the same area.
+                        .onChange(of: guided.drawingArea, initial: true) { _, area in
+                            if let area { model.player?.layOut(for: area) }
+                        }
+                        // After Try one the learner's player starts over at its own watched
+                        // part, which the studio's player plays.
+                        .onChange(of: guided.part) { _, now in
+                            if now == .watch { model.setPart(.watch) }
+                        }
+                    } else if let player = model.player {
                         ExplainerView(player: player, labels: .studio, forceStill: model.reduceMotion, dotsJump: true, arrangement: arrangement)
                             .id(model.playerSerial)
                             .environment(\.colorScheme, appearance.wrappedValue)
@@ -309,7 +442,7 @@ struct DocumentPane: View {
         // In a debug build, the distributed notification `org.chalkscript.studio.arrangement` with
         // `automatic`, `captionBelow` or `captionBeside` as its object chooses the arrangement, for
         // a session that cannot click the menu.
-        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("org.chalkscript.studio.arrangement"))) { note in
+        .onReceive(DistributedNotificationCenter.default().publisher(for: ContentView.debugRequest("arrangement"))) { note in
             if let asked = (note.object as? String).flatMap(ScreenArrangement.init(rawValue:)) { arrangement = asked }
         }
         #endif
