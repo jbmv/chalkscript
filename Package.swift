@@ -33,8 +33,9 @@ let package = Package(
             name: "ChalkScriptMCP",
             swiftSettings: [.swiftLanguageMode(.v6)]
         ),
-        // The studio app's logic that is not user interface: the open project and its documents,
-        // edits, and the studio's end of the helper protocol. For macOS only, like the helper.
+        // The studio app's logic: the open project and its documents, edits, and the studio's end
+        // of the helper protocol; and the options bar, which is here so that the tests can read
+        // what it gives a screen reader. For macOS only, like the helper.
         .target(
             name: "ChalkScriptStudioCore",
             dependencies: ["ChalkScript", "ChalkScriptMCP"],
