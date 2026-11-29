@@ -41,17 +41,20 @@ guest() { tart exec "$vm" "$@"; }
 running() { tart get "$vm" --format json 2> /dev/null | grep -q '"Running" *: *true'; }
 
 start() {
-    running && return 0
-    mkdir -p "$work"
-    # No window, sound or clipboard, so nothing of the guest reaches this Mac's screen or speakers.
-    nohup tart run "$vm" --no-graphics --no-audio --no-clipboard --dir="work:$work" \
-        > "$work/tart-run.log" 2>&1 &
+    if ! running; then
+        mkdir -p "$work"
+        # No window, sound or clipboard, so nothing of the guest reaches this Mac's screen or
+        # speakers.
+        nohup tart run "$vm" --no-graphics --no-audio --no-clipboard --dir="work:$work" \
+            > "$work/tart-run.log" 2>&1 &
+    fi
     i=0
     until guest true > /dev/null 2>&1; do
         i=$((i + 1))
         [ "$i" -lt 120 ] || { echo "ui-tests-in-vm.sh: the guest did not answer in 240 s" >&2; exit 70; }
         sleep 2
     done
+    guest test -d "$share" || { echo "ui-tests-in-vm.sh: $vm is running without the shared folder; stop it and run again" >&2; exit 70; }
 }
 
 stop() { running && tart stop "$vm" || true; }
@@ -70,10 +73,14 @@ setup)
     # Automation Mode lets XCTest drive the guest's apps without asking for a password.
     guest /bin/zsh -lc "echo $password | sudo -S automationmodetool enable-automationmode-without-authentication"
     # The images list some thirty preferred languages, among them Thai and Vietnamese, which make
-    # every line of text taller and so move what the tests click. The guest takes this Mac's
-    # languages and region instead; they apply from its next start.
+    # every line of text taller (18.5 points for 16) and so move what the tests click. The guest
+    # takes this Mac's languages and region instead. A guest stopped straight after `defaults
+    # write` can lose the change, so the file itself is read back.
     languages=$(defaults read -g AppleLanguages | tr -d ' \n()"' | tr ',' ' ')
+    first=${languages%% *}
     guest /bin/zsh -lc "defaults write -g AppleLanguages -array $languages && defaults write -g AppleLocale $(defaults read -g AppleLocale)"
+    guest /bin/zsh -lc "for i in {1..30}; do plutil -extract AppleLanguages.0 raw ~/Library/Preferences/.GlobalPreferences.plist | grep -qx '$first' && exit 0; sleep 1; done; exit 1" \
+        || { echo "ui-tests-in-vm.sh: the guest's languages were not saved" >&2; exit 70; }
     stop
     echo "ui-tests-in-vm.sh: $vm is ready"
     ;;
