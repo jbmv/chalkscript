@@ -101,6 +101,18 @@ public enum Drag: Equatable, Sendable {
     }
 }
 
+/// What a step's drag moves, for a person who does not drag: its name and where it is now, as a
+/// screen reader says them.
+public struct GuidedHandle: Equatable, Sendable {
+    public var label: String
+    public var value: String
+
+    public init(label: String, value: String) {
+        self.label = label
+        self.value = value
+    }
+}
+
 /// How the learner's Pencil is read on a step the learner does.
 public enum GuidedInput: Equatable, Sendable {
     /// Taps and lines, shown in pencil as they are drawn.
@@ -237,6 +249,13 @@ public protocol GuidedExplainer: Sendable {
     func begin(_ step: Int, _ state: State) -> Reaction<State>
     func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State>
     func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State>
+    /// What step `step`'s drag moves, named for a person who does not drag; nil where the step
+    /// names none.
+    func handle(_ step: Int, _ state: State) -> GuidedHandle?
+    /// Moves the handle `places` places of rest on, or back when negative, without checking it.
+    func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State>
+    /// Checks the handle where it is, as letting go of it does.
+    func checkHandle(_ step: Int, _ state: State) -> Reaction<State>
     /// The lines step `step` says, after its instruction and what `begin` says, when the learner's
     /// marks are right, in order: the main path, which a voice that makes its lines on the
     /// device makes first. By default the lines the watched step says.
@@ -281,6 +300,9 @@ extension GuidedExplainer {
     public func approach(_ step: Int, _ state: State) -> (state: State, motion: Motion)? { nil }
     public func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
+    public func handle(_ step: Int, _ state: State) -> GuidedHandle? { nil }
+    public func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
+    public func checkHandle(_ step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func why(_ step: Int, _ state: State) -> Motion? { nil }
     public func doneLines(_ step: Int, _ state: State) -> [Line] { watch(step, from: state).motion.said }
     public var question: Line? { nil }

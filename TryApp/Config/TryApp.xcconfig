@@ -1,0 +1,11 @@
+// Settings for the try app. Signing is read from a Local.xcconfig, which is not committed: the
+// studio's, if there is one, and then this folder's own. Copy Local.xcconfig.template to
+// Local.xcconfig and give your team there, or choose the team in Xcode. A simulator build needs
+// neither.
+
+TRY_BUNDLE_IDENTIFIER = org.chalkscript.try
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+
+#include? "../../Studio/Config/Local.xcconfig"
+#include? "Local.xcconfig"

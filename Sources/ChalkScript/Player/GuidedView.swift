@@ -22,6 +22,12 @@ import SwiftUI
 /// its arrow alone before a label is set smaller; and Show me, which is offered only while the
 /// large control is not, takes the large control's place.
 ///
+/// On iOS the drawing follows one touch by identity and ignores a hand at rest (`TouchFollower`);
+/// elsewhere it reads one pointer through a gesture. While a step waits for a drag, a screen
+/// reader is given the handle in place of the picture: an adjustable element named and valued by
+/// the step (`GuidedPlayer.handle`), moved one place of rest at a time and checked when it is
+/// activated.
+///
 /// The learner's dots only show where the learner is (EXP-8). With `dotsJump`, which only an authoring
 /// app sets, each dot is a control that plays its step.
 public struct GuidedView: View {
@@ -31,6 +37,8 @@ public struct GuidedView: View {
     private let dotsJump: Bool
     private let hand: WritingHand
     private let arrangement: ScreenArrangement
+    private let touchRules: TouchRules
+    private let onContact: (@MainActor (TouchContact) -> Void)?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -41,11 +49,18 @@ public struct GuidedView: View {
     /// as well as when it ends, which `onEnded` is not called for.
     @GestureState private var gestureLive = false
 
-    /// `hand` is the hand the learner writes with; right by default.
+    /// - Parameters:
+    ///   - hand: the hand the learner writes with.
+    ///   - touchRules: how a finger is told from a hand at rest, on iOS.
+    ///   - onContact: called on iOS with each contact on the drawing as it lifts, followed or
+    ///     not, for an app that measures hands.
     public init(
         player: GuidedPlayer, forceStill: Bool = false, debugState: Bool = false, dotsJump: Bool = false,
-        hand: WritingHand = .right, arrangement: ScreenArrangement = .automatic
+        hand: WritingHand = .right, arrangement: ScreenArrangement = .automatic, touchRules: TouchRules = TouchRules(),
+        onContact: (@MainActor (TouchContact) -> Void)? = nil
     ) {
+        self.touchRules = touchRules
+        self.onContact = onContact
         self.player = player
         self.forceStill = forceStill
         self.debugState = debugState
@@ -59,11 +74,14 @@ public struct GuidedView: View {
     private var still: Bool { systemReduceMotion || forceStill }
 
     public var body: some View {
+        // Read here, and not where the drawing is built, so that this view is made again when
+        // the handle comes, changes or goes.
+        let handle = player.handle
         ScreenLayout(
             hand: hand, arrangement: arrangement, content: .guided(question: player.question != nil),
             header: { inColumn in header(inColumn: inColumn) },
             question: { questionText },
-            drawing: { drawingArea },
+            drawing: { drawingArea(handle: handle) },
             line: { lines, inColumn in lineBlock(lines: lines, inColumn: inColumn) },
             controls: { inColumn in controls(inColumn: inColumn) }
         )
@@ -125,26 +143,21 @@ public struct GuidedView: View {
 
     /// The drawing fills the space it is given; its size is given to the player, which lays the
     /// explainer out for it, and the picture is scaled to fit and centred in it (EXP-17).
-    private var drawingArea: some View {
+    private func drawingArea(handle: GuidedHandle?) -> some View {
         GeometryReader { geo in
             let area = geo.size
             let scene = player.scene
-            ZStack(alignment: .topLeading) {
-                ExplainerStage(scene: scene)
-                    .frame(width: area.width, height: area.height)
-                if let why = player.whyScene { whyPanel(why, in: area) }
-                inkLayer(scene, in: area)
-            }
-            .frame(width: area.width, height: area.height, alignment: .topLeading)
-            .contentShape(Rectangle())
-            .gesture(pencil(scene, in: area))
-            .onChange(of: gestureLive) { _, live in
-                // Reset without `onEnded`: the touch was cancelled.
-                if !live && touching {
-                    touching = false
-                    player.touchCancelled()
+            touched(
+                ZStack(alignment: .topLeading) {
+                    ExplainerStage(scene: scene)
+                        .frame(width: area.width, height: area.height)
+                    if let why = player.whyScene { whyPanel(why, in: area) }
+                    inkLayer(scene, in: area)
                 }
-            }
+                .frame(width: area.width, height: area.height, alignment: .topLeading)
+                .contentShape(Rectangle()),
+                scene, in: area
+            )
             .onAppear { player.layOut(for: area) }
             .onChange(of: area) { player.layOut(for: area) }
         }
@@ -153,6 +166,55 @@ public struct GuidedView: View {
         .accessibilityAddTraits(.isImage)
         .accessibilityIdentifier("explain.drawing")
         .accessibilityAction { player.tapDrawing() }
+        // The picture gives way to the handle while there is one.
+        .accessibilityHidden(handle != nil)
+        .overlay { if let handle { handleElement(handle) } }
+    }
+
+    /// The handle of a step that waits for a drag, for a screen reader: an element over the drawing
+    /// that is adjusted a place of rest at a time and checked when it is activated, so that the
+    /// handle is set without a drag. It takes no touch.
+    private func handleElement(_ handle: GuidedHandle) -> some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: handle.label))
+            .accessibilityValue(Text(verbatim: handle.value))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: player.moveHandle(by: 1)
+                case .decrement: player.moveHandle(by: -1)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction { player.checkHandle() }
+            .accessibilityIdentifier("explain.handle")
+    }
+
+    /// `drawing` with the touches on it sent to the player.
+    @ViewBuilder private func touched(_ drawing: some View, _ scene: Scene, in area: CGSize) -> some View {
+        #if os(iOS)
+        drawing.overlay {
+            TouchSurface(rules: touchRules, onContact: onContact) { event in
+                switch event {
+                case let .began(p): player.touchBegan(at: scene.scenePoint(p, in: area))
+                case let .moved(p): player.touchMoved(to: scene.scenePoint(p, in: area))
+                case let .ended(p): player.touchEnded(at: scene.scenePoint(p, in: area))
+                case .cancelled: player.touchCancelled()
+                }
+            }
+        }
+        #else
+        drawing
+            .gesture(pencil(scene, in: area))
+            .onChange(of: gestureLive) { _, live in
+                // Reset without `onEnded`: the touch was cancelled.
+                if !live && touching {
+                    touching = false
+                    player.touchCancelled()
+                }
+            }
+        #endif
     }
 
     /// Every touch on the drawing goes to the player in the drawing's units, read through the

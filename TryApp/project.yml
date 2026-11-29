@@ -1,0 +1,90 @@
+# ChalkScript Try, a small iPad app that plays an explainer document in the package's learner's
+# screen, so that an explainer can be tried by hand. Generate the Xcode project with
+# `xcodegen generate` in this folder, or use ./build.sh. The generated project is not committed.
+name: ChalkScriptTry
+options:
+  deploymentTarget:
+    iOS: "27.0"
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/TryApp.xcconfig
+  Release: Config/TryApp.xcconfig
+packages:
+  ChalkScript:
+    path: ..
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  ChalkScriptTry:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+      # The documents the app offers before any file is opened.
+      - path: ../docs/format/examples
+        type: folder
+        buildPhase: resources
+      - path: ../Tests/ChalkScriptStudioCoreTests/Fixtures/clock-oclock-half-past.explainer
+        buildPhase: resources
+    info:
+      path: build/Info.plist
+      properties:
+        # The `.explainer` document type, so that the Files app offers this app for such a file.
+        # The type is the studio's; this app imports it.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: ChalkScript Explainer
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [org.chalkscript.explainer]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: org.chalkscript.explainer
+            UTTypeDescription: ChalkScript Explainer
+            UTTypeConformsTo: [public.json]
+            UTTypeTagSpecification:
+              public.filename-extension: [explainer]
+        # A file is read where it is, and not copied into the app first.
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+    settings:
+      base:
+        PRODUCT_NAME: ChalkScript Try
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRY_BUNDLE_IDENTIFIER)
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "2"
+        INFOPLIST_KEY_CFBundleDisplayName: ChalkScript Try
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.education
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: "UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"
+    dependencies:
+      - package: ChalkScript
+        product: ChalkScript
+  # Drives the app in the simulator: opens the clock, turns a hand through the drawing's own
+  # touch layer, and reads what a screen reader is given.
+  ChalkScriptTryUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: ChalkScriptTry
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(TRY_BUNDLE_IDENTIFIER).uitests
+        TEST_TARGET_NAME: ChalkScriptTry
+        # XCTest's own elements are isolated to the main actor, which a test method is not.
+        SWIFT_VERSION: "5.0"
+schemes:
+  ChalkScriptTry:
+    build:
+      targets:
+        ChalkScriptTry: all
+        ChalkScriptTryUITests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - ChalkScriptTryUITests

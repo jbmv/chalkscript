@@ -1,0 +1,4 @@
+# The generated Xcode project, the build, and the local signing settings.
+ChalkScriptTry.xcodeproj/
+build/
+Config/Local.xcconfig

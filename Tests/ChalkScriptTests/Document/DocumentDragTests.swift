@@ -107,6 +107,86 @@ struct DocumentDragTests {
         #expect(lesson.doWithMe.guidedSteps.filter(\.doable).count == 2)
     }
 
+    // MARK: the handle without a drag
+
+    @Test func theHandleIsNamedAndValuedByTheActWhileTheStepWaits() throws {
+        let (p, v) = try make()
+        #expect(p.handle == nil)
+        reach(p, v, 3)
+        #expect(p.handle == GuidedHandle(label: "the short hand", value: "pointing to the twelve"))
+    }
+
+    @Test func theHandleIsNamedInALessonLaidOutForAnArea() throws {
+        let doc = try #require(read(ClockFixture.json).document)
+        let lesson = try GuidedDocument.lesson(document: doc, watching: ["hour": .number(3), "minute": .number(0)])
+        let v = RecordingVoice()
+        let p = GuidedPlayer(lesson: lesson, voice: v, labels: Fixture.guidedLabels, fading: 1, drivesItself: false)
+        p.layOut(for: CGSize(width: 712, height: 800))
+        p.jump(to: .doWithMe)
+        reach(p, v, 3)
+        #expect(p.handle?.label == "the short hand")
+        #expect(p.handle?.value == "pointing to the twelve")
+    }
+
+    @Test func theHandleIsMovedAPlaceAtATimeWithoutAMissAndCheckedWhenAsked() throws {
+        let (p, v) = try make()
+        reach(p, v, 3)
+        let before = said(v).count
+        // Past the 1 to the 7 on the way to the 8: none is checked, so none is a miss.
+        // The value is the entry's spoken form, which writes a number as a word.
+        for (k, hour) in ["one", "two", "three", "four", "five", "six", "seven"].enumerated() {
+            p.moveHandle(by: 1)
+            #expect(p.handle?.value == "pointing to the \(hour)")
+            #expect(close(angle(p, "hourHand"), Double(k + 1) * 30))
+        }
+        #expect(p.phase == .doing(3) && p.note == nil && said(v).count == before)
+        p.moveHandle(by: 2)
+        p.moveHandle(by: -1)
+        #expect(p.handle?.value == "pointing to the eight")
+        p.checkHandle()
+        runOn(p, v, to: .paused(3))
+        #expect(p.note == nil && !p.showMeUrged && p.handle == nil)
+        #expect(close(angle(p, "hourHand"), 240))
+    }
+
+    @Test func theHandleCheckedAtAWrongPlaceIsAMissAndStaysThere() throws {
+        let (p, v) = try make()
+        reach(p, v, 3)
+        for _ in 1...7 { p.moveHandle(by: 1) }
+        p.checkHandle()
+        settle(p, v)
+        #expect(p.phase == .doing(3))
+        #expect(p.note?.display == "That points to the 7. Turn it to the 8.")
+        #expect(p.handle?.value == "pointing to the seven")
+        p.moveHandle(by: 1)
+        #expect(p.note == nil)
+        p.checkHandle()
+        runOn(p, v, to: .paused(3))
+        #expect(close(angle(p, "hourHand"), 240))
+    }
+
+    @Test func theHandleGoesRoundPastTheTwelveBackwards() throws {
+        let (p, v) = try make()
+        reach(p, v, 3)
+        p.moveHandle(by: -1)
+        #expect(p.handle?.value == "pointing to the eleven")
+        #expect(close(angle(p, "hourHand"), 330))
+    }
+
+    @Test func theLongHandIsSetToTheSixWithoutADrag() throws {
+        let (p, v) = try make()
+        reach(p, v, 3)
+        for _ in 1...8 { p.moveHandle(by: 1) }
+        p.checkHandle()
+        reach(p, v, 5)
+        #expect(p.handle == GuidedHandle(label: "the long hand", value: "pointing to the twelve"))
+        for _ in 1...6 { p.moveHandle(by: 1) }
+        #expect(p.handle?.value == "pointing to the six")
+        p.checkHandle()
+        runOn(p, v, to: .paused(5))
+        #expect(close(angle(p, "minuteHand"), 180))
+    }
+
     // MARK: the short hand to the 8
 
     @Test func dragTheShortHandFromTheTwelveToTheEightIsRight() throws {
