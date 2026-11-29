@@ -457,6 +457,43 @@ not match the pattern, a `from` that cannot be read, or a file that cannot be wr
 `-32602`, for a `title` that is missing or empty or a parameter of the wrong type. Nothing is
 written for any error. Adding the method does not change the protocol's version (section 4).
 
+### 6.9 `step.mark`
+
+Makes taps and strokes in a step of a document's do it with me, as a viewer would, and says what the
+step did with each. It opens the step as the package's guided player does, with the steps the viewer
+does before it done right, reads each mark by sections 15.3 and 15.4 of the format reference, and
+answers with an account. It does not play in the window, change the window's step or problem, or
+change the document.
+
+| Param | Required | Holds |
+|---|---|---|
+| `doc` | yes | A name from `documents.list`. |
+| `step` | yes | A step of the document with an `act` whose input is `tap` or `stroke`, as the problem has it. |
+| `marks` | yes | One to 24 marks, made in order on one opening of the step. A mark is an object with one key. `tap`: a point `[x, y]` in the drawing's units, or the name of an instance such as `ten[0]`, whose middle is tapped. `stroke`: a path `[[x, y], ...]` of two points or more, or the name of one instance, which is crossed along its longer side, or an array of names, which a line through their middles crosses. An instance named must be a target of the step or one a `misses` selection holds. |
+| `problem` | no | The problem do it with me is played on, as `step.show` takes one. Without it, the problem the format reference's section 5.5 picks for the problem the window plays. |
+| `visit` | no | A whole number from 1: the viewer does that many of the last steps that have an `act`. Without it, the first visit at which the viewer does `step`. |
+
+| Result | Required | Holds |
+|---|---|---|
+| `text` | yes | The account, below. |
+| `done` | yes | Whether the step is done after the last mark. |
+
+The account's first lines say how the step meets the viewer: the step, the problem and the visit; what
+it asks for and its instruction; `need` and the number of targets, `pad`, `order` and `tally`; what it
+says as it opens; each target and its bounds as `x y width height` in the drawing's units; and each
+`misses` key. Then, for each mark: what it was, with the points used; whether it took the targets it
+names, missed as a kind of miss (`tap`, `stroke`, `nothing`, `tooMany`, `order` or the selection
+named) with the line the note says, or was ignored because it fell on a target already taken; for a mark
+that took nothing, the nearest target and what the mark lacked (its distance beyond `pad`, a stroke too
+short or not far enough across); for a mark that took a target, how long what it plays lasts, the lines
+said, and the elements the picture then draws differently; the tally; and whether the step is done.
+
+A step that the problem does not have is error `5`; a step with no act, an act whose input is `drag`, a
+`visit` before the step is done by the viewer, an instance whose place is not known, a problem outside
+the parameters' ranges, and a document that do it with me cannot be played on are error `6`, each with
+a message that says what to change. Errors: `2`, `3`, `5`, `6`, `-32602`. Adding the method does not
+change the protocol's version (section 4).
+
 ## 7. Findings
 
 A finding is an object with the fields of the format reference's section 21:
@@ -495,7 +532,7 @@ first one applied, so a retry never applies an edit twice.
 
 ## 9. What the helper does with each reply
 
-The helper offers seven tools. Each maps to one method; the text in the last column is what the
+The helper offers eight tools. Each maps to one method; the text in the last column is what the
 agent receives.
 
 | Tool | Method | Result text |
@@ -505,6 +542,7 @@ agent receives.
 | `edit` | `document.patch` | `applied; hash <hash>; <counts>`; when `plays` is `false`, a second line that the edit was applied and the document does not play for a sample, with the first finding that stops it as one line, and a third that the studio applies such an edit so that it can be repaired in steps. Or a tool error: `refused; hash <hash>` and one line per finding. |
 | `check` | `document.check` | `hash <hash>; <counts>`, then one line per finding, at most 40, and how many more there are. |
 | `show` | `step.show` | `showing <step> (<index> of <count>)`; with `reduceMotion`, that the timeline, or the timeline and picture, are as Reduce Motion shows the step; with a picture, its moment when one was asked for, its ratio, layout and appearance, and the appearance asked for when the document is not made for it; then, for a shot seen in space, the camera's `tilt`, `eye` and the rest, with `standing above <x>, <y>` and `backdrop <role>` where the shot gives them, and a line `not seen: <n> hidden behind a plane or the camera, <n> out of shot`, always, with the counts 0 where nothing is unseen, followed by `; ` and the entries that name what is unseen when there are any; then the step's timeline on the following lines when the result has one, and the picture when one was asked for. |
+| `mark` | `step.mark` | The account, as lines of text. |
 | `create` | `document.create` | `created <doc>; hash <hash>; <counts>`, then the new document as compact JSON on one line. |
 | `guide` | `guide.read` | The text. |
 
@@ -552,7 +590,7 @@ In a checkout of this repository, `swift build --product chalkscript-mcp` builds
 
 In Claude's desktop app, the helper is installed as a desktop extension: an `.mcpb` archive holding
 the `chalkscript-mcp` binary and a `manifest.json` that declares a `binary` server whose command is
-`${__dirname}/server/chalkscript-mcp`, the platform `darwin`, and the seven tools by name and
+`${__dirname}/server/chalkscript-mcp`, the platform `darwin`, and the eight tools by name and
 description. The manifest is `Studio/Extension/manifest.json`, and
 `Studio/Extension/build-extension.sh` packs it with the helper from a built studio
 ([studio-app.md](studio-app.md)). For distribution the binary is to be signed with a Developer ID and

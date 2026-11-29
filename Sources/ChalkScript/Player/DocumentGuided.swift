@@ -163,7 +163,8 @@ extension Resolver {
         var need = input == .drag ? 1 : input == .stroke ? 1 : targets.count
         if input != .drag, doc.expressions[ap + "/need"] != nil {
             let n = try number(ap + "/need", what: "need")
-            guard n >= 0, n == n.rounded() else { throw EvalFailure(path: ap + "/need", message: "need is \(Canonical.number(n)), not a whole number of at least 0") }
+            // A number too large for an Int would trap in the conversion below.
+            guard n >= 0, n < 1e9, n == n.rounded() else { throw EvalFailure(path: ap + "/need", message: "need is \(Canonical.number(n)), not a whole number of at least 0") }
             need = Int(n)
         }
         // A step can never take more marks than it has targets.

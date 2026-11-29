@@ -1912,6 +1912,27 @@ the shape of the layout's own picture where there is no `areas`.
 | A `right` that admits values other than the `set`'s `to` while a later step's `set` of the value names a parameter that the step's `set` names and `right` does not. | `eval` | warning |
 | A drag in a step whose shot is tilted or on a plane (as for every act, section 15.2). | `capability` | error |
 
+### 15.11 What a reader finds in a tap or a stroke
+
+A reader reports the following for an act whose input is `tap` or `stroke`, in addition to the structure of
+section 15.2. Each step is opened for a sample after the steps before it that the viewer does are done right, so
+that its targets are those the viewer would meet. The findings carry the problem's values (section 21) and are
+made at the shape of the narrowest area that `areas` declares, with its longer side taken as 800 points, or at the
+shape of the layout's own picture where there is no `areas`, in the shot the viewer acts in (`doShot`, or the
+step's `shot`), whose camera enlarges what it frames. An act is reported once for each finding, from the first
+sample that has it.
+
+| Finding | Code | Severity |
+|---|---|---|
+| A target of a tap, with its `pad` all round, or a target of a stroke, grown by 4 all round (section 15.3), is narrower than 44 points in either direction. | `touch` | warning |
+| Two targets of a tap act have bounds that overlap as the step begins, so that a tap where they overlap takes the one whose middle is nearer, which the viewer may not mean. | `touch` | warning |
+| `need` is more than the number of targets, so that the step is done at the number of targets (section 15.2). `need` is evaluated at the values of `vars` the document starts with and the `bind` of the steps before it. | `eval` | warning |
+| A `misses` key selects an instance that is also a target, so that a mark on it takes the target and never falls under the miss. | `eval` | warning |
+
+A player reads a mark as sections 15.3 and 15.4 say. A tool that makes a mark at a point, along a path, or on an
+instance, and reports whether the step takes it, which target, what the step says and plays, the tally and whether
+the step is done, is how an author checks an act before a viewer meets it (the helper protocol's `step.mark`).
+
 ## 16. Style
 
 ### 16.1 Roles
@@ -2209,9 +2230,9 @@ A reader and a validator report *findings*. Each has:
 | `unknown` | An unknown key (warning). |
 | `ref` | A reference to a step, action, element, run, part, shot, layout, entry, `vars` value (a shot's `follow` and a drag's `value` among them), role, curve or profile that does not exist, or a drag's handle that follows no value it changes, or to a suggested colour its profile does not have. A mark that an action waits for (section 12.6) that no line of its step has in a wording of the source locale, or that is in more than one. A shot's `follow` of a value that no step playing in the shot changes is a warning. |
 | `expr` | A syntax error, unknown name, unknown function, wrong arguments, or a cycle. |
-| `touch` | A handle that a finger cannot take hold of or tell from its neighbours, or a handle whose capsule overlaps another's (section 15.10). Always a warning (EXP-18). |
+| `touch` | A handle that a finger cannot take hold of or tell from its neighbours, or a handle whose capsule overlaps another's (section 15.10). A target of a tap or a stroke that a finger cannot take, or two targets of a tap that overlap (section 15.11). Always a warning (EXP-18). |
 | `wording` | A placeholder that cannot be filled, a typed numeral, a spoken form that cannot be derived, or an entry in both `shared` and a wording; a mark that is malformed, is twice in a text, is in a `visual` entry or a phrase, or is in the shown text but not the spoken (errors); a translation, form or case that lacks a mark an action waits for (a warning); a drag's `reads` that gives the same text at two places where the handle is drawn differently (a warning). |
-| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that changes more than once in the step, or frames no part or region, or in which a `frame` runs while the camera follows, names the step (section 10.4). A `frame` that starts with another or overlaps another, or starts before the change a following shot follows ends (section 13.15), names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. The findings of a drag in do it with me that need a problem's values (section 15.10) are `eval` findings with the problem's `values`: the right value out of reach, a wrap that would jump, a step already right as it begins, a handle that folds back, a miss that selects the handle, and a right that leaves a later step's parameter unfixed. |
+| `eval` | An evaluation error for a problem (section 6.6). One at a value that a `set` changes (section 9.7) names that value, and its `time` is the moment of the step at which the value is reached. A step in which a shot follows a value that changes more than once in the step, or frames no part or region, or in which a `frame` runs while the camera follows, names the step (section 10.4). A `frame` that starts with another or overlaps another, or starts before the change a following shot follows ends (section 13.15), names the step and both actions. A warning that two actions of a step start at one moment and wait for different marks (section 12.6) names the step, both actions and both marks, and has the `time` of the moment. The findings of a drag in do it with me that need a problem's values (section 15.10) are `eval` findings with the problem's `values`: the right value out of reach, a wrap that would jump, a step already right as it begins, a handle that folds back, a miss that selects the handle, and a right that leaves a later step's parameter unfixed. A tap or a stroke whose `need` is more than its targets, and a `misses` key that selects a target, are `eval` warnings with the problem's `values` (section 15.11). |
 | `motion` | A motion a learner may not follow (sections 10.4 and 13.15): a `frame` with another action running during it, or a wait for the voice inside it; a followed change with another action running, or shorter than the camera's move; a followed region that does not change steadily by a quarter, or whose share of the view does not (section 10.4). An error in a profile whose `motion` is `rules`, and a warning in one whose `motion` is `advice`, which gives the reason and says that the `maths` profile refuses it. It has the problem's `values`. |
 | `range` | A problem outside the parameters' ranges. |
 | `camera` | A warning for a step in which an instance that the camera does not dim lies at an edge of the picture, or is cut by it by a sliver (section 10.3). Its path is the step's, and its `time` is the step's clock at the moment of the instance that lies nearest the edge, or absent where that is the still. |

@@ -51,8 +51,9 @@ public struct DocumentFinding: Equatable, Hashable, Sendable, CustomStringConver
         /// A motion a learner may not follow: an error in a profile whose `motion` is `rules`, a
         /// warning in one whose `motion` is `advice` (EXP-11, EXP-18, EXP-20).
         case motion
-        /// A handle a learner is to take hold of with a finger that is too narrow to take hold of, or
-        /// whose places of rest are too close together to tell apart. Always a warning (EXP-18).
+        /// A handle or a target a learner is to take with a finger that is too narrow to take, or whose
+        /// places of rest, or neighbouring targets, are too close together to tell apart. Always a warning
+        /// (EXP-18).
         case touch
     }
 

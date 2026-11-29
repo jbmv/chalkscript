@@ -22,14 +22,14 @@ struct InitialisationTests {
         helper.send(#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#)
 
         let list = helper.request("tools/list")
-        #expect(list?["result"]?["tools"]?.array?.count == 7)
+        #expect(list?["result"]?["tools"]?.array?.count == 8)
         #expect(list?["result"]?["resultType"] == nil)
     }
 
-    @Test func instructionsAndToolDefinitionsStayUnder3000Characters() {
+    @Test func instructionsAndToolDefinitionsStayUnder3500Characters() {
         let size = JSONValue.string(HelperTools.instructions).serialized.count
             + JSONValue.array(HelperTools.definitions).serialized.count
-        #expect(size < 3000, "\(size) characters")
+        #expect(size < 3500, "\(size) characters")
         #expect(HelperTools.instructions.contains("JSON Pointer"))
         #expect(HelperTools.definitions.first { $0["name"]?.string == "read" }?["description"]?.string?
             .contains("not the whole document") == true)
@@ -52,7 +52,7 @@ struct InitialisationTests {
 
         let list = try #require(helper.modern("tools/list")?["result"])
         #expect(list["resultType"] == .string("complete"))
-        #expect(list["tools"]?.array?.compactMap { $0["name"]?.string } == ["list", "read", "edit", "check", "show", "create", "guide"])
+        #expect(list["tools"]?.array?.compactMap { $0["name"]?.string } == ["list", "read", "edit", "check", "show", "mark", "create", "guide"])
     }
 
     @Test func modernRequestForAnUnsupportedRevisionIsRefusedWithTheSupportedOnes() throws {
@@ -81,7 +81,7 @@ struct InitialisationTests {
     @Test func toolListIsShort() throws {
         // The whole list as a client receives it, measured on the serialised `tools` array.
         let size = JSONValue.array(HelperTools.definitions).serialized.count
-        #expect(size < 2_500, "the tool list is \(size) characters")
+        #expect(size < 3_100, "the tool list is \(size) characters")
         for tool in HelperTools.definitions {
             #expect((tool["description"]?.string?.count ?? 0) <= 220)
         }
@@ -230,6 +230,17 @@ struct ToolCallTests {
         #expect(handler.requests.last?.params["name"] == .string("Clock"))
     }
 
+    @Test func markForwardsItsMarksAndGivesTheStudiosAccount() throws {
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let marks: JSONValue = .array([.object(["tap": .string("ten[0]")]), .object(["stroke": .array([.array([.int(1), .int(2)]), .array([.int(3), .int(4)])])])])
+        let call = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": marks, "visit": .int(2)])
+        #expect(!call.isError)
+        #expect(call.text == "mark 1: tap\n  the step is not done")
+        let sent = try #require(studio.studio.requests.last)
+        #expect(sent.method == "step.mark" && sent.params["marks"] == marks && sent.params["visit"] == .int(2) && sent.params["step"] == .string("trade"))
+    }
+
     @Test func guideIsFetchedFromTheStudio() throws {
         let studio = try RunningStudio()
         let helper = try HelperProcess(socket: studio.path)
@@ -270,6 +281,19 @@ struct ToolCallTests {
         ("create", ["title": .string("")] as JSONObject, "The argument title must not be empty."),
         ("create", ["title": .string("A"), "name": .int(1)] as JSONObject, "The argument name must be a string."),
         ("create", ["title": .string("A"), "from": .bool(true)] as JSONObject, "The argument from must be a string."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade")] as JSONObject,
+         "The argument marks is required and must list from one to 24 marks, each {\"tap\": ...} or {\"stroke\": ...}."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([])] as JSONObject,
+         "The argument marks is required and must list from one to 24 marks, each {\"tap\": ...} or {\"stroke\": ...}."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .int(3)])])] as JSONObject,
+         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["stroke": .array([.array([.int(1), .int(2)])])])])] as JSONObject,
+         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]"), "stroke": .string("ten[0]")])])] as JSONObject,
+         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units."),
+        ("mark", ["doc": .string("subtraction"), "marks": .array([.object(["tap": .string("ten[0]")])])] as JSONObject, "The argument step is required."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]")])]), "visit": .int(0)] as JSONObject,
+         "The argument visit must be a whole number from 1."),
         ("show", ["doc": .string("subtraction"), "image": .string("yes")] as JSONObject, "The argument image must be true or false."),
         ("show", ["doc": .string("subtraction"), "reduceMotion": .string("on")] as JSONObject, "The argument reduceMotion must be true or false."),
         ("show", ["doc": .string("subtraction"), "ratio": .number("0")] as JSONObject,

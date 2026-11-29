@@ -1,0 +1,169 @@
+import CoreGraphics
+import Foundation
+import Testing
+@testable import ChalkScript
+
+// The marks an author's tool makes in a step of a document's do it with me (EXP-14, EXP-19; sections
+// 15.3 and 15.4 of the format's reference), on the subtraction example's do-it-with-me problem.
+
+struct GuidedTrialTests {
+    static let problem = DocumentFixture.values(("a", 54), ("b", 26))
+
+    func open(_ step: String, visit: Int? = nil) throws -> GuidedTrial {
+        try GuidedTrial.open(document: DocumentFixture.subtraction, problem: Self.problem, step: step, visit: visit)
+    }
+
+    func name(_ outcome: GuidedTrial.Attempt.Outcome) -> String {
+        switch outcome {
+        case let .took(ids): "took \(ids.joined(separator: ","))"
+        case let .missed(kind, _): "missed \(kind)"
+        case .ignored: "ignored"
+        case .closed: "closed"
+        }
+    }
+
+    // MARK: opening a step
+
+    @Test func aStepOpensAsTheViewerMeetsItWithItsTargetsAndMisses() throws {
+        let t = try open("trade")
+        let o = t.opening
+        #expect(o.step == "trade" && o.input == "stroke" && o.need == 1 && o.many == false)
+        #expect(o.targets.map(\.id) == (0..<5).map { "ten[\($0)]" })
+        #expect(o.targets.allSatisfy { $0.box.width > 0 && $0.box.height > 0 })
+        #expect(o.misses.map(\.key) == ["tap", "one + boxed", "nothing"])
+        #expect(o.misses[1].instances?.isEmpty == false)
+        #expect(!o.instruction.display.isEmpty)
+        #expect(o.visit == 4 && o.firstVisit == 4 && o.earlier.isEmpty)
+    }
+
+    @Test func theStepsBeforeItThatTheViewerDoesAreDoneRight() throws {
+        let t = try open("takeTens", visit: 3)
+        #expect(t.opening.firstVisit == 2 && t.opening.visit == 3 && t.opening.earlier == ["takeOnes"])
+        // At the first visit it does, the steps before it are watched.
+        #expect(try open("takeTens").opening.earlier.isEmpty)
+    }
+
+    @Test func aVisitBeforeTheViewerDoesTheStepIsRefusedWithTheFirstThatDoes() {
+        let refusal = #expect(throws: GuidedTrial.Refusal.self) { _ = try open("trade", visit: 2) }
+        #expect(refusal?.message.contains("visit 4") == true && refusal?.message.contains("only takeTens, count") == true, "\(refusal?.message ?? "")")
+    }
+
+    @Test func aStepThatHasNoActOrThatTheProblemLacksIsRefusedWithWhatThereIs() {
+        let noAct = #expect(throws: GuidedTrial.Refusal.self) { _ = try open("show") }
+        #expect(noAct?.message.contains("has no act") == true && noAct?.message.contains("trade, takeOnes, takeTens, count") == true, "\(noAct?.message ?? "")")
+        let missing = #expect(throws: GuidedTrial.Refusal.self) { _ = try open("enough") }
+        #expect(missing?.message.contains("does not have the step enough") == true, "\(missing?.message ?? "")")
+        let unknown = #expect(throws: GuidedTrial.Refusal.self) { _ = try open("nothing") }
+        #expect(unknown?.message.contains("no step nothing") == true)
+    }
+
+    // MARK: the marks
+
+    @Test func aRightMarkTakesTheTargetSaysWhatItPlaysAndFinishesTheStep() throws {
+        var t = try open("trade")
+        let made = try t.make(.strokeOn(["ten[0]"]))
+        #expect(made.outcome == .took(["ten[0]"]) && made.finished && t.finished)
+        #expect(made.takenInAll == 1 && made.plays > 0 && !made.changed.isEmpty)
+        #expect(made.said.map(\.display).contains { !$0.isEmpty })
+        // The step reads no more marks once it is done.
+        let again = try t.make(.strokeOn(["ten[1]"]))
+        #expect(again.outcome == .closed)
+    }
+
+    @Test func aMarkOfTheWrongKindIsTheMissTheDocumentNames() throws {
+        var t = try open("trade")
+        let tap = try t.make(.tapOn("ten[0]"))
+        guard case let .missed(kind, line) = tap.outcome else { Issue.record("\(tap.outcome)"); return }
+        #expect(kind == "tap" && line.display == (t.opening.misses.first { $0.key == "tap" }?.line?.display ?? "?"))
+        #expect(tap.because.first?.contains("asks for a stroke") == true && tap.takenInAll == 0 && !tap.finished)
+    }
+
+    @Test func aMarkOnWhatASelectionHoldsIsThatMissAndNamesIt() throws {
+        var t = try open("takeOnes")
+        let ten = try t.make(.strokeOn(["ten[0]"]))
+        #expect(name(ten.outcome) == "missed whole(ten)", "\(name(ten.outcome))")
+        #expect(ten.because.first?.contains("which the miss 'whole(ten)' selects") == true, "\(ten.because)")
+    }
+
+    @Test func aMarkThatTakesNothingNamesTheNearestTargetAndWhatItLacked() throws {
+        var t = try open("takeTens")
+        let box = try #require(t.opening.targets.first).box
+        // A tap where a stroke is asked for says so; a stroke well off every target is a miss of 'nothing'.
+        let far = try t.make(.stroke([CGPoint(x: box.minX - 200, y: box.minY), CGPoint(x: box.minX - 200, y: box.maxY)]))
+        #expect(name(far.outcome) == "missed nothing")
+        #expect(far.because.contains { $0.hasPrefix("nearest target ten[0]") && $0.contains("units from the stroke") }, "\(far.because)")
+        // A stroke that runs inside a target but too short.
+        let short = try t.make(.stroke([CGPoint(x: box.midX, y: box.minY + 20), CGPoint(x: box.midX, y: box.minY + 26)]))
+        #expect(name(short.outcome) == "missed nothing")
+        #expect(short.because.contains { $0.contains("too short") }, "\(short.because)")
+        // A stroke that runs far enough along but not across the target is not far enough across.
+        let slant = try t.make(.stroke([CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.minX + 2, y: box.minY + 20)]))
+        #expect(name(slant.outcome) == "missed nothing")
+    }
+
+    @Test func aTapOutsideThePadSaysHowFarOutside() throws {
+        var t = try open("count", visit: 1)
+        let cten = try #require(t.opening.targets.first { $0.id.hasPrefix("cten") })
+        let out = CGPoint(x: cten.box.minX - t.opening.pad - 30, y: cten.box.midY)
+        let made = try t.make(.tap(out))
+        #expect(name(made.outcome) == "missed nothing")
+        #expect(made.because.contains { $0.contains("outside its pad of \(Canonical.number(t.opening.pad)) by 30") }, "\(made.because)")
+    }
+
+    @Test func aTargetOutOfOrderIsTheOrderMissAndNamesWhatComesFirst() throws {
+        var t = try open("count", visit: 1)
+        let one = try #require(t.opening.targets.first { $0.id.hasPrefix("cone") })
+        let made = try t.make(.tapOn(one.id))
+        #expect(name(made.outcome) == "missed order")
+        #expect(made.because.first?.contains("`order` puts after cten[0]") == true, "\(made.because)")
+        // Then in order, each tap takes one more, and the tally and the step's end follow.
+        var taken = 0
+        var last: GuidedTrial.Attempt?
+        for target in t.opening.targets.sorted(by: { ($0.id.hasPrefix("cten") ? 0 : 1, $0.id) < ($1.id.hasPrefix("cten") ? 0 : 1, $1.id) }) {
+            last = try t.make(.tapOn(target.id))
+            taken += 1
+            #expect(last?.takenInAll == taken && name(last!.outcome) == "took \(target.id)", "\(target.id): \(name(last!.outcome))")
+        }
+        #expect(last?.finished == true && t.finished && last?.said.isEmpty == false)
+    }
+
+    @Test func aStrokeThatTakesMoreThanTheStepNeedsIsTheTooManyMiss() throws {
+        var t = try open("takeTens")
+        #expect(t.opening.need == 2 && t.opening.many)
+        let all = t.opening.targets.map(\.id)
+        let made = try t.make(.strokeOn(all))
+        #expect(name(made.outcome) == "missed tooMany", "\(name(made.outcome))")
+        #expect(made.because.first?.contains("the step needs 2 more") == true, "\(made.because)")
+        // Two at a time take the step's two.
+        let two = try t.make(.strokeOn(Array(all.prefix(2))))
+        #expect(two.outcome == .took(Array(all.prefix(2))) && two.finished)
+    }
+
+    @Test func aMarkOnATargetAlreadyTakenIsIgnored() throws {
+        var t = try open("takeTens")
+        _ = try t.make(.strokeOn(["ten[0]"]))
+        let again = try t.make(.strokeOn(["ten[0]"]))
+        #expect(again.outcome == .ignored && again.takenInAll == 1 && !again.finished)
+    }
+
+    @Test func aMarkIsPlacedOnInstancesAtTheirMiddlesAndALoneStrokeAlongTheLongerSide() throws {
+        let t = try open("takeTens")
+        let box = try #require(t.opening.targets.first).box
+        let act = try #require(t.document.played(t.state.record).resolved.steps[t.index].act)
+        guard case let .tap(p) = try t.place(.tapOn("ten[0]"), act) else { Issue.record("not a tap"); return }
+        #expect(p == CGPoint(x: box.midX, y: box.midY))
+        guard case let .stroke(line) = try t.place(.strokeOn(["ten[0]"]), act) else { Issue.record("not a stroke"); return }
+        #expect(line.count == 2 && line[0].x == box.midX && line[0].y < box.minY && line[1].y > box.maxY)
+        let named = #expect(throws: GuidedTrial.Refusal.self) { _ = try t.place(.tapOn("nothing[3]"), act) }
+        #expect(named?.message.contains("nothing[3] is not a target of takeTens") == true, "\(named?.message ?? "")")
+    }
+
+    @Test func theEngineAndTheTrialAgreeOnTheWalkthroughsMarks() throws {
+        // What `walkthrough` in DocumentGuidedTests does on visit 1, as the tool makes it.
+        var t = try open("count", visit: 1)
+        let wrong = try t.make(.tapOn("cone[0]"))
+        #expect(name(wrong.outcome) == "missed order")
+        let right = try t.make(.tapOn("cten[0]"))
+        #expect(right.outcome == .took(["cten[0]"]))
+    }
+}
