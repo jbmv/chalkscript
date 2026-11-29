@@ -325,14 +325,22 @@ struct DocumentPane: View {
         #endif
     }
 
-    /// What the status line says when Caption Beside is chosen and the player is too narrow for
-    /// the column, so that it shows the caption below (EXP-17): why, and what is shown, in few
-    /// enough words for a narrow pane. Nil otherwise. The window's least width gives the player the column's least beside
-    /// the sidebar at its ideal width, so this is said only beside a wider sidebar.
+    /// What the status line says when Caption Beside is chosen and the player shows the caption
+    /// below (EXP-17): why, and what is shown, in few enough words for a narrow pane. Nil
+    /// otherwise. The player is too narrow for the column under 448 points of width; the window's
+    /// least width gives it that beside the sidebar at its ideal width, so this is said only
+    /// beside a wider sidebar. The learner's screen is also too short for its column under 451
+    /// points of height where the player is under 755 wide, as it is in a window of the least size.
     private var arrangementStatus: String? {
-        guard arrangement == .captionBeside, model.player != nil, playerSpace.width > 0,
-              !ExplainerScreen.captionIsBeside(for: playerSpace, arrangement: arrangement) else { return nil }
-        return "Too narrow for Caption Beside; the caption is below."
+        guard arrangement == .captionBeside, model.player != nil, playerSpace.width > 0 else { return nil }
+        if !ExplainerScreen.captionIsBeside(for: playerSpace, arrangement: arrangement) {
+            return "Too narrow for Caption Beside; the caption is below."
+        }
+        if let guided = model.guided,
+           !ExplainerScreen.captionIsBeside(for: playerSpace, arrangement: arrangement, content: .guided(question: guided.question != nil)) {
+            return "Too short for Caption Beside; the caption is below."
+        }
+        return nil
     }
 
     /// The appearance do it with me is drawn in: the one chosen, or, for a document not made for
@@ -347,38 +355,6 @@ struct DocumentPane: View {
     /// The least height the player is given. In less than 400 points the player's screen scrolls
     /// rather than show its drawing, line and controls together.
     static let playerLeast: CGFloat = 400 + 2 * playerMargin
-    /// The least height do it with me is laid out in with the caption below the drawing: the
-    /// height the player has in a window of the least size, which leaves the drawing about 120
-    /// points.
-    static let guidedLeast: CGFloat = 420
-    /// The least height it is laid out in with the caption beside the drawing: what the column
-    /// takes at its narrowest, where the controls stand one above the other, with a hint of two
-    /// lines, the tally and Show me.
-    static let guidedColumnLeast: CGFloat = 580
-
-    /// How do it with me is arranged in `space`, the height it is laid out in, and whether each
-    /// of its `steps` dots is a control that plays its step. Automatic
-    /// puts the caption below where the space is too short for the column, which the learner's
-    /// screen needs more height for than the watched one; the arrangement is otherwise the one
-    /// chosen. A space shorter than the arrangement needs gives the height it needs. With the
-    /// caption below, the dots share a row with the names of the parts, and as controls each
-    /// is 44 points wide; where the row has no room for both, the dots only show the place, so
-    /// that the names are not cut short. A click on a finding still plays its step.
-    private func guidedScreen(in space: CGSize, steps: Int) -> (arrangement: ScreenArrangement, height: CGFloat, dotsJump: Bool) {
-        var chosen = arrangement
-        if chosen == .automatic, space.height < Self.guidedColumnLeast, ExplainerScreen.captionIsBeside(for: space, arrangement: chosen) {
-            chosen = .captionBelow
-        }
-        let beside = ExplainerScreen.captionIsBeside(
-            for: CGSize(width: space.width, height: max(space.height, Self.guidedColumnLeast)), arrangement: chosen)
-        let height = max(space.height, beside ? Self.guidedColumnLeast : Self.guidedLeast)
-        return (chosen, height, beside || space.width >= Self.partNamesWidth + 44 * CGFloat(steps))
-    }
-
-    /// The width the names of the three parts take in the row they share with the dots, with
-    /// the row's margins and the least gap between the two.
-    static let partNamesWidth: CGFloat = 300
-
     var body: some View {
         VStack(spacing: 0) {
             if let shown = model.selected {
@@ -386,26 +362,13 @@ struct DocumentPane: View {
                 Divider()
                 PlayerFirstLayout(playerLeast: Self.playerLeast, notesLeast: 72) {
                     if let guided = model.guided {
-                        // The learner's screen has a hint, a tally and Show me besides what the
-                        // watched one has, and in less height than it needs it would run over
-                        // the options above it and the notes below. There it keeps the height
-                        // it needs and scrolls, as the watched screen does in less than its own
-                        // least, and it is never drawn outside its space.
-                        GeometryReader { space in
-                            let screen = guidedScreen(in: space.size, steps: guided.steps.count)
-                            let view = GuidedView(player: guided, forceStill: model.reduceMotion, dotsJump: screen.dotsJump, arrangement: screen.arrangement)
-                                .frame(width: space.size.width, height: screen.height)
-                                .onGeometryChange(for: CGSize.self) { $0.size } action: { playerSpace = $0 }
-                            if space.size.height >= screen.height {
-                                view
-                            } else {
-                                ScrollView(.vertical) { view }
-                            }
-                        }
-                        .clipped()
-                        .id(model.playerSerial)
-                        .environment(\.colorScheme, guidedAppearance(shown))
-                        .padding(Self.playerMargin)
+                        // The learner's screen is arranged by the package's own rules, as the
+                        // watched one is (EXP-17), and its dots are controls as the watched one's are.
+                        GuidedView(player: guided, forceStill: model.reduceMotion, dotsJump: true, arrangement: arrangement)
+                            .id(model.playerSerial)
+                            .environment(\.colorScheme, guidedAppearance(shown))
+                            .onGeometryChange(for: CGSize.self) { $0.size } action: { playerSpace = $0 }
+                            .padding(Self.playerMargin)
                         // The status line reads the area from the studio's own player, which
                         // is not on screen now, so it is laid out for the same area.
                         .onChange(of: guided.drawingArea, initial: true) { _, area in

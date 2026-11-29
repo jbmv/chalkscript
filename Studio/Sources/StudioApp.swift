@@ -65,7 +65,10 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
     /// In a debug build, another process may ask for a picture of the window, drawn by the app
     /// itself, by posting the distributed notification below with the PNG file's path as its
     /// object. It is for testing from a terminal session, which cannot always capture the screen.
-    static let windowPictureRequest = Notification.Name("org.chalkscript.studio.windowPicture")
+    /// Like the other requests here it is named by the app's bundle identifier
+    /// (`ContentView.debugRequest`), so a copy built under another identifier answers only what
+    /// is posted to it.
+    static let windowPictureRequest = ContentView.debugRequest("windowPicture")
 
     private func observeWindowPictureRequests() {
         DistributedNotificationCenter.default().addObserver(forName: Self.windowPictureRequest, object: nil, queue: .main) { note in
@@ -87,15 +90,15 @@ final class StudioDelegate: NSObject, NSApplicationDelegate {
     /// not brought to the front, so its menus cannot be chosen this way: the first notification
     /// below does what File > New Explainer does, and the second presses the keys named by its
     /// object, `return`, `escape`, or text to type, in the sheet over the window if there is one.
-    static let newExplainerRequest = Notification.Name("org.chalkscript.studio.newExplainer")
-    static let keysRequest = Notification.Name("org.chalkscript.studio.keys")
+    static let newExplainerRequest = ContentView.debugRequest("newExplainer")
+    static let keysRequest = ContentView.debugRequest("keys")
     /// A third notification does what File > Export Video does. With a file's path as its
     /// object, it also makes the video there, with the choices the sheet opens with and without
     /// asking where to save it.
-    static let exportVideoRequest = Notification.Name("org.chalkscript.studio.exportVideo")
+    static let exportVideoRequest = ContentView.debugRequest("exportVideo")
     /// A fourth does what File > Open Document does with the file whose path is its object,
     /// without asking which file.
-    static let openDocumentRequest = Notification.Name("org.chalkscript.studio.openDocument")
+    static let openDocumentRequest = ContentView.debugRequest("openDocument")
 
     private func observeKeyRequests() {
         let center = DistributedNotificationCenter.default()

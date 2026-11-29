@@ -85,13 +85,13 @@ public struct ExplainerView: View {
 
     public var body: some View {
         ScreenLayout(
-            hand: hand, arrangement: arrangement, hasQuestion: false, captionBand: ScreenPlan.captionBand,
+            hand: hand, arrangement: arrangement, content: .watched,
             header: { _ in
                 dots.frame(maxWidth: .infinity, alignment: .leading)
             },
             question: { EmptyView() },
             drawing: { drawing },
-            line: { lines in caption(lines: lines) },
+            line: { lines, _ in caption(lines: lines) },
             controls: { inColumn in controls(inColumn: inColumn) }
         )
         .overlay(alignment: .bottomLeading) { stateElement }
@@ -168,7 +168,7 @@ public struct ExplainerView: View {
                     // version's own dot is the player's control (EXP-9).
                     Button { if dotsJump { player.show(step: i) } else { player.jump(to: i) } } label: {
                         dot(state)
-                            .frame(width: 44, height: 44)
+                            .dotCell(most: 44, height: 44)
                             .background {
                                 // Under the pointer, a ring says the dot can be clicked.
                                 if dotsJump, hoveredDot == i {
@@ -188,10 +188,9 @@ public struct ExplainerView: View {
                 }
             }
         } else {
-            HStack(spacing: 8) {
-                ForEach(Array(states.enumerated()), id: \.offset) { _, state in dot(state) }
+            HStack(spacing: 0) {
+                ForEach(Array(states.enumerated()), id: \.offset) { _, state in dot(state).dotCell(most: 20, height: 24) }
             }
-            .frame(height: 24)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: labels.progress((player.currentStep ?? -1) + 1, count)))
             .accessibilityIdentifier("explain.dots")

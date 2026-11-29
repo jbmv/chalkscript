@@ -146,11 +146,12 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   again. The visit is available while Do it with me is chosen. It is the window's: it is
   kept from one document to the next, is not kept from one launch to the next, and is saved
   to no document. The code is `StudioModel.setVisit(_:)`, which gives the player its `fading`.
-- **The learner's screen in a short window.** The learner's screen shows a hint, a tally and
-  Show me besides what the watched one shows, so with the caption beside the drawing it
-  needs about 580 points of height. In less, Automatic puts the caption below the drawing,
-  where the screen fits in the height the player has in a window of the least size. Caption
-  Beside keeps the column, and the screen then scrolls.
+- **The learner's screen in a short window.** The learner's screen is arranged by the
+  package's own rules, as the watched one is (EXP-17), and the studio adds none. Its column,
+  where it is narrower than 340 points, needs 451 points of height, which the player has not
+  got in a window of the least size. There Automatic and Caption Beside both show the caption
+  below the drawing, and with Caption Beside chosen the status line says "Too short for Caption
+  Beside; the caption is below." Nothing scrolls at the least size in either part.
 - **Reduce Motion.** The tick labelled "Reduce Motion", beside Playback, shows each step as a
   player shows it to a learner whose device has Reduce Motion on (EXP-11): the step's finished
   picture at once, with the camera on the view the step ends on, while its lines are shown and
@@ -370,10 +371,10 @@ it. The events are put in the app's own queue, so they reach the controls and th
 gesture as the mouse's do, and the pointer is not moved. A window that is not the key window
 gives a first press to its controls and not to the drawing, as it does a press of the mouse,
 so a mark on the drawing needs the app in front; the object `front` brings it there. The
-names of these three notifications begin with the bundle identifier of the copy that answers
-them, which is `org.chalkscript.studio` unless the app is built with another: a copy built
-under another identifier, for testing beside the one in use, hears only what is posted under
-its own. The other notifications here have the fixed names given. In a Debug build, posting the distributed notification
+names of these three notifications, and of the others in this section, begin with the bundle
+identifier of the copy that answers them, which is `org.chalkscript.studio` unless the app is
+built with another: a copy built under another identifier, for testing beside the one in use,
+hears only what is posted under its own. In a Debug build, posting the distributed notification
 `org.chalkscript.studio.windowPicture` with a file path as its object makes the app write a
 picture of its window to that path, for a session that cannot capture the screen. For a session
 that cannot send keys to another app, `org.chalkscript.studio.newExplainer` opens the New

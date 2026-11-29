@@ -79,6 +79,15 @@ struct PalmGuardedStyle: ButtonStyle {
     }
 }
 
+extension View {
+    /// A progress dot's place in its row (EXP-17): `most` wide where the row has the room, and
+    /// otherwise an equal, smaller share of it, down to `least`, so that a row of many dots
+    /// stays inside a narrow column. `height` is 44 points for a dot that is a control.
+    func dotCell(most: CGFloat, height: CGFloat, least: CGFloat = 12) -> some View {
+        frame(minWidth: least, idealWidth: least, maxWidth: most, minHeight: height)
+    }
+}
+
 /// How the explainer screen is arranged round its drawing (EXP-17). The arrangement is the
 /// app's choice, not the document's; the app passes it to `ExplainerView` or `GuidedView`.
 public enum ScreenArrangement: String, CaseIterable, Sendable {
@@ -91,6 +100,19 @@ public enum ScreenArrangement: String, CaseIterable, Sendable {
     /// and the controls, beside the drawing at full height. A space too narrow for the column
     /// takes the caption below.
     case captionBeside
+}
+
+/// What the screen shows round its drawing (EXP-17): the watched steps (`ExplainerView`), or the
+/// child version (`GuidedView`), which shows the parts' names, a hint and a tally besides, and
+/// the problem's question where the explainer gives it apart from the drawing. The two are held
+/// to the same rules, and the child version to one more: its column, where it is narrow, needs
+/// more height than the watched steps' does.
+public enum ScreenContent: Equatable, Sendable {
+    case watched
+    case guided(question: Bool)
+
+    var isGuided: Bool { self != .watched }
+    var hasQuestion: Bool { self == .guided(question: true) }
 }
 
 /// The arrangement the screen takes in the space it is given (EXP-17).
@@ -120,12 +142,28 @@ enum ScreenPlan: Equatable {
     /// the column's padding of 16 on each side.
     static let leastColumn: CGFloat = 202
 
-    /// Whether a space of `size` is wide enough for the column: whether the column, within its
-    /// share of the width, is `leastColumn` wide. It is so from a width of 448 points. This one
-    /// cut-off serves Automatic and the caption beside alike, so that wherever Automatic puts the
+    /// Whether a space of `size` holds the column: whether the column, within its share of the
+    /// width, is `leastColumn` wide, which it is from a width of 448 points, and, for the child
+    /// version, whether the space is as tall as its column needs (`guidedColumnLeast`). This one
+    /// rule serves Automatic and the caption beside alike, so that wherever Automatic puts the
     /// caption beside, the explicit choice does too.
-    static func holdsColumn(_ size: CGSize) -> Bool {
-        columnWidth(for: size) >= leastColumn
+    static func holdsColumn(_ size: CGSize, content: ScreenContent = .watched) -> Bool {
+        let width = columnWidth(for: size)
+        guard width >= leastColumn else { return false }
+        return !content.isGuided || size.height >= guidedColumnLeast(width: width)
+    }
+
+    /// The least height of the child version's column where it is narrower than `minColumn`, so
+    /// that the large control and Again stand one above the other: the column's padding (36),
+    /// the parts' names over the dots (74), the gaps (24), the two controls (122), and a line of
+    /// five lines with a hint and a tally under it (195).
+    static let guidedNarrowColumnLeast: CGFloat = 36 + 74 + 24 + 122 + 195
+
+    /// The least height of the child version's column of `width`. From `minColumn` the controls
+    /// stand side by side and the column fits wherever the watched steps' does; a narrower one
+    /// needs `guidedNarrowColumnLeast`. In less, the caption goes below.
+    static func guidedColumnLeast(width: CGFloat) -> CGFloat {
+        width >= minColumn ? scrollBelow : guidedNarrowColumnLeast
     }
 
     /// The heights of the bands above and below the drawing in the stacked arrangement. They are
@@ -135,21 +173,43 @@ enum ScreenPlan: Equatable {
     static let controlsBand: CGFloat = 64
     /// The watched steps' line: three lines of the display face at 26 points.
     static let captionBand: CGFloat = 90
+    /// The child version's line: the three lines, and its tally under them. A hint takes its room
+    /// from the three lines, and a line too long for what is left is set smaller.
+    static let guidedCaptionBand: CGFloat = captionBand + 4 + 16
+    /// The problem's question, where the child version shows it apart from the drawing: one line
+    /// of the display face at 26 points.
+    static let questionBand: CGFloat = 30
     /// The height the stacked arrangement of the watched steps takes besides the drawing: the
     /// bands, the gaps between the parts and the card's margins.
     static let stackedChrome: CGFloat = 14 + headerBand + 8 + 8 + captionBand + 8 + controlsBand + 18
 
-    static func choose(for size: CGSize, hand: WritingHand, arrangement: ScreenArrangement = .automatic) -> ScreenPlan {
+    /// The line's band in the stacked arrangement.
+    static func captionBand(_ content: ScreenContent) -> CGFloat {
+        content.isGuided ? guidedCaptionBand : captionBand
+    }
+
+    /// The height the stacked arrangement takes besides the drawing: the watched steps'
+    /// `stackedChrome`, and for the child version its taller line and, where it shows one, its
+    /// question and the gap under it.
+    static func stackedChrome(_ content: ScreenContent) -> CGFloat {
+        stackedChrome - captionBand + captionBand(content) + (content.hasQuestion ? questionBand + 8 : 0)
+    }
+
+    static func choose(
+        for size: CGSize, hand: WritingHand, arrangement: ScreenArrangement = .automatic, content: ScreenContent = .watched
+    ) -> ScreenPlan {
         let onLeft = hand == .left
         switch arrangement {
         case .automatic:
             if size.height < scrollBelow { return .scroll }
-            return size.width > size.height && holdsColumn(size) ? .column(width: columnWidth(for: size), onLeft: onLeft) : .stacked
+            return size.width > size.height && holdsColumn(size, content: content)
+                ? .column(width: columnWidth(for: size), onLeft: onLeft) : .stacked
         case .captionBelow:
             return size.height < scrollBelow ? .scroll : .stacked
         case .captionBeside:
-            // Too narrow for a column that holds the large control: the caption goes below.
-            guard holdsColumn(size) else { return choose(for: size, hand: hand, arrangement: .captionBelow) }
+            // Too narrow for a column that holds the large control, or too short for the child
+            // version's column: the caption goes below.
+            guard holdsColumn(size, content: content) else { return choose(for: size, hand: hand, arrangement: .captionBelow) }
             guard size.height < scrollBelow else { return .column(width: columnWidth(for: size), onLeft: onLeft) }
             let laidOut = CGSize(width: size.width, height: scrollBelow)
             return .scrollingColumn(width: columnWidth(for: laidOut), onLeft: onLeft)
@@ -170,17 +230,15 @@ enum ScreenPlan: Equatable {
 struct ScreenLayout<Header: View, Question: View, Drawing: View, LineBlock: View, Controls: View>: View {
     let hand: WritingHand
     let arrangement: ScreenArrangement
-    /// Whether there is a question to show apart from the drawing; with none, its area takes no
-    /// space.
-    let hasQuestion: Bool
-    /// The height of the line's band in the stacked arrangement; nil is the line's own height.
-    let captionBand: CGFloat?
+    /// What the screen shows, which sets the line's band and whether there is a question to show
+    /// apart from the drawing; with none, its area takes no space.
+    let content: ScreenContent
     /// The parts strip and the dots: `true` when they are in the column.
     @ViewBuilder let header: (_ inColumn: Bool) -> Header
     @ViewBuilder let question: () -> Question
     @ViewBuilder let drawing: () -> Drawing
-    /// The line, in room for `lines` lines.
-    @ViewBuilder let line: (_ lines: Int) -> LineBlock
+    /// The line, in room for `lines` lines: `true` when it is in the column.
+    @ViewBuilder let line: (_ lines: Int, _ inColumn: Bool) -> LineBlock
     /// The controls: `true` when they are in the column.
     @ViewBuilder let controls: (_ inColumn: Bool) -> Controls
 
@@ -191,7 +249,7 @@ struct ScreenLayout<Header: View, Question: View, Drawing: View, LineBlock: View
 
     var body: some View {
         GeometryReader { geo in
-            switch ScreenPlan.choose(for: geo.size, hand: hand, arrangement: arrangement) {
+            switch ScreenPlan.choose(for: geo.size, hand: hand, arrangement: arrangement, content: content) {
             case .scroll:
                 ScrollView {
                     stacked(drawingHeight: geo.size.width * Scene.stage.height / Scene.stage.width)
@@ -226,16 +284,17 @@ struct ScreenLayout<Header: View, Question: View, Drawing: View, LineBlock: View
                     .frame(height: ScreenPlan.headerBand)
                     .padding(.horizontal, 20)
                     .padding(.top, 14)
-                if hasQuestion {
+                if content.hasQuestion {
                     question()
+                        .frame(height: ScreenPlan.questionBand)
                         .padding(.horizontal, 20)
                 }
                 drawing()
                     .frame(maxWidth: .infinity)
                     .frame(height: drawingHeight)
                     .frame(maxHeight: drawingHeight == nil ? .infinity : nil)
-                line(3)
-                    .frame(height: captionBand)
+                line(3, false)
+                    .frame(height: ScreenPlan.captionBand(content), alignment: .top)
                     .padding(.horizontal, 26)
                 controls(false)
                     .frame(height: ScreenPlan.controlsBand)
@@ -248,9 +307,11 @@ struct ScreenLayout<Header: View, Question: View, Drawing: View, LineBlock: View
     private func sideBySide(column width: CGFloat, onLeft: Bool) -> some View {
         let column = VStack(spacing: 12) {
             header(true)
-            if hasQuestion { question() }
+            if content.hasQuestion { question() }
             Spacer(minLength: 8)
-            line(5)
+            // Before the space above it: a line that can be set smaller keeps its room.
+            line(5, true)
+                .layoutPriority(1)
             controls(true)
         }
         .padding(.horizontal, 16)
@@ -285,19 +346,21 @@ public enum ExplainerScreen {
     /// and the `arrangement`: with the caption below, the space less the fixed bands above and
     /// below the drawing; with it beside, the space the drawing has beside the column, less its
     /// padding; the stage's shape where the screen scrolls with the caption below. Nil for an
-    /// empty space. The child version (`GuidedView`) gives less with the caption below where it
-    /// shows a question, and its line, with a hint and a tally, is taller.
+    /// empty space. With `content`, the same for the child version (`GuidedView`), which gives
+    /// less with the caption below: its line, with a tally under it, is taller, and where it shows
+    /// a question that has a band too.
     public static func drawingArea(
-        for size: CGSize, hand: WritingHand = .right, arrangement: ScreenArrangement = .automatic
+        for size: CGSize, hand: WritingHand = .right, arrangement: ScreenArrangement = .automatic,
+        content: ScreenContent = .watched
     ) -> CGSize? {
         guard size.width > 0, size.height > 0 else { return nil }
         // The column, the rule beside it, and the drawing's padding of 12 on each side.
         func beside(_ column: CGFloat, height: CGFloat) -> CGSize {
             CGSize(width: max(size.width - column - 1.5 - 24, 0), height: height - 24)
         }
-        return switch ScreenPlan.choose(for: size, hand: hand, arrangement: arrangement) {
+        return switch ScreenPlan.choose(for: size, hand: hand, arrangement: arrangement, content: content) {
         case .scroll: CGSize(width: size.width, height: size.width * Scene.stage.height / Scene.stage.width)
-        case .stacked: CGSize(width: size.width, height: size.height - ScreenPlan.stackedChrome)
+        case .stacked: CGSize(width: size.width, height: size.height - ScreenPlan.stackedChrome(content))
         case let .column(width, _): beside(width, height: size.height)
         case let .scrollingColumn(width, _): beside(width, height: ScreenPlan.scrollBelow)
         }
@@ -305,11 +368,15 @@ public enum ExplainerScreen {
 
     /// Whether `ExplainerView` and `GuidedView` put the caption beside the drawing in a space of
     /// `size` points with the `arrangement`. With `captionBeside` it is false only in a space too
-    /// narrow for the column, under 448 points wide, which takes the caption below; an app that
-    /// offers the choice can say so there.
-    public static func captionIsBeside(for size: CGSize, arrangement: ScreenArrangement = .automatic) -> Bool {
+    /// narrow for the column, under 448 points wide, and, for the child version (`content`), in
+    /// one too short for its column, under 451 points high where the space is under 755 wide;
+    /// both take the caption below, and an
+    /// app that offers the choice can say so there.
+    public static func captionIsBeside(
+        for size: CGSize, arrangement: ScreenArrangement = .automatic, content: ScreenContent = .watched
+    ) -> Bool {
         guard size.width > 0, size.height > 0 else { return false }
-        switch ScreenPlan.choose(for: size, hand: .right, arrangement: arrangement) {
+        switch ScreenPlan.choose(for: size, hand: .right, arrangement: arrangement, content: content) {
         case .column, .scrollingColumn: return true
         case .stacked, .scroll: return false
         }
