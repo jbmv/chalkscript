@@ -147,11 +147,12 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   again. The visit is available while Do it with me is chosen. It is the window's: it is
   kept from one document to the next, is not kept from one launch to the next, and is saved
   to no document. The code is `StudioModel.setVisit(_:)`, which gives the player its `fading`.
-- **The learner's screen in a short window.** The learner's screen shows a hint, a tally and
-  Show me besides what the watched one shows, so with the caption beside the drawing it
-  needs about 580 points of height. In less, Automatic puts the caption below the drawing,
-  where the screen fits in the height the player has in a window of the least size. Caption
-  Beside keeps the column, and the screen then scrolls.
+- **The learner's screen in a short window.** The learner's screen is arranged by the
+  package's own rules, as the watched one is (EXP-17), and the studio adds none. Its column,
+  where it is narrower than 340 points, needs 451 points of height, which the player has not
+  got in a window of the least size. There Automatic and Caption Beside both show the caption
+  below the drawing, and with Caption Beside chosen the status line says "Too short for Caption
+  Beside; the caption is below." Nothing scrolls at the least size in either part.
 - **Reduce Motion.** The tick labelled "Reduce Motion", beside Playback, shows each step as a
   player shows it to a learner whose device has Reduce Motion on (EXP-11): the step's finished
   picture at once, with the camera on the view the step ends on, while its lines are shown and

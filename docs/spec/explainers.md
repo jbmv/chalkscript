@@ -313,20 +313,22 @@ An explainer may have a version for a person helping the learner. It uses the sa
 status: draft
 governs: Sources/ChalkScript/Player/ScreenLayout.swift, Sources/ChalkScript/Player/GuidedView.swift
 
-The arrangement of the question, line and controls round the drawing is the app's choice, not the document's. There are three. With the caption below, the question is at the top, the drawing in the middle, and the line and controls at the bottom. With the caption beside, one column holds the question, line and controls, on the side that the writing hand covers; a space too narrow for that column, under 448 points wide, takes the caption below. Automatic, the default, is chosen by the space given, not by the device: the caption below in a tall space and beside in a wide one that is wide enough for the column. The same width decides for both, so the caption beside is beside wherever Automatic puts it there. The drawing takes the remaining space, and its size is given to the explainer.
+The arrangement of the question, line and controls round the drawing is the app's choice, not the document's. There are three. With the caption below, the question is at the top, the drawing in the middle, and the line and controls at the bottom. With the caption beside, one column holds the question, line and controls, on the side that the writing hand covers; a space too narrow for that column, under 448 points wide, takes the caption below. Automatic, the default, is chosen by the space given, not by the device: the caption below in a tall space and beside in a wide one that is wide enough for the column. The same width decides for both, so the caption beside is beside wherever Automatic puts it there. The learner's screen (EXP-14), which shows the parts' names, a hint and a tally besides, is held to the same rules and to one more: its column, where it is narrower than 340 points, needs 451 points of height, and a shorter space takes the caption below, in Automatic and in the caption beside alike. The drawing takes the remaining space, and its size is given to the explainer.
 
 **Why:** the drawing is where the learner works, so it gets the space. A resting palm must not press a control. How the screen sits among an app's own controls is for the app to decide, and a document cannot know it.
 
 **Acceptance:**
 - Automatic is chosen from the space given. Each arrangement fits without scrolling unless the space is too short for the drawing, and then scrolls.
-- The drawing area the screen gives for a space and an arrangement can be known before the screen is laid out.
+- The drawing area the screen gives for a space and an arrangement can be known before the screen is laid out, for the watched steps and for the learner's screen.
+- The learner's screen fits without scrolling wherever the watched steps' screen does. With the caption below its drawing is 20 points shorter than theirs, and 38 more where the question is shown apart from the drawing.
+- Nothing is cut short to make a screen fit. Where the parts' names have no room beside the dots, the name of the part playing stands alone. Progress dots share the room their row has. Again is drawn as its arrow alone before a control's label is set smaller.
 - A drawing not laid out for its area is scaled to fit and centred. It is never cropped or stretched.
 - A document may declare the shapes of area it is made for; in another area it is laid out for the nearest declared shape, and drawn within that shape, scaled and centred.
 - Handedness is right or left, and right by default.
 - While a touch is on the drawing, and for one second after, the column's controls ignore presses.
 - The screen round the drawing, its caption, the progress dots and the controls, is drawn in the appearance the drawing is drawn in (EXP-20), which for a document made for one appearance is that one whatever the device's setting.
 
-*In the package:* `ExplainerView` draws the whole screen in the appearance it finds from the colour scheme asked and the explainer's `appearances`, and tells its host through `onAppearance`. `ScreenLayout`, `ScreenArrangement` (`automatic`, `captionBelow`, `captionBeside`), `ExplainerScreen.drawingArea`, `WritingHand` and `PalmGuard`. Subtraction is laid out again for a tall area; the other explainers are scaled to fit.
+*In the package:* `ExplainerView` draws the whole screen in the appearance it finds from the colour scheme asked and the explainer's `appearances`, and tells its host through `onAppearance`. `ScreenLayout`, `ScreenArrangement` (`automatic`, `captionBelow`, `captionBeside`), `ScreenContent` (`watched`, `guided`), `ExplainerScreen.drawingArea` and `captionIsBeside`, `WritingHand` and `PalmGuard`. Subtraction is laid out again for a tall area; the other explainers are scaled to fit.
 
 ## EXP-12. Explainers are drawn at run time from the template's model
 

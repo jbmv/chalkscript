@@ -10,9 +10,17 @@ import SwiftUI
 /// question at the top, the drawing in the middle and the line and controls at the bottom; with
 /// it beside, one column on the side of the writing hand (`hand`) holds the parts, the question,
 /// the line and the controls, and the drawing has the rest at full height. Automatic, the default,
-/// puts the caption below in a space taller than wide and beside it in a wider one. The drawing area's size is given
+/// puts the caption below in a space taller than wide and beside it in a wider one that holds
+/// the column. The drawing area's size is given
 /// to the player, which lays the explainer out for it (`GuidedPlayer.layOut`). While a touch is on
 /// the drawing and just after, presses on the controls do nothing (`GuidedPlayer.press`).
+///
+/// It fits wherever the watched steps do (EXP-17), with one exception: its column, where it is
+/// narrower than 340 points, needs 451 points of height, and in less the caption goes below.
+/// Nothing is cut short to make it fit. Where the parts' names have no room beside the dots, the
+/// name of the part playing stands alone; the dots share what room there is; Again is drawn as
+/// its arrow alone before a label is set smaller; and Show me, which is offered only while the
+/// large control is not, takes the large control's place.
 ///
 /// The learner's dots only show where the learner is (EXP-8). With `dotsJump`, which only an authoring
 /// app sets, each dot is a control that plays its step.
@@ -52,11 +60,11 @@ public struct GuidedView: View {
 
     public var body: some View {
         ScreenLayout(
-            hand: hand, arrangement: arrangement, hasQuestion: player.question != nil, captionBand: nil,
+            hand: hand, arrangement: arrangement, content: .guided(question: player.question != nil),
             header: { inColumn in header(inColumn: inColumn) },
             question: { questionText },
             drawing: { drawingArea },
-            line: { lines in lineBlock(lines: lines) },
+            line: { lines, inColumn in lineBlock(lines: lines, inColumn: inColumn) },
             controls: { inColumn in controls(inColumn: inColumn) }
         )
         .overlay(alignment: .bottomLeading) { stateElement }
@@ -66,20 +74,34 @@ public struct GuidedView: View {
         .sensoryFeedback(.impact(weight: .light), trigger: player.haptics)
     }
 
-    /// The parts strip and the dots: in a row above the drawing, or one above the other at the
-    /// top of the column.
+    /// The parts' names and the dots: in a row above the drawing, or one above the other at the
+    /// top of the column. Where the row or the column has no room for every name, the name of
+    /// the part playing stands alone, and no name is cut short.
     @ViewBuilder private func header(inColumn: Bool) -> some View {
         if inColumn {
             VStack(spacing: 10) {
-                partsStrip
-                dots
+                ViewThatFits(in: .horizontal) {
+                    partsStrip(all: true).fixedSize()
+                    partsStrip(all: false)
+                }
+                dots(least: 12)
             }
         } else {
-            HStack(spacing: 16) {
-                partsStrip
-                Spacer(minLength: 8)
-                dots
+            ViewThatFits(in: .horizontal) {
+                headerRow(allParts: true, least: 24)
+                headerRow(allParts: false, least: 24)
+                headerRow(allParts: false, least: 12, fixed: false)
             }
+        }
+    }
+
+    /// The names at their own width, and the dots in the rest of the row, each `least` wide or
+    /// wider. The last row tried is not `fixed`: its one name is set smaller if it must be.
+    private func headerRow(allParts: Bool, least: CGFloat, fixed: Bool = true) -> some View {
+        HStack(spacing: 8) {
+            if fixed { partsStrip(all: allParts).fixedSize() } else { partsStrip(all: allParts) }
+            dots(least: least)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -90,8 +112,11 @@ public struct GuidedView: View {
                 .font(fonts.display(26))
                 .foregroundStyle(palette.ink.color)
                 .multilineTextAlignment(.center)
-                .minimumScaleFactor(0.7)
+                .lineLimit(2)
+                .minimumScaleFactor(0.6)
                 .frame(maxWidth: .infinity)
+                // Its own height in the column, where the line under it gives way first.
+                .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("explain.question")
         }
     }
@@ -195,16 +220,19 @@ public struct GuidedView: View {
 
     // MARK: parts and dots
 
-    @ViewBuilder private var partsStrip: some View {
+    /// The names of the parts with the one playing marked, or with `all` false that one alone.
+    private func partsStrip(all: Bool) -> some View {
         let parts = player.parts
         let now = parts.firstIndex(of: player.part) ?? 0
-        HStack(spacing: 14) {
+        return HStack(spacing: 14) {
             ForEach(Array(parts.enumerated()), id: \.offset) { i, part in
-                Text(verbatim: labels.name(part))
-                    .font(i == now ? fonts.display(17) : fonts.body(15))
-                    .foregroundStyle((i == now ? palette.colors(.result).ink : i < now ? palette.ink : palette.muted).color)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                if all || i == now {
+                    Text(verbatim: labels.name(part))
+                        .font(i == now ? fonts.display(17) : fonts.body(15))
+                        .foregroundStyle((i == now ? palette.colors(.result).ink : i < now ? palette.ink : palette.muted).color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
             }
         }
         .accessibilityElement(children: .ignore)
@@ -212,14 +240,16 @@ public struct GuidedView: View {
         .accessibilityIdentifier("explain.parts")
     }
 
-    @ViewBuilder private var dots: some View {
+    /// The dots, each in a place `least` wide or wider (`dotCell`): 44 points where it is a
+    /// control and the row has the room.
+    @ViewBuilder private func dots(least: CGFloat) -> some View {
         let states = player.dots
         if dotsJump {
             // For an authoring app: each dot plays its step.
             HStack(spacing: 0) {
                 ForEach(Array(states.enumerated()), id: \.offset) { i, state in
                     Button { player.jump(toStep: i) } label: {
-                        dot(state).frame(width: 44, height: 44).contentShape(Rectangle())
+                        dot(state).dotCell(most: 44, height: 44, least: least).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(Text(verbatim: labels.progress(i + 1, states.count)))
@@ -228,10 +258,12 @@ public struct GuidedView: View {
                 }
             }
         } else {
-            HStack(spacing: 8) {
-                ForEach(Array(states.enumerated()), id: \.offset) { _, state in dot(state) }
+            // 26 points apart, so that the rings of two steps the learner does do not touch.
+            HStack(spacing: 0) {
+                ForEach(Array(states.enumerated()), id: \.offset) { _, state in
+                    dot(state).dotCell(most: 26, height: 24, least: min(least, 14))
+                }
             }
-            .frame(height: 24)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: labels.progress((player.currentStep ?? -1) + 1, states.count)))
             .accessibilityIdentifier("explain.dots")
@@ -251,28 +283,37 @@ public struct GuidedView: View {
 
     // MARK: the line
 
-    /// The line, in room for `lines` lines whatever its length, so the drawing does not change
-    /// size from step to step; a longer line is set a little smaller rather than cut.
-    private func lineBlock(lines: Int) -> some View {
+    /// The line, a hint or miss under it, and the tally. With the caption below they share the
+    /// line's band (`ScreenPlan.guidedCaptionBand`): the line has room for `lines` lines, a
+    /// hint takes its room from them, and a line too long for what is left is set smaller. In
+    /// the column the three stand together above the controls: the line takes the lines it
+    /// has, up to `lines`, a hint has room kept for one line, and in a column too short for
+    /// them the line is set smaller. Either way the drawing does not change size.
+    private func lineBlock(lines: Int, inColumn: Bool) -> some View {
         VStack(spacing: 4) {
             Text(captionText)
                 .font(fonts.display(26))
                 .foregroundStyle(palette.ink.color)
                 .multilineTextAlignment(.center)
-                .lineLimit(lines, reservesSpace: true)
+                .lineLimit(lines)
                 .minimumScaleFactor(0.7)
-                .frame(maxWidth: .infinity)
+                .frame(maxWidth: .infinity, maxHeight: inColumn ? nil : .infinity, alignment: .top)
                 .accessibilityIdentifier("explain.caption")
-            Text(verbatim: player.note?.display ?? " ")
-                .font(fonts.body(18))
-                .foregroundStyle(palette.muted.color)
-                .multilineTextAlignment(.center)
-                .lineLimit(2, reservesSpace: false)
-                .minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity)
-                .accessibilityIdentifier("explain.note")
-                .accessibilityHidden(player.note == nil)
+            if inColumn || player.note != nil {
+                Text(verbatim: player.note?.display ?? " ")
+                    .font(fonts.body(18))
+                    .foregroundStyle(palette.muted.color)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(inColumn ? 3 : 2)
+                    .minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .layoutPriority(1)
+                    .accessibilityIdentifier("explain.note")
+                    .accessibilityHidden(player.note == nil)
+            }
             tallyDots
+                .layoutPriority(1)
         }
     }
 
@@ -310,35 +351,51 @@ public struct GuidedView: View {
 
     // MARK: controls
 
-    /// The controls: in a row under the line, Again on the left and the rest on the right; in the
-    /// column, Why? and Show me above Again and the large control, which go one above the other
-    /// where the column is too narrow for them side by side.
+    /// The controls: in a row under the line, Again on the left and Why? and the large control
+    /// on the right. In the column they are in one row where it holds them, and otherwise the
+    /// large control stands above Again and Why?. A row too narrow for its controls draws Again
+    /// as its arrow alone, then gives the others less padding, and only then sets a label smaller.
     @ViewBuilder private func controls(inColumn: Bool) -> some View {
         if inColumn {
-            VStack(spacing: 12) {
-                if player.whyOffered || player.showMeOffered {
-                    HStack(spacing: 10) { secondaryControls }
-                }
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 10) {
-                        againButton
-                        Spacer(minLength: 0)
-                        primaryButton
+            ViewThatFits(in: .horizontal) {
+                controlsRow(iconOnly: false, compact: false)
+                VStack(spacing: 10) {
+                    largeControl(compact: true, fills: true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 10) { againButton(iconOnly: false); whyButton(compact: false) }
+                        HStack(spacing: 10) { againButton(iconOnly: true); whyButton(compact: true) }
                     }
-                    VStack(spacing: 10) {
-                        primaryButton
-                        againButton
-                    }
+                    // Why?'s height with or without it, so nothing above moves when it comes.
+                    .frame(minHeight: 56)
                 }
             }
         } else {
-            HStack(spacing: 12) {
-                againButton
-                Spacer()
-                HStack(spacing: 10) {
-                    secondaryControls
-                    primaryButton
-                }
+            ViewThatFits(in: .horizontal) {
+                controlsRow(iconOnly: false, compact: false)
+                controlsRow(iconOnly: true, compact: false)
+                controlsRow(iconOnly: true, compact: true)
+            }
+        }
+    }
+
+    private func controlsRow(iconOnly: Bool, compact: Bool) -> some View {
+        HStack(spacing: 10) {
+            againButton(iconOnly: iconOnly)
+            Spacer(minLength: 0)
+            whyButton(compact: compact)
+            largeControl(compact: compact)
+        }
+    }
+
+    /// The large control, or Show me in its place: Show me is offered while a step waits for the
+    /// learner's marks, and the large control only while nothing is awaited (`GuidedPlayer`), so
+    /// the two are never shown together. The large control keeps its room while it is not shown.
+    /// With `fills` the large control is as wide as the column.
+    private func largeControl(compact: Bool, fills: Bool = false) -> some View {
+        ZStack(alignment: fills ? .center : .trailing) {
+            primaryButton(compact: compact, fills: fills)
+            if player.showMeOffered {
+                secondary(labels.showMe, id: "explain.showMe", control: .showMe, pulsing: player.showMeUrged && !still, compact: compact)
             }
         }
     }
@@ -348,12 +405,22 @@ public struct GuidedView: View {
         PalmGuardedStyle { [player] in player.pressBegan(control) }
     }
 
-    private var againButton: some View {
+    /// Again, or with `iconOnly` its arrow alone in a circle of the same height.
+    private func againButton(iconOnly: Bool) -> some View {
         Button { player.press(.again) } label: {
-            Label(labels.again, systemImage: "arrow.counterclockwise")
-                .font(fonts.body(18))
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
+            if iconOnly {
+                Image(systemName: "arrow.counterclockwise")
+                    .font(fonts.body(18))
+                    .frame(width: 48, height: 48)
+                    .accessibilityLabel(Text(verbatim: labels.again))
+            } else {
+                Label(labels.again, systemImage: "arrow.counterclockwise")
+                    .font(fonts.body(18))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 18)
+                    .frame(minHeight: 48)
+            }
         }
         .buttonStyle(guarded(.again))
         .foregroundStyle(palette.ink.color)
@@ -363,23 +430,25 @@ public struct GuidedView: View {
         .accessibilityIdentifier("explain.again")
     }
 
-    @ViewBuilder private var secondaryControls: some View {
+    @ViewBuilder private func whyButton(compact: Bool) -> some View {
         if player.whyOffered {
-            secondary(labels.why, id: "explain.why", control: .why, pulsing: false)
-        }
-        if player.showMeOffered {
-            secondary(labels.showMe, id: "explain.showMe", control: .showMe, pulsing: player.showMeUrged && !still)
+            secondary(labels.why, id: "explain.why", control: .why, pulsing: false, compact: compact)
         }
     }
 
-    private func secondary(_ title: String, id: String, control: GuidedPlayer.ColumnControl, pulsing: Bool) -> some View {
+    private func secondary(
+        _ title: String, id: String, control: GuidedPlayer.ColumnControl, pulsing: Bool, compact: Bool
+    ) -> some View {
         Button { player.press(control) } label: {
             TimelineView(.animation(paused: !pulsing)) { context in
                 let phase = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.6) / 1.6
                 Text(verbatim: title)
                     .font(fonts.display(20))
+                    .lineLimit(1)
+                    .minimumScaleFactor(compact ? 0.6 : 1)
+                    .fixedSize(horizontal: !compact, vertical: false)
                     .foregroundStyle(palette.colors(.result).ink.color)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, compact ? 12 : 20)
                     .frame(minHeight: 56)
                     .overlay(Capsule().stroke(palette.colors(.result).ink.color, lineWidth: 2))
                     .scaleEffect(pulsing ? 1 + 0.03 * (1 - cos(2 * .pi * phase)) : 1)
@@ -389,7 +458,9 @@ public struct GuidedView: View {
         .accessibilityIdentifier(id)
     }
 
-    @ViewBuilder private var primaryButton: some View {
+    /// The large control. With `compact` it has less padding and a lesser least width, and a
+    /// label too long for the room it is given is set smaller on its one line.
+    @ViewBuilder private func primaryButton(compact: Bool, fills: Bool) -> some View {
         let control = player.primaryControl
         // While the voice makes the line the control starts with, the control is shown dimmed and
         // breathes slowly instead of pulsing, and cannot be pressed; no spinner.
@@ -401,9 +472,12 @@ public struct GuidedView: View {
                 let breath = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 2.4
                 primaryLabel(control ?? .next)
                     .font(fonts.display(24))
+                    .lineLimit(1)
+                    .minimumScaleFactor(compact ? 0.6 : 1)
+                    .fixedSize(horizontal: !compact, vertical: false)
                     .foregroundStyle(palette.onResult.color)
-                    .padding(.horizontal, 30)
-                    .frame(minWidth: 170, minHeight: 64)
+                    .padding(.horizontal, compact ? 16 : 30)
+                    .frame(minWidth: compact ? 120 : 170, maxWidth: fills ? .infinity : nil, minHeight: 64)
                     .background(Capsule().fill(palette.colors(.result).fill.color))
                     .scaleEffect(pulsing ? 1 + 0.03 * (1 - cos(2 * .pi * phase)) : 1)
                     .opacity(preparing ? (still ? 0.45 : 0.4 + 0.15 * (1 - cos(2 * .pi * breath)) / 2) : 1)
