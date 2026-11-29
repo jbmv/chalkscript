@@ -32,7 +32,7 @@ public struct ExplainerLabels: Sendable {
 /// caption below, the dots above the drawing and the line and controls under it; with it beside,
 /// one column on the side of the writing hand (`hand`) holds the dots, the line and the controls,
 /// and the drawing has the rest at full height. Automatic, the default, puts the caption below in
-/// a space taller than wide and beside it in a wider one. The picture is scaled to fit and centred
+/// a space taller than wide and beside it in a wider one that holds the column. The picture is scaled to fit and centred
 /// in the area the explainer was laid out for (`ExplainerPlayer.areaUse`). The whole screen is
 /// drawn in an appearance the explainer is made for: the one the environment's colour scheme asks
 /// for if it is one, and otherwise the one it is made for, which `onAppearance` tells the host
