@@ -459,17 +459,17 @@ written for any error. Adding the method does not change the protocol's version 
 
 ### 6.9 `step.mark`
 
-Makes taps and strokes in a step of a document's do it with me, as a viewer would, and says what the
-step did with each. It opens the step as the package's guided player does, with the steps the viewer
-does before it done right, reads each mark by sections 15.3 and 15.4 of the format reference, and
+Makes taps, strokes and drags in a step of a document's do it with me, as a viewer would, and says what
+the step did with each. It opens the step as the package's guided player does, with the steps the viewer
+does before it done right, reads each mark by sections 15.3, 15.4 and 15.9 of the format reference, and
 answers with an account. It does not play in the window, change the window's step or problem, or
 change the document.
 
 | Param | Required | Holds |
 |---|---|---|
 | `doc` | yes | A name from `documents.list`. |
-| `step` | yes | A step of the document with an `act` whose input is `tap` or `stroke`, as the problem has it. |
-| `marks` | yes | One to 24 marks, made in order on one opening of the step. A mark is an object with one key. `tap`: a point `[x, y]` in the drawing's units, or the name of an instance such as `ten[0]`, whose middle is tapped. `stroke`: a path `[[x, y], ...]` of two points or more, or the name of one instance, which is crossed along its longer side, or an array of names, which a line through their middles crosses. An instance named must be a target of the step or one a `misses` selection holds. |
+| `step` | yes | A step of the document with an `act`, as the problem has it. The marks of a tap or a stroke are read by a step with that input, and the marks of a drag by a step whose input is `drag`. |
+| `marks` | yes | One to 24 marks, made in order on one opening of the step. A mark is an object with one key. `tap`: a point `[x, y]` in the drawing's units, or the name of an instance such as `ten[0]`, whose middle is tapped. `stroke`: a path `[[x, y], ...]` of two points or more, or the name of one instance, which is crossed along its longer side, or an array of names, which a line through their middles crosses. An instance named must be a target of the step or one a `misses` selection holds. For a step with a drag the marks are those below. |
 | `problem` | no | The problem do it with me is played on, as `step.show` takes one. Without it, the problem the format reference's section 5.5 picks for the problem the window plays. |
 | `visit` | no | A whole number from 1: the viewer does that many of the last steps that have an `act`. Without it, the first visit at which the viewer does `step`. |
 
@@ -488,11 +488,45 @@ that took nothing, the nearest target and what the mark lacked (its distance bey
 short or not far enough across); for a mark that took a target, how long what it plays lasts, the lines
 said, and the elements the picture then draws differently; the tally; and whether the step is done.
 
-A step that the problem does not have is error `5`; a step with no act, an act whose input is `drag`, a
+The marks of a step with a drag (section 15.9 of the format reference) are objects with one key:
+
+| Key | Holds |
+|---|---|
+| `drag` | A path `[[x, y], ...]` of two points or more; or an object. `{"on": <handle>, "to": <value>}` takes hold of the handle (an instance such as `hourHand`, which may be left out when the step has one) at its farthest point from its pivot and goes to the value the way the handle's drawing goes there, in the direction of increasing value, or of decreasing value with `"back": true` (a range that wraps). `{"on": <handle>, "to": [x, y]}` and `{"from": [x, y], "to": [x, y]}` go in a straight line from the handle's far end, or from the point. `{"path": [[x, y], ...]}` is a path. In each form `"hold": true` leaves the touch down, and `"lift": f` (above 0 and below 1) lets go at that fraction of the way and takes hold again at the same place of the handle. A path or a line is given a point at least every 6 units, and at most 400 in all, as a finger reports them. |
+| `release` | `true`: lets go of a touch that was held, where the finger is. |
+| `adjust` | A whole number of places of rest, not 0, negative for back: moves the handle by `snap` that many times as a screen reader's swipe does, and checks nothing. |
+| `activate` | `true`: checks the handle where it is, as a screen reader's activation does. |
+| `map` | `true`, an array of values, or `{"on": <handle>, "at": [<value>, ...]}`: describes the handle without moving it. |
+
+For a step with a drag, the opening lines say what the step asks for and its instruction; the handle, the
+value it changes, the range, whether it wraps and `snap`, and `pad`; the right value (the `to` of the step's
+`set`, or that `right` says) and the value the step opens at; the handle's `label` and `reads` at that value;
+what it says as it opens; where a drag on the handle takes hold; and each `misses` key. Then, for each mark:
+
+- For a drag: what it was, and for each touch what it took hold of (the instance and the grabbed point,
+  the point of the handle's outline that the touch is nearest and keeps; an instance of a selection, which
+  does not move; or nothing, with the nearest handle, its distance from the touch and how far that is outside
+  `pad`), the number of moves, the value the handle was taken to at up to eight of them, the most the grabbed
+  point was from the finger, and the moves at which the dead radius held the value. When it lets go: the value
+  as the finger left it and the place of rest it snapped to, and whether that was right, a hint (`short`), a
+  miss of a kind (`place`, `tap`, `nothing` or a selection) with the line the note says filled with the values
+  as let go, or nothing, when the touch was let go where it took hold. A right drag says how long what it
+  plays lasts and the lines said; any that changed the picture says the elements it then draws differently.
+  A touch that is held says where the finger is and the value of the handle, and nothing is checked.
+- For `adjust`: the handle's label and what it reads, as a screen reader says them, and the value.
+- For `activate`: the same, then what became of the check, as for a drag that let go.
+- For `map`: the handle, its value, range and `snap`, the pivot, and for each place listed (up to 24, evenly
+  spread, with the right value and the value now among them) the value, where the grabbed point is, and what
+  `reads` says there.
+- Whether the step is done.
+
+A step that the problem does not have is error `5`; a step with no act, a tap or a stroke made on a step with a
+drag (and the reverse), a handle that is not one of the step's, a value outside the range, an `adjust` or an
+`activate` while a touch is held, a `release` with none held, a
 `visit` before the step is done by the viewer, an instance whose place is not known, a problem outside
 the parameters' ranges, and a document that do it with me cannot be played on are error `6`, each with
-a message that says what to change. Errors: `2`, `3`, `5`, `6`, `-32602`. Adding the method does not
-change the protocol's version (section 4).
+a message that says what to change. Errors: `2`, `3`, `5`, `6`, `-32602`. Adding the marks of a drag does not
+change the method or the protocol's version (section 4).
 
 ## 7. Findings
 

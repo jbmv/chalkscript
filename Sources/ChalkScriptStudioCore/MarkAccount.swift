@@ -11,6 +11,8 @@ enum MarkAccount {
     static func number(_ x: Double) -> String { Canonical.number((x * 10).rounded() / 10) }
     static func number(_ x: CGFloat) -> String { number(Double(x)) }
 
+    static func at(_ p: CGPoint) -> String { "(\(number(p.x)), \(number(p.y)))" }
+
     static func box(_ r: CGRect) -> String {
         [r.minX, r.minY, r.width, r.height].map { number($0) }.joined(separator: " ")
     }
@@ -25,6 +27,7 @@ enum MarkAccount {
         var out = ["step \(o.step) of \(document), on \(problem(o.problem)), at visit \(o.visit)"
             + (o.visit > o.firstVisit ? " (the viewer first does it at visit \(o.firstVisit))" : "")
             + (o.earlier.isEmpty ? "" : "; steps done right before it: \(o.earlier.joined(separator: ", "))")]
+        if let drag = o.drag { return out + dragOpening(o, drag) }
         var asks = "asks for a \(o.input) saying \(line(o.instruction)); needs \(o.need) of \(o.targets.count) target\(o.targets.count == 1 ? "" : "s")"
         if o.many { asks += ", several to a stroke" }
         if o.input == "tap" { asks += ", a tap within a pad of \(number(o.pad))" }
@@ -41,6 +44,132 @@ enum MarkAccount {
                 if let instances = m.instances { text += " (" + instances.prefix(3).joined(separator: ", ") + (instances.count > 3 ? ", ..." : "") + ")" }
                 return text + (m.line.map { " says \(line($0))" } ?? " repeats the instruction")
             }.joined(separator: "; "))
+        }
+        return out
+    }
+
+    // MARK: a drag
+
+    static func values(_ d: GuidedTrial.DragOpening) -> String { "\(d.value) \(number(d.lo)) to \(number(d.hi))" }
+
+    /// How a step with a drag meets the viewer, after its first line.
+    static func dragOpening(_ o: GuidedTrial.Opening, _ d: GuidedTrial.DragOpening) -> [String] {
+        var out: [String] = []
+        let handles = d.handles.prefix(6).joined(separator: ", ") + (d.handles.count > 6 ? ", and \(d.handles.count - 6) more" : "")
+        out.append("asks for a drag saying \(line(o.instruction)); the handle is \(handles), which it moves by changing \(values(d))"
+            + (d.wrap ? ", a range that wraps round" : "") + ", snapping to \(number(d.snap)) (\(d.places) places of rest)"
+            + "; a touch takes hold within a pad of \(number(o.pad)) of the drawn handle")
+        var right = d.to.map { "right is \(d.value) \(number($0)), where the step's set goes" } ?? "right is what the act's `right` says"
+        right += "; the step opens at \(d.value) \(number(d.began))" + (d.rightAtStart ? ", which is already right" : "")
+        out.append(right)
+        if let label = d.label { out.append("the handle is named \(line(label))" + (d.reads.map { ", and reads \(line($0)) as the step opens" } ?? "")) }
+        if !o.opens.isEmpty { out.append("as it opens it says " + o.opens.map(line).joined(separator: ", ")) }
+        if let grab = d.grab { out.append("a drag on the handle takes hold of it at its farthest point from its pivot, \(at(grab)) as the step opens (a map lists the handle's places of rest)") }
+        if !o.misses.isEmpty {
+            out.append("misses: " + o.misses.map { m in
+                var text = m.key
+                if let instances = m.instances { text += " (" + instances.prefix(3).joined(separator: ", ") + (instances.count > 3 ? ", ..." : "") + ")" }
+                return text + (m.line.map { " says \(line($0))" } ?? " repeats the instruction")
+            }.joined(separator: "; "))
+        }
+        return out
+    }
+
+    static func letting(_ l: GuidedTrial.DragAttempt.Letting, value name: String) -> [String] {
+        var out: [String] = []
+        var said = ""
+        if let raw = l.raw, let snapped = l.snapped {
+            said = abs(raw - snapped) < 0.05 ? "let go at \(name) \(number(snapped))" : "let go at \(name) \(number(raw)), which snaps to \(number(snapped))"
+        }
+        switch l.outcome {
+        case .right:
+            out.append("  \(said): right")
+        case let .hint(kind):
+            out.append("  \(said): short of the right value, a hint '\(kind)' and not a miss; the note says \(l.line.map(line) ?? "nothing")")
+        case let .miss(kind):
+            out.append("  \(said): missed as '\(kind)'; the note says \(l.line.map(line) ?? "nothing")")
+        case .unchanged:
+            out.append("  \(said): where the touch took hold, so nothing changes")
+        case .ignored:
+            out.append("  the touch took nothing and barely moved, so it is ignored")
+        }
+        if case .right = l.outcome {
+            var plays = "  plays \(number(l.plays)) s"
+            if !l.said.isEmpty { plays += ", saying " + l.said.map(line).joined(separator: ", ") }
+            out.append(plays)
+        }
+        if !l.changed.isEmpty {
+            let named = l.changed.prefix(changedNamed).joined(separator: ", ")
+            out.append("  the picture then differs in \(l.changed.count) element\(l.changed.count == 1 ? "" : "s"): " + named
+                + (l.changed.count > changedNamed ? ", and \(l.changed.count - changedNamed) more" : ""))
+        }
+        return out
+    }
+
+    static func drag(_ n: Int, _ a: GuidedTrial.DragAttempt, value name: String, lo: Double, hi: Double) -> [String] {
+        var out = ["mark \(n): " + a.what]
+        if a.closed {
+            out.append("  not read: the step is done already")
+            return out
+        }
+        if let m = a.map { return out + map(m) }
+        let each = a.touches.count > 1
+        for (k, t) in a.touches.enumerated() {
+            let lead = each ? "  touch \(k + 1): " : "  "
+            switch t.took {
+            case let .handle(id, grabbed, away):
+                out.append(lead + "took \(id), the grabbed point at \(at(grabbed))" + (away > 0 ? "; the touch was \(number(away)) units from its drawn shape" : "; the touch was on its drawn shape"))
+            case let .selection(key):
+                out.append(lead + "took an instance of the selection '\(key)', which does not move")
+            case let .nothing(nearest, away, outside):
+                if let nearest, let away, let outside {
+                    out.append(lead + "took nothing; nearest handle \(nearest) is \(number(away)) units from the touch, "
+                        + (outside > 0 ? "\(number(outside)) outside its pad" : "inside its pad but not on a drawn part of it"))
+                } else {
+                    out.append(lead + "took nothing; no handle is drawn at this moment to take hold of")
+                }
+            case .continued:
+                out.append(lead + "went on from where the finger was held, at \(at(t.from))")
+            }
+            if t.moves > 0 {
+                let path = t.along.map { "\(number($0.value))" }.joined(separator: ", ")
+                out.append("  \(t.moves) moves from \(at(t.from)); \(name) along the way: " + (path.isEmpty ? "unchanged" : path)
+                    + (t.along.count < t.moves ? " (\(t.along.count) of the \(t.moves))" : ""))
+                if let gap = t.largestGap { out.append("  the grabbed point was never more than \(number(gap)) units from the finger") }
+                if !t.held.isEmpty {
+                    out.append("  the finger was within 40 units of the pivot at \(t.held.count) move\(t.held.count == 1 ? "" : "s") (\(t.held.prefix(4).map(String.init).joined(separator: ", "))\(t.held.count > 4 ? ", ..." : "")), which holds the value")
+                }
+            }
+            if let l = t.letting {
+                out += letting(l, value: name)
+            } else {
+                out.append("  the finger stays down at \(at(t.to)), the handle at \(name) \(t.value.map { (v: Double) in number(v) } ?? "?"); nothing is checked until it lets go")
+            }
+        }
+        out.append(a.finished ? "  the step is done" : "  the step is not done")
+        return out
+    }
+
+    static func voiceOver(_ n: Int, _ a: GuidedTrial.DragAttempt, value name: String) -> [String] {
+        var out = ["mark \(n): " + a.what]
+        if a.closed {
+            out.append("  not read: the step is done already")
+            return out
+        }
+        if let h = a.handle { out.append("  the handle is \"\(h.label)\" and reads \"\(h.reads)\"") }
+        if let v = a.value { out.append("  \(name) is \(number(v))") }
+        if let l = a.letting { out += letting(l, value: name) } else { out.append("  nothing is checked until the handle is activated") }
+        out.append(a.finished ? "  the step is done" : "  the step is not done")
+        return out
+    }
+
+    static func map(_ m: GuidedTrial.DragAttempt.Map) -> [String] {
+        var out = ["  \(m.handle) follows \(m.value) from \(number(m.lo)) to \(number(m.hi))" + (m.wrap ? ", wrapping" : "") + ", snapping to \(number(m.snap)) (\(m.of) places of rest); "
+            + "its grabbed point is its farthest point from the pivot at \(at(m.pivot)); the step holds \(m.value) \(number(m.now))"
+            + (m.to.map { ", and the right value is \(number($0))" } ?? "")]
+        if m.places.count < m.of { out.append("  \(m.places.count) of the \(m.of) places are listed; ask for values to see others") }
+        for p in m.places {
+            out.append("  \(m.value) \(number(p.value)): the grabbed point at \(at(p.point))" + (p.reads.map { "; reads \"\($0)\"" } ?? ""))
         }
         return out
     }

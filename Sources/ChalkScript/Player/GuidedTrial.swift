@@ -50,6 +50,8 @@ public struct GuidedTrial: Sendable {
         public var tally: String?
         public var bind: String?
         public var misses: [Miss]
+        /// What a drag asks, for a step whose input is `drag`.
+        public var drag: DragOpening?
     }
 
     /// Where a mark is made: at points, or on instances whose bounds the step has.
@@ -92,7 +94,9 @@ public struct GuidedTrial: Sendable {
     let index: Int
     var state: GuidedDocument.State
     public private(set) var opening: Opening
-    public private(set) var finished: Bool
+    public internal(set) var finished: Bool
+    /// Where the finger is while a drag is held, and nil when no touch is down.
+    var finger: CGPoint?
 
     /// Opens step `name` for the viewer on `problem`, with the steps the viewer does before it done
     /// right, as at visit `visit` (the viewer does that many of the last steps that have an `act`).
@@ -113,14 +117,11 @@ public struct GuidedTrial: Sendable {
             let known = document.sequence.contains(name) ? "This problem does not have the step \(name)" : "The document has no step \(name)"
             throw Refusal(message: "\(known); its steps for this problem are \(names.joined(separator: ", ")).", noStep: true)
         }
-        if document.dragActs().contains(where: { $0.step == name }) {
-            throw Refusal(message: "The act of \(name) is a drag, which this tool does not make marks for; it makes taps and strokes.")
-        }
         let doable = steps.indices.filter { steps[$0].act != nil }
         guard doable.contains(k) else {
             let acts = doable.map { names[$0] }
             throw Refusal(message: "The step \(name) has no act. " + (acts.isEmpty ? "No step of this problem has one." : "The steps with an act are \(acts.joined(separator: ", ")).")
-                + " Give it an act with input tap or stroke to have the viewer mark it.")
+                + " Give it an act with input tap, stroke or drag to have the viewer mark it.")
         }
         let firstVisit = doable.filter { $0 >= k }.count
         let at = visit ?? firstVisit
@@ -152,7 +153,9 @@ public struct GuidedTrial: Sendable {
             need: act.need, many: act.many, order: act.order.map { $0.map(\.description) }, pad: act.pad, tally: act.tally,
             bind: act.bind,
             misses: act.misses.map { Miss(key: $0.key, line: $0.line, instances: $0.instances?.map(\.description)) })
-        return GuidedTrial(document: g, index: k, state: begun.state, opening: opening, finished: begun.finished)
+        var trial = GuidedTrial(document: g, index: k, state: begun.state, opening: opening, finished: begun.finished)
+        if act.input == .drag { trial.opening.drag = trial.openingOfDrag(act) }
+        return trial
     }
 
     /// Makes a mark, which the step reads as it reads the viewer's, and says what became of it.
@@ -161,6 +164,9 @@ public struct GuidedTrial: Sendable {
         let key = opening.step
         guard let act = g.played(state.record).resolved.steps[index].act, let record = state.record.steps[key] else {
             throw Refusal(message: "The step \(key) cannot be read for marks.")
+        }
+        if act.input == .drag {
+            throw Refusal(message: "The step \(key) asks for a drag, which a tap or a stroke does not make. Make {\"drag\": ...}, or {\"adjust\": n} and {\"activate\": true} as VoiceOver does.")
         }
         let mark = try place(aim, act)
         let tallied = { (s: GuidedDocument.State) in s.record.steps[key]?.taken.count ?? 0 }

@@ -241,6 +241,37 @@ struct ToolCallTests {
         #expect(sent.method == "step.mark" && sent.params["marks"] == marks && sent.params["visit"] == .int(2) && sent.params["step"] == .string("trade"))
     }
 
+    /// What the helper tells an agent a mark is, when the one given is not.
+    static let markForms = "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; "
+        + "for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}."
+
+    @Test func markForwardsADragAndItsVoiceOverMarksToTheStudio() throws {
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let marks: JSONValue = .array([
+            .object(["map": .bool(true)]),
+            .object(["drag": .object(["on": .string("hourHand"), "to": .int(480), "lift": .number("0.5")])]),
+            .object(["drag": .array([.array([.int(440), .int(262)]), .array([.int(500), .int(300)])])]),
+            .object(["adjust": .int(-2)]), .object(["activate": .bool(true)]), .object(["release": .bool(true)]),
+            .object(["map": .array([.int(0), .int(60)])]),
+        ])
+        let call = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("hour"), "marks": marks])
+        #expect(!call.isError, "\(call.text)")
+        #expect(studio.studio.requests.last?.params["marks"] == marks)
+    }
+
+    @Test(arguments: [
+        #"{"drag": [[1, 2]]}"#, #"{"drag": 5}"#, #"{"drag": {}}"#, #"{"adjust": 0}"#, #"{"adjust": "up"}"#, #"{"activate": false}"#,
+        #"{"release": 1}"#, #"{"map": []}"#, #"{"map": ["a"]}"#, #"{"map": false}"#, #"{"drag": [[1, 2], [3, 4]], "map": true}"#,
+    ])
+    func aMarkThatIsNoneOfTheFormsIsRefusedBeforeItReachesTheStudio(_ mark: String) throws {
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let call = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("hour"), "marks": .array([try JSONValue.parse(mark)])])
+        #expect(call.isError && call.text == Self.markForms)
+        #expect(studio.studio.requests.isEmpty)
+    }
+
     @Test func guideIsFetchedFromTheStudio() throws {
         let studio = try RunningStudio()
         let helper = try HelperProcess(socket: studio.path)
@@ -282,15 +313,15 @@ struct ToolCallTests {
         ("create", ["title": .string("A"), "name": .int(1)] as JSONObject, "The argument name must be a string."),
         ("create", ["title": .string("A"), "from": .bool(true)] as JSONObject, "The argument from must be a string."),
         ("mark", ["doc": .string("subtraction"), "step": .string("trade")] as JSONObject,
-         "The argument marks is required and must list from one to 24 marks, each {\"tap\": ...} or {\"stroke\": ...}."),
+         "The argument marks is required and must list from one to 24 marks, each a tap, stroke, drag, adjust, activate, release or map."),
         ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([])] as JSONObject,
-         "The argument marks is required and must list from one to 24 marks, each {\"tap\": ...} or {\"stroke\": ...}."),
+         "The argument marks is required and must list from one to 24 marks, each a tap, stroke, drag, adjust, activate, release or map."),
         ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .int(3)])])] as JSONObject,
-         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units."),
+         Self.markForms),
         ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["stroke": .array([.array([.int(1), .int(2)])])])])] as JSONObject,
-         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units."),
+         Self.markForms),
         ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]"), "stroke": .string("ten[0]")])])] as JSONObject,
-         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units."),
+         Self.markForms),
         ("mark", ["doc": .string("subtraction"), "marks": .array([.object(["tap": .string("ten[0]")])])] as JSONObject, "The argument step is required."),
         ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]")])]), "visit": .int(0)] as JSONObject,
          "The argument visit must be a whole number from 1."),
