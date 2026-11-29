@@ -4,7 +4,7 @@ import Foundation
 
 /// Make a ten's child version (EXP-14): watch, do it with me, try one.
 ///
-/// The learner does three steps, the last ones first as fading runs backward:
+/// There are three steps the learner can do:
 /// - need: a touch on each empty box of the top frame circles it and counts it aloud.
 /// - move: the learner drags a dot of the bottom frame up; let go anywhere over the top frame, it
 ///   drops into the nearest empty box, and the top frame's new count is said ("nine, ten");
