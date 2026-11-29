@@ -224,7 +224,15 @@
         "do.crossedOne": "We're crossing out tens now. Cross out a ten.",
         "do.crossMissedOnes": "Draw a line right across a one.",
         "do.crossMissedTens": "Draw a line right across a ten.",
-        "do.count": "Let's count what's left. Touch each piece, tens first.",
+        "do.count": {
+          "select": "dT > 0 ? (dO > 0 ? 'both' : 'tens') : (dO > 0 ? 'ones' : 'none')",
+          "cases": {
+            "both": "Let's count what's left. Touch each piece, tens first.",
+            "tens": "Let's count what's left. Touch each ten.",
+            "ones": "Let's count what's left. Touch each one.",
+            "none": "Let's count what's left."
+          }
+        },
         "do.tensFirst": "Count the tens first.",
         "do.tryIntro": "Now you try one: {a} minus {b}.",
         "do.tryNote": { "text": "Your turn. Draw it, cross out, and count.", "visual": true }

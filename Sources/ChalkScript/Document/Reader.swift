@@ -2318,14 +2318,41 @@ extension ExplainerDocument {
         guard !markActs().isEmpty else { return [] }
         var out: [DocumentFinding] = []
         var seen = Set<String>()
+        var probes: [OrderProbe] = []
         for values in Self.spread(samples, Self.markSamples) {
             // One finding for each place, from the first sample that has it: the targets and their sizes differ
             // from sample to sample, and the place is what the author edits.
-            for f in markFindings(problem: values) where seen.insert(f.code.rawValue + " " + f.path).inserted {
+            let read = markReading(problem: values)
+            for f in read.findings where seen.insert(f.code.rawValue + " " + f.path).inserted {
                 out.append(f)
             }
+            probes += read.orders
+        }
+        // An `order` selection that is empty for one sample and not for another, under an instruction that reads
+        // the same for both: the instruction very likely names pieces that are not there.
+        for emptied in probes where emptied.count == 0 {
+            guard let named = probes.first(where: { $0.path == emptied.path && $0.index == emptied.index && $0.count > 0 && $0.text == emptied.text }) else { continue }
+            let path = DocumentPath.join(emptied.path, "order", String(emptied.index))
+            guard seen.insert(DocumentFinding.Code.wording.rawValue + " " + path).inserted else { continue }
+            func at(_ v: [String: DocumentValue]) -> String { v.keys.sorted().map { "\($0) = \(v[$0]!)" }.joined(separator: ", ") }
+            out.append(DocumentFinding(
+                .warning, .wording, path, values: emptied.values,
+                "step \(emptied.step): the order names \(emptied.selection), which selects nothing at \(at(emptied.values)), where the instruction says \"\(emptied.text)\" as it does at \(at(named.values)), where it selects \(named.count); give the instruction entry a case that leaves it out"))
         }
         return out
+    }
+
+    /// What one sample shows of an act's `order`: how many instances a selection of it selects, and the
+    /// instruction the act says, for the reader to compare between samples.
+    struct OrderProbe {
+        var step: String
+        /// The JSON Pointer of the act.
+        var path: String
+        var index: Int
+        var selection: String
+        var count: Int
+        var text: String
+        var values: [String: DocumentValue]
     }
 
     /// What evaluating the document's tap and stroke acts for one problem finds, each step opened after the
@@ -2333,8 +2360,13 @@ extension ExplainerDocument {
     /// tap cannot tell apart, a `need` the targets cannot meet, and a miss that selects a target. A problem
     /// that do it with me cannot be played on gives none, since playing it reports why.
     public func markFindings(problem values: [String: DocumentValue]) -> [DocumentFinding] {
+        markReading(problem: values).findings
+    }
+
+    /// The findings of `markFindings(problem:)`, and what each act's `order` selects for the problem.
+    func markReading(problem values: [String: DocumentValue]) -> (findings: [DocumentFinding], orders: [OrderProbe]) {
         let acts = markActs()
-        guard !acts.isEmpty, !findings.hasErrors else { return [] }
+        guard !acts.isEmpty, !findings.hasErrors else { return ([], []) }
         // The narrowest area the document is made for, which a target's size is judged at.
         let area = areaEntries.map(\.min).min().map { Self.area(ratio: $0, longerSide: Self.dragReferenceSide) }
         // Resolving an act turns its `need` into a whole number, which cannot be done for one beyond the range of
@@ -2342,7 +2374,7 @@ extension ExplainerDocument {
         if let watched = try? resolve(problem: values, area: area) {
             let r = Resolver(self, problem: values, layout: watched.layout, area: area, wording: watched.wording, locale: watched.locale, playback: DocumentPlayback())
             for (_, path, _) in acts where hasExpression(path + "/need") {
-                guard let asked = try? r.number(path + "/need", what: "need"), asked.isFinite, abs(asked) < 1e9 else { return [] }
+                guard let asked = try? r.number(path + "/need", what: "need"), asked.isFinite, abs(asked) < 1e9 else { return ([], []) }
             }
         }
         /// The document resolved with `record`, for the guided parts.
@@ -2351,12 +2383,14 @@ extension ExplainerDocument {
                 document: self, problem: values, wording: nil, locale: nil, playback: DocumentPlayback(), area: area, guided: record)
         }
         let dragged = Set(dragActs().map(\.step))
-        guard let first = resolution(GuidedRecord()) else { return [] }
+        guard let first = resolution(GuidedRecord()) else { return ([], []) }
         let resolved = first.resolved
         let scale = area.map { Double(min($0.width / resolved.size.width, $0.height / resolved.size.height)) }
             ?? Self.dragReferenceSide / Double(max(resolved.size.width, resolved.size.height))
         let areaText = "a drawing area \(Canonical.number(Self.dragReferenceSide)) points on its longer side" + (area == nil ? "" : " at the narrowest shape declared")
         var out: [DocumentFinding] = []
+        var orders: [OrderProbe] = []
+        let actObjects = Dictionary(acts.map { ($0.path, $0.act) }, uniquingKeysWith: { a, _ in a })
         func report(_ severity: DocumentFinding.Severity, _ code: DocumentFinding.Code, _ path: String, _ message: String) {
             out.append(DocumentFinding(severity, code, path, values: values, message))
         }
@@ -2425,8 +2459,14 @@ extension ExplainerDocument {
                     report(.warning, .eval, DocumentPath.join(ap, "misses", miss.key), "step \(name): the miss '\(miss.key)' selects \(list(shared.map(\.description))), which \(shared.count == 1 ? "is" : "are") also a target, so a mark on \(shared.count == 1 ? "it" : "them") takes the target and never falls under the miss")
                 }
             }
+
+            // Order: what each selection of `order` selects, kept for the reader to compare between samples.
+            let named = actObjects[ap]?["order"]?.array ?? []
+            for (k, group) in act.order.enumerated() where k < named.count {
+                orders.append(OrderProbe(step: name, path: ap, index: k, selection: named[k].string ?? "", count: group.count, text: act.instruction.display, values: values))
+            }
         }
-        return out
+        return (out, orders)
     }
 
     /// Whether the document has an expression at `path`.
