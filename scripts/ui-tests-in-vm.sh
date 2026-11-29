@@ -69,6 +69,11 @@ setup)
     guest /bin/zsh -lc 'command -v xcodegen > /dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install xcodegen'
     # Automation Mode lets XCTest drive the guest's apps without asking for a password.
     guest /bin/zsh -lc "echo $password | sudo -S automationmodetool enable-automationmode-without-authentication"
+    # The images list some thirty preferred languages, among them Thai and Vietnamese, which make
+    # every line of text taller and so move what the tests click. The guest takes this Mac's
+    # languages and region instead; they apply from its next start.
+    languages=$(defaults read -g AppleLanguages | tr -d ' \n()"' | tr ',' ' ')
+    guest /bin/zsh -lc "defaults write -g AppleLanguages -array $languages && defaults write -g AppleLocale $(defaults read -g AppleLocale)"
     stop
     echo "ui-tests-in-vm.sh: $vm is ready"
     ;;
