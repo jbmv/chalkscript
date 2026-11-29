@@ -32,8 +32,9 @@ struct ContentView: View {
         .sheet(isPresented: $showsConnect) { ConnectView(model: model) }
         .sheet(isPresented: Bindable(delegate.newDocument).isShown) { NewDocumentSheet(model: model) }
         // The least in which the document's pane is whole beside the sidebar at its ideal width,
-        // and in which the player has its least height above the first of the notes.
-        .frame(minWidth: 660, minHeight: 720)
+        // and in which the player has its least height above the first of the notes, under an
+        // options bar whose part, wording and playback take three rows.
+        .frame(minWidth: 660, minHeight: 748)
         .onAppear {
             model.undoManager = undoManager
             model.speakingVoice = { SystemVoice(locale: $0) }
@@ -74,7 +75,7 @@ struct ContentView: View {
     }
 
     /// In a debug build, another process may set the window's size by posting the distributed
-    /// notification below with the width and the height in points as its object ("660 720"), for
+    /// notification below with the width and the height in points as its object ("660 748"), for
     /// a session that cannot drag the window's edge. A size under the window's least gives the
     /// least.
     static let windowSizeRequest = debugRequest("windowSize")

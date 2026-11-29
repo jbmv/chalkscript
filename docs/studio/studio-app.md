@@ -365,7 +365,7 @@ session that cannot click the control, and `-StudioPart doWithMe` and `-StudioFa
 with that part and with fading at that visit. In a Debug build, the distributed notification
 `org.chalkscript.studio.arrangement` with `automatic`, `captionBelow` or `captionBeside` as its
 object chooses the arrangement, and `org.chalkscript.studio.windowSize` with a width and a height
-in points as its object, such as `660 720`, sets the window's size, or its least size if that is
+in points as its object, such as `660 748`, sets the window's size, or its least size if that is
 larger. `org.chalkscript.studio.mouse` uses the mouse in the window, for a session that has
 none: its object is `click 398 480`, a press and a release at a point, or
 `drag 398 440 398 680`, a press at the first point, a drag to the second and a release there,
