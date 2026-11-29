@@ -29,8 +29,7 @@ image="${UITEST_VM_IMAGE:-ghcr.io/cirruslabs/macos-golden-gate-xcode:27.2}"
 work="${UITEST_VM_WORK:-$HOME/.cache/chalkscript-uitest-vm}"
 ref="${UITEST_VM_REF:-HEAD}"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
-# The images' account; the guest is reached only from this Mac's private network.
-user=admin
+# The images' account's password; the guest is reached only from this Mac's private network.
 password=admin
 share="/Volumes/My Shared Files/work"
 
