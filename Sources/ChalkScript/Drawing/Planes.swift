@@ -234,6 +234,20 @@ public final class CameraBlend: Equatable, Sendable {
 }
 
 extension Camera {
+    /// The camera with its viewport moved by `dx`, `dy` in the scene's units, for a scene widened round its
+    /// picture. During a move in space the picture is placed by the two shots' viewports, so theirs move too,
+    /// and the picture stays where it is as the move begins and ends (EXP-17, EXP-18).
+    public func viewportMoved(dx: CGFloat, dy: CGFloat) -> Camera {
+        var moved = self
+        moved.viewport = viewport.offsetBy(dx: dx, dy: dy)
+        if let blend {
+            moved.blend = CameraBlend(blend.a.viewportMoved(dx: dx, dy: dy), blend.b.viewportMoved(dx: dx, dy: dy), blend.p)
+        }
+        return moved
+    }
+}
+
+extension Camera {
     /// Whether the camera must be seen in space: it is tilted, on a plane other than the ground, or
     /// between two such.
     public var isSpatial: Bool { tilt != 0 || plane != nil || blend != nil }

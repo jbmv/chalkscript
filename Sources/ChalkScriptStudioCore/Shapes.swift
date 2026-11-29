@@ -362,7 +362,8 @@ struct ShapedExplainer: Explainer {
             moved.transform = e.transform.concatenating(shift)
             return moved
         }
-        if let camera = scene.camera { out.camera?.viewport = camera.viewport.offsetBy(dx: dx, dy: dy) }
+        // During a move in space, the two shots' viewports place the picture, so they move with it.
+        out.camera = scene.camera?.viewportMoved(dx: dx, dy: dy)
         let width = size.width / max(use.used.width, 1)
         let edge = CGRect(origin: .zero, size: size).insetBy(dx: width / 2, dy: width / 2)
         out.elements.append(SceneElement("studio.areaFrame", .shape(.rect(edge), Paint(stroke: .line, width: width)), fixed: true))

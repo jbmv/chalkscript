@@ -443,6 +443,33 @@ struct PlanesTests {
         #expect(halfway.blend != nil && halfway.tilt > 0 && halfway.tilt < 90)
     }
 
+    /// A scene widened round its picture moves the camera's viewport (EXP-17). On a shot that moves the
+    /// viewport and nothing else; during a move in space, which is placed by the two shots' viewports, it
+    /// moves those too, so the picture is where it is on the shots at either end of the move.
+    @Test func movingACamerasViewportMovesThePictureDuringAMoveInSpaceAsOnAShot() throws {
+        let e = try explainer()
+        let s = try space(e)
+        let (dx, dy): (CGFloat, CGFloat) = (272, -40)
+        // On a shot, flat or tilted, only the viewport moves.
+        for shot in ["system", "overview", "sky"] {
+            let c = try camera(e, shot)
+            var expected = c
+            expected.viewport = c.viewport.offsetBy(dx: dx, dy: dy)
+            #expect(c.viewportMoved(dx: dx, dy: dy) == expected, "\(shot)")
+        }
+        // During a move from a flat shot into a tilted one and between two tilts, the picture moves by as much.
+        for (from, to) in [("dive", "sky"), ("sky", "overview")] {
+            for p in [0.01, 0.5, 0.99] {
+                let c = Camera.between(try camera(e, from), try camera(e, to), p)
+                #expect(c.blend != nil)
+                let (before, after) = (c.pose(in: s), c.viewportMoved(dx: dx, dy: dy).pose(in: s))
+                #expect(abs(after.centre.x - before.centre.x - dx) < 1e-9 && abs(after.centre.y - before.centre.y - dy) < 1e-9,
+                        "\(from) to \(to) at \(p): \(before.centre) then \(after.centre)")
+                #expect(after.look == before.look && after.distance == before.distance && after.k == before.k)
+            }
+        }
+    }
+
     func from(_ e: DocumentExplainer, _ shot: String, _ s: PlaneSpace) -> CameraPose { (try? camera(e, shot).pose(in: s)) ?? CameraPose(look: Vec3(0, 0, 0), distance: 1, heading: 0, tilt: 0, k: 1, centre: .zero) }
 
     // MARK: the painter
