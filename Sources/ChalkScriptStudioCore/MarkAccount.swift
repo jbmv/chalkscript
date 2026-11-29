@@ -24,8 +24,13 @@ enum MarkAccount {
     static func line(_ line: Line) -> String { "\"" + line.display + "\"" }
 
     static func opening(_ o: GuidedTrial.Opening, in document: String) -> [String] {
-        var out = ["step \(o.step) of \(document), on \(problem(o.problem)), at visit \(o.visit)"
-            + (o.visit > o.firstVisit ? " (the viewer first does it at visit \(o.firstVisit))" : "")
+        let does: String
+        switch o.learnerSteps {
+        case .every: does = "the viewer doing every step with an act"
+        case let .fading(visit):
+            does = "with fading at visit \(visit)" + (visit > o.firstVisit ? " (the viewer first does it at visit \(o.firstVisit))" : "")
+        }
+        var out = ["step \(o.step) of \(document), on \(problem(o.problem)), \(does)"
             + (o.earlier.isEmpty ? "" : "; steps done right before it: \(o.earlier.joined(separator: ", "))")]
         if let drag = o.drag { return out + dragOpening(o, drag) }
         var asks = "asks for a \(o.input) saying \(line(o.instruction)); needs \(o.need) of \(o.targets.count) target\(o.targets.count == 1 ? "" : "s")"

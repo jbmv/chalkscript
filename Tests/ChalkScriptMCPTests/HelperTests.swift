@@ -234,11 +234,11 @@ struct ToolCallTests {
         let studio = try RunningStudio()
         let helper = try HelperProcess(socket: studio.path)
         let marks: JSONValue = .array([.object(["tap": .string("ten[0]")]), .object(["stroke": .array([.array([.int(1), .int(2)]), .array([.int(3), .int(4)])])])])
-        let call = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": marks, "visit": .int(2)])
+        let call = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": marks, "fading": .int(2)])
         #expect(!call.isError)
         #expect(call.text == "mark 1: tap\n  the step is not done")
         let sent = try #require(studio.studio.requests.last)
-        #expect(sent.method == "step.mark" && sent.params["marks"] == marks && sent.params["visit"] == .int(2) && sent.params["step"] == .string("trade"))
+        #expect(sent.method == "step.mark" && sent.params["marks"] == marks && sent.params["fading"] == .int(2) && sent.params["step"] == .string("trade"))
     }
 
     /// What the helper tells an agent a mark is, when the one given is not.
@@ -323,8 +323,8 @@ struct ToolCallTests {
         ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]"), "stroke": .string("ten[0]")])])] as JSONObject,
          Self.markForms),
         ("mark", ["doc": .string("subtraction"), "marks": .array([.object(["tap": .string("ten[0]")])])] as JSONObject, "The argument step is required."),
-        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]")])]), "visit": .int(0)] as JSONObject,
-         "The argument visit must be a whole number from 1."),
+        ("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": .array([.object(["tap": .string("ten[0]")])]), "fading": .int(0)] as JSONObject,
+         "The argument fading must be a visit, a whole number from 1."),
         ("show", ["doc": .string("subtraction"), "image": .string("yes")] as JSONObject, "The argument image must be true or false."),
         ("show", ["doc": .string("subtraction"), "reduceMotion": .string("on")] as JSONObject, "The argument reduceMotion must be true or false."),
         ("show", ["doc": .string("subtraction"), "ratio": .number("0")] as JSONObject,

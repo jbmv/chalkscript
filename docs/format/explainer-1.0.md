@@ -1663,8 +1663,9 @@ A player plays a document in up to four parts: watch; do it with me, if any step
 if?, if the document has `whatIf`; and try one, if it has `try`. The watched part plays the steps in
 order, each waiting for the viewer before the next begins. Do it with me is played on the
 do-it-with-me problem of section 5.5, What if? starts from it, and try one uses the try-one problem.
-Which steps the viewer does in do it with me, and how support is faded over repeated visits, is the
-player's and the consuming app's to decide; the document declares which steps can be done. A step
+Which steps the viewer does in do it with me is the player's and the consuming app's to decide: the
+document declares which steps can be done, and an app may have the viewer do every one of them or
+fewer, as one that fades support backward over a learner's returns does. A step
 the viewer does not do is played as in the watched part, and so is a step whose act is a drag, in a
 player that does not offer the input `drag` (section 2.3). A step the viewer does is played from what
 their marks take (section 15.3), and the steps after it select and draw from the state it leaves:

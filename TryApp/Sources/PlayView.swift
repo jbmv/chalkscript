@@ -103,7 +103,7 @@ struct HoldButton: View {
     }
 }
 
-/// What an adult sets: the visit, the part to start from, the problem, the voice and the hand.
+/// What an adult sets: which steps the learner does, the part to start from, the problem, the voice and the hand.
 struct OptionsView: View {
     @Bindable var model: TryModel
     @Environment(\.dismiss) private var dismiss
@@ -113,17 +113,19 @@ struct OptionsView: View {
             Form {
                 if model.guided != nil {
                     Section {
-                        Stepper(
-                            "Visit \(model.visit)",
-                            value: Binding(get: { min(model.visit, model.doable) }, set: { model.setVisit($0) }), in: 1...max(1, model.doable)
-                        )
-                        .accessibilityIdentifier("try.visit")
+                        Picker("Learner does", selection: Binding(get: { model.shownLearnerSteps }, set: { model.setLearnerSteps($0) })) {
+                            Text("Every step").tag(LearnerSteps.every)
+                            ForEach(1...max(1, model.doable), id: \.self) { visit in
+                                Text("Fading, visit \(visit)").tag(LearnerSteps.fading(visit: visit))
+                            }
+                        }
+                        .accessibilityIdentifier("try.learnerSteps")
                         Button("Start from Watch") { model.start(at: .watch); dismiss() }
                         Button("Start from Do it with me") { model.start(at: .doWithMe); dismiss() }
                     } header: {
                         Text("Do it with me")
                     } footer: {
-                        Text("On visit \(min(model.visit, model.doable)) the learner does the last \(min(model.visit, model.doable)) of the \(model.doable) steps a learner can do, and watches the others. Changing the visit starts Do it with me again.")
+                        Text(model.learnerStepsNote)
                     }
                 } else if let why = model.watchedOnly {
                     Section {

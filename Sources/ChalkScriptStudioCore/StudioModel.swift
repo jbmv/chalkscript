@@ -37,11 +37,10 @@ public final class StudioModel {
     /// The part of the learner's version chosen for the preview (EXP-14). It is the window's and
     /// is saved to no document; another document is first shown in its watched part.
     public private(set) var part: PreviewPart = .watch
-    /// Which visit do it with me is previewed as, from 1: it stands in for the count an app keeps
-    /// of how many times the learner has done the explainer, by which support fades backward
-    /// (EXP-14). On visit n the learner does the last n of the steps a learner can do. It is the
-    /// window's, kept from one document to the next and saved to none.
-    public private(set) var visit = 1
+    /// Which steps the learner does in the preview of do it with me, standing in for the choice
+    /// an app makes (EXP-14). It is the window's, kept from one document to the next and saved to
+    /// none.
+    public private(set) var learnerSteps = LearnerSteps.every
     /// The player of the shown document's do it with me, while that part is chosen and the
     /// document can play it; the window then shows it in place of `player`'s view.
     public private(set) var guided: GuidedPlayer?
@@ -183,20 +182,25 @@ public final class StudioModel {
         rebuild(keepStep: false)
     }
 
-    /// Previews do it with me as the learner's visit `visit`, from 1, and starts the part again.
-    public func setVisit(_ visit: Int) {
-        let visit = max(1, visit)
-        guard visit != self.visit else { return }
-        self.visit = visit
+    /// Previews do it with me with the learner doing the steps `steps` chooses, and starts the
+    /// part again.
+    public func setLearnerSteps(_ steps: LearnerSteps) {
+        var steps = steps
+        if case let .fading(visit) = steps { steps = .fading(visit: max(1, visit)) }
+        guard steps != learnerSteps else { return }
+        learnerSteps = steps
         if part == .doWithMe { rebuild(keepStep: false) }
     }
 
-    /// The visit previewed, which is never more than the steps a learner can do: on a later
-    /// visit the learner does the same steps, all of them.
-    public var shownVisit: Int { min(visit, max(1, doableSteps.count)) }
+    /// The choice previewed. A fading visit is never more than the steps a learner can do: on a
+    /// later visit the learner does the same steps, all of them.
+    public var shownLearnerSteps: LearnerSteps {
+        guard case let .fading(visit) = learnerSteps else { return learnerSteps }
+        return .fading(visit: min(visit, max(1, doableSteps.count)))
+    }
 
-    /// The steps the learner does on the visit previewed: the last `shownVisit` of `doableSteps`.
-    public var learnerSteps: [String] { Array(doableSteps.suffix(shownVisit)) }
+    /// The names of the steps the learner does in the preview, in order.
+    public var stepsLearnerDoes: [String] { learnerSteps.chosen(from: doableSteps) }
 
     public func setWording(_ name: String?) {
         wording = name
@@ -471,7 +475,7 @@ public final class StudioModel {
                 let shaped = ShapedGuided(lesson, ratio: ratio)
                 let g = GuidedPlayer(
                     lesson: GuidedLesson(watch: shaped, doWithMe: shaped, tryOne: shaped), voice: makeVoice(locale: e.resolved.locale),
-                    labels: .studio, fading: visit, reduceMotion: reduceMotion, drivesItself: drivesPlayer)
+                    labels: .studio, learnerSteps: learnerSteps, reduceMotion: reduceMotion, drivesItself: drivesPlayer)
                 if let guidedArea { g.layOut(for: guidedArea) }
                 g.jump(to: .doWithMe)
                 if let guidedStep, let k = g.steps.firstIndex(where: { $0.id == guidedStep }) { g.jump(toStep: k) }

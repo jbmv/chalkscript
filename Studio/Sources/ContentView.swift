@@ -42,9 +42,10 @@ struct ContentView: View {
             // The launch argument `-StudioReduceMotion YES` starts with Reduce Motion ticked, for a
             // session that cannot click the control.
             if UserDefaults.standard.bool(forKey: "StudioReduceMotion") { model.setReduceMotion(true) }
-            // `-StudioVisit 2` and `-StudioPart doWithMe` start with that visit and that part.
-            let visit = UserDefaults.standard.integer(forKey: "StudioVisit")
-            if visit > 0 { model.setVisit(visit) }
+            // `-StudioFading 2` and `-StudioPart doWithMe` start with fading at that visit and
+            // with that part.
+            let visit = UserDefaults.standard.integer(forKey: "StudioFading")
+            if visit > 0 { model.setLearnerSteps(.fading(visit: visit)) }
             if let part = UserDefaults.standard.string(forKey: "StudioPart").flatMap(PreviewPart.init(rawValue:)) { model.setPart(part) }
             #endif
         }

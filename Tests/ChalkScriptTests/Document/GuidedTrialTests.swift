@@ -9,8 +9,8 @@ import Testing
 struct GuidedTrialTests {
     static let problem = DocumentFixture.values(("a", 54), ("b", 26))
 
-    func open(_ step: String, visit: Int? = nil) throws -> GuidedTrial {
-        try GuidedTrial.open(document: DocumentFixture.subtraction, problem: Self.problem, step: step, visit: visit)
+    func open(_ step: String, learnerSteps: LearnerSteps = .every) throws -> GuidedTrial {
+        try GuidedTrial.open(document: DocumentFixture.subtraction, problem: Self.problem, step: step, learnerSteps: learnerSteps)
     }
 
     func name(_ outcome: GuidedTrial.Attempt.Outcome) -> String {
@@ -33,18 +33,20 @@ struct GuidedTrialTests {
         #expect(o.misses.map(\.key) == ["tap", "one + boxed", "nothing"])
         #expect(o.misses[1].instances?.isEmpty == false)
         #expect(!o.instruction.display.isEmpty)
-        #expect(o.visit == 4 && o.firstVisit == 4 && o.earlier.isEmpty)
+        #expect(o.learnerSteps == .every && o.firstVisit == 4 && o.earlier.isEmpty)
     }
 
     @Test func theStepsBeforeItThatTheViewerDoesAreDoneRight() throws {
-        let t = try open("takeTens", visit: 3)
-        #expect(t.opening.firstVisit == 2 && t.opening.visit == 3 && t.opening.earlier == ["takeOnes"])
+        let t = try open("takeTens", learnerSteps: .fading(visit: 3))
+        #expect(t.opening.firstVisit == 2 && t.opening.learnerSteps == .fading(visit: 3) && t.opening.earlier == ["takeOnes"])
         // At the first visit it does, the steps before it are watched.
-        #expect(try open("takeTens").opening.earlier.isEmpty)
+        #expect(try open("takeTens", learnerSteps: .fading(visit: 2)).opening.earlier.isEmpty)
+        // Without fading the viewer does every step with an act.
+        #expect(try open("takeTens").opening.earlier == ["trade", "takeOnes"])
     }
 
     @Test func aVisitBeforeTheViewerDoesTheStepIsRefusedWithTheFirstThatDoes() {
-        let refusal = #expect(throws: GuidedTrial.Refusal.self) { _ = try open("trade", visit: 2) }
+        let refusal = #expect(throws: GuidedTrial.Refusal.self) { _ = try open("trade", learnerSteps: .fading(visit: 2)) }
         #expect(refusal?.message.contains("visit 4") == true && refusal?.message.contains("only takeTens, count") == true, "\(refusal?.message ?? "")")
     }
 
@@ -79,14 +81,14 @@ struct GuidedTrialTests {
     }
 
     @Test func aMarkOnWhatASelectionHoldsIsThatMissAndNamesIt() throws {
-        var t = try open("takeOnes")
+        var t = try open("takeOnes", learnerSteps: .fading(visit: 3))
         let ten = try t.make(.strokeOn(["ten[0]"]))
         #expect(name(ten.outcome) == "missed whole(ten)", "\(name(ten.outcome))")
         #expect(ten.because.first?.contains("which the miss 'whole(ten)' selects") == true, "\(ten.because)")
     }
 
     @Test func aMarkThatTakesNothingNamesTheNearestTargetAndWhatItLacked() throws {
-        var t = try open("takeTens")
+        var t = try open("takeTens", learnerSteps: .fading(visit: 2))
         let box = try #require(t.opening.targets.first).box
         // A tap where a stroke is asked for says so; a stroke well off every target is a miss of 'nothing'.
         let far = try t.make(.stroke([CGPoint(x: box.minX - 200, y: box.minY), CGPoint(x: box.minX - 200, y: box.maxY)]))
@@ -102,7 +104,7 @@ struct GuidedTrialTests {
     }
 
     @Test func aTapOutsideThePadSaysHowFarOutside() throws {
-        var t = try open("count", visit: 1)
+        var t = try open("count", learnerSteps: .fading(visit: 1))
         let cten = try #require(t.opening.targets.first { $0.id.hasPrefix("cten") })
         let out = CGPoint(x: cten.box.minX - t.opening.pad - 30, y: cten.box.midY)
         let made = try t.make(.tap(out))
@@ -111,7 +113,7 @@ struct GuidedTrialTests {
     }
 
     @Test func aTargetOutOfOrderIsTheOrderMissAndNamesWhatComesFirst() throws {
-        var t = try open("count", visit: 1)
+        var t = try open("count", learnerSteps: .fading(visit: 1))
         let one = try #require(t.opening.targets.first { $0.id.hasPrefix("cone") })
         let made = try t.make(.tapOn(one.id))
         #expect(name(made.outcome) == "missed order")
@@ -128,7 +130,7 @@ struct GuidedTrialTests {
     }
 
     @Test func aStrokeThatTakesMoreThanTheStepNeedsIsTheTooManyMiss() throws {
-        var t = try open("takeTens")
+        var t = try open("takeTens", learnerSteps: .fading(visit: 2))
         #expect(t.opening.need == 2 && t.opening.many)
         let all = t.opening.targets.map(\.id)
         let made = try t.make(.strokeOn(all))
@@ -140,14 +142,14 @@ struct GuidedTrialTests {
     }
 
     @Test func aMarkOnATargetAlreadyTakenIsIgnored() throws {
-        var t = try open("takeTens")
+        var t = try open("takeTens", learnerSteps: .fading(visit: 2))
         _ = try t.make(.strokeOn(["ten[0]"]))
         let again = try t.make(.strokeOn(["ten[0]"]))
         #expect(again.outcome == .ignored && again.takenInAll == 1 && !again.finished)
     }
 
     @Test func aMarkIsPlacedOnInstancesAtTheirMiddlesAndALoneStrokeAlongTheLongerSide() throws {
-        let t = try open("takeTens")
+        let t = try open("takeTens", learnerSteps: .fading(visit: 2))
         let box = try #require(t.opening.targets.first).box
         let act = try #require(t.document.played(t.state.record).resolved.steps[t.index].act)
         guard case let .tap(p) = try t.place(.tapOn("ten[0]"), act) else { Issue.record("not a tap"); return }
@@ -160,7 +162,7 @@ struct GuidedTrialTests {
 
     @Test func theEngineAndTheTrialAgreeOnTheWalkthroughsMarks() throws {
         // What `walkthrough` in DocumentGuidedTests does on visit 1, as the tool makes it.
-        var t = try open("count", visit: 1)
+        var t = try open("count", learnerSteps: .fading(visit: 1))
         let wrong = try t.make(.tapOn("cone[0]"))
         #expect(name(wrong.outcome) == "missed order")
         let right = try t.make(.tapOn("cten[0]"))

@@ -253,10 +253,10 @@ extension StudioModel {
             }
             var aims: [MarkRequest] = []
             for m in list { aims.append(try Self.request(m)) }
-            var visit: Int?
-            if let v = params["visit"] {
-                guard let n = v.int, n >= 1 else { throw MethodError(code: Studio.RPCError.invalidParams, "visit must be a whole number from 1.") }
-                visit = n
+            var learnerSteps = LearnerSteps.every
+            if let v = params["fading"] {
+                guard let n = v.int, n >= 1 else { throw MethodError(code: Studio.RPCError.invalidParams, "fading must be a visit, a whole number from 1.") }
+                learnerSteps = .fading(visit: n)
             }
             let d = try existing(name)
             guard let doc = d.document else { throw MethodError.unreadable(d) }
@@ -275,7 +275,7 @@ extension StudioModel {
             var lines: [String] = []
             var done = false
             do throws(GuidedTrial.Refusal) {
-                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, visit: visit)
+                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, learnerSteps: learnerSteps)
                 lines = MarkAccount.opening(trial.opening, in: name)
                 let drag = trial.opening.drag
                 for (k, request) in aims.enumerated() {

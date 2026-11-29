@@ -13,9 +13,10 @@ own views in a second host. It is not a product and keeps no record of a learner
 - It plays the document's watched part, its do it with me and its try one. A document with no
   step for a learner to do is played as watched steps only.
 - The options are behind a control at the top right that opens only when it is held for a second
-  and a half, so that a child does not open it by a tap. They set the visit, the part to start
-  from, the sample problem, whether the lines are spoken, the writing hand, and whether the size
-  of each contact on the drawing is shown.
+  and a half, so that a child does not open it by a tap. They set which steps the learner does
+  (every step, or backward fading at a chosen visit), the part to start from, the sample
+  problem, whether the lines are spoken, the writing hand, and whether the size of each contact
+  on the drawing is shown.
 - The lines are spoken with the system voice.
 
 ## Build for the simulator

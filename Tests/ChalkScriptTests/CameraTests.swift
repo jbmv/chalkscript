@@ -40,11 +40,11 @@ struct CameraTests {
 
     /// The child version of a bar, laid out for the area; do it with me, with every doable step
     /// the learner's, on the second bar. Returns the player, its voice and the second bar.
-    static func player(reduceMotion: Bool = false, fading: Int = .max) -> (GuidedPlayer, RecordingVoice, BarExplainer) {
+    static func player(reduceMotion: Bool = false, learnerSteps: LearnerSteps = .every) -> (GuidedPlayer, RecordingVoice, BarExplainer) {
         let v = RecordingVoice()
         let lesson = BarExplainer.lesson(whatIf: false, laysOut: true, motion: motion())
         let p = GuidedPlayer(
-            lesson: lesson, voice: v, labels: Fixture.guidedLabels, fading: fading, reduceMotion: reduceMotion, drivesItself: false)
+            lesson: lesson, voice: v, labels: Fixture.guidedLabels, learnerSteps: learnerSteps, reduceMotion: reduceMotion, drivesItself: false)
         p.layOut(for: area)
         return (p, v, lesson.doWithMe.laidOut(for: area))
     }

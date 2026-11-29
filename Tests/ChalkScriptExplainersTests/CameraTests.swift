@@ -71,7 +71,7 @@ struct CameraTests {
     /// The child version of 54 - 26, every step of do it with me the child's: at every moment
     /// the learner can first mark, the camera has landed on the shot the step names.
     @Test func theCameraLandsOnEachStepsShotBeforeTheChildActs() {
-        let (p, v, e) = Self.doWithMe(fading: .max)
+        let (p, v, e) = Self.doWithMe(learnerSteps: .every)
         let plan = e.frame!.plan
         p.primary()
         var s = e.start
@@ -108,10 +108,10 @@ struct CameraTests {
 
     /// The child version on 54 - 26 (do it with me on its isomorph), laid out for the area; the
     /// player is at the start of do it with me. Returns the do-it-with-me explainer, laid out.
-    static func doWithMe(fading: Int) -> (GuidedPlayer, RecordingVoice, SubtractionExplainer) {
+    static func doWithMe(learnerSteps: LearnerSteps) -> (GuidedPlayer, RecordingVoice, SubtractionExplainer) {
         let lesson = SubtractionExplainer.lesson(watching: try! SubtractionProblem(54, minus: 26), wording: Fixture.guidedWording())
         let v = RecordingVoice()
-        let p = GuidedPlayer(lesson: lesson, voice: v, labels: Fixture.guidedLabels, fading: fading, drivesItself: false)
+        let p = GuidedPlayer(lesson: lesson, voice: v, labels: Fixture.guidedLabels, learnerSteps: learnerSteps, drivesItself: false)
         p.layOut(for: area)
         p.jump(to: .doWithMe)
         return (p, v, lesson.doWithMe.laidOut(for: area))

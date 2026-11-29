@@ -120,7 +120,7 @@ struct DocumentDragTests {
         let doc = try #require(read(ClockFixture.json).document)
         let lesson = try GuidedDocument.lesson(document: doc, watching: ["hour": .number(3), "minute": .number(0)])
         let v = RecordingVoice()
-        let p = GuidedPlayer(lesson: lesson, voice: v, labels: Fixture.guidedLabels, fading: 1, drivesItself: false)
+        let p = GuidedPlayer(lesson: lesson, voice: v, labels: Fixture.guidedLabels, learnerSteps: .fading(visit: 1), drivesItself: false)
         p.layOut(for: CGSize(width: 712, height: 800))
         p.jump(to: .doWithMe)
         reach(p, v, 3)
