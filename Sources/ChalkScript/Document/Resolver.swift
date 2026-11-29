@@ -185,6 +185,8 @@ final class Resolver: EvaluationScope {
             for (name, value) in guided?.binds ?? [:] { varValues[name] = .number(value) }
         }
     }
+    /// The `vars` value a viewer's drag has left in the step being resolved (section 15.9), if one has.
+    var dragHeld: String?
 
     /// The actions in `actions` and when each runs, as a clause: "a runs from 0 s to 1 s and b runs from ...".
     static func running(_ actions: [ResolvedAction]) -> String {
@@ -569,12 +571,25 @@ final class Resolver: EvaluationScope {
             for (k, v) in actionObject.entries { stepActions[k] = (v.object ?? JSONObject(), DocumentPath.join(actionsPath, k)) }
             var act: ResolvedAct?
             var doing: DoingStep?
+            var startValues: [String: Double] = [:]
+            dragHeld = nil
             if guided != nil, let actSpec = value("act")?.object {
+                // A drag the viewer has let go of leaves its value where it was let go, and the step is
+                // resolved from there (section 15.9).
+                var began: Double?
+                if actSpec["input"] == .string("drag"), let v = actSpec["value"]?.string {
+                    if case let .number(n)? = try? self.value(of: v) { began = n }
+                    if let held = guided?.steps[name]?.value {
+                        varValues[v] = .number(held)
+                        startValues[v] = held
+                        dragHeld = v
+                    }
+                }
                 // What the viewer may do is evaluated as the step opens (section 15.2).
                 let a = try resolveAct(
-                    actSpec, path: source("act") + "/act", stepLine: value("say")?.string ?? "", sayPath: source("say") + "/say")
+                    actSpec, path: source("act") + "/act", stepLine: value("say")?.string ?? "", sayPath: source("say") + "/say", began: began)
                 act = a
-                if let record = guided?.steps[name] {
+                if let record = guided?.steps[name], !record.shown {
                     let d = try resolveDoing(
                         a, record: record, names: actionObject.keys, stepPath: DocumentPath.join("/steps", name), shot: shot,
                         doShot: value("doShot")?.string)
@@ -714,7 +729,7 @@ final class Resolver: EvaluationScope {
             act?.lead = lead
             steps.append(ResolvedStep(
                 name: name, shot: shot, lead: lead, timeline: t, hold: h, duration: lead + t + h, counts: counted, line: line,
-                actions: retimed, lines: lines, waits: waits, cuts: cuts, markWaits: markWaits, act: act))
+                actions: retimed, lines: lines, waits: waits, cuts: cuts, markWaits: markWaits, act: act, startValues: startValues))
             // The steps after one the viewer is doing depend on what they have yet to mark.
             if let record = guided?.steps[name], !record.done { break }
         }
@@ -883,10 +898,16 @@ final class Resolver: EvaluationScope {
         let kind = Self.kind(of: verb)
         // A `frame` is a camera move: by default the style's camera duration and curve (section 13.15).
         let frames = verb == "frame"
-        let dur =
+        var dur =
             frames
             ? try number(path + "/dur", locals: locals, default: cameraDuration, what: "dur")
             : kind == nil && !setsValue ? 0 : try number(path + "/dur", locals: locals, default: kind.flatMap { durations[$0] } ?? 0, what: "dur")
+        // A value a drag has left where the step's own set takes it has nowhere to go, and takes no time.
+        if setsValue, let held = dragHeld, o["value"] == .string(held), case let .number(now)? = varValues[held],
+            abs(now - (try number(path + "/to", locals: locals, what: "to"))) < 1e-9
+        {
+            dur = 0
+        }
         let each = try number(path + "/each", locals: locals, default: 0, what: "each")
         let fade = verb == "cross" ? try number(path + "/fade", locals: locals, default: 0, what: "fade") : 0
         for (v, k) in [(dur, "dur"), (each, "each"), (fade, "fade")] where v < 0 {

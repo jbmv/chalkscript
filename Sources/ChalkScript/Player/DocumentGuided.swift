@@ -38,6 +38,11 @@ struct StepRecord: Hashable, Sendable {
     var marks: [[DocumentInstance]] = []
     var bind: Bind?
     var done = false
+    /// On a drag (section 15.9): the value of the handle as the viewer let go of it last, which the step is
+    /// resolved from.
+    var value: Double?
+    /// The step is played as watched from `value`, which is what Show me does on a drag.
+    var shown = false
 
     var taken: [DocumentInstance] { marks.flatMap { $0 } }
 }
@@ -45,7 +50,7 @@ struct StepRecord: Hashable, Sendable {
 /// A step's `act` evaluated as the step opens (section 15.2), and, on a step the viewer does, the
 /// moments on the step's clock at which each part of what it plays ends.
 struct ResolvedAct: Sendable {
-    enum Input: String, Sendable { case stroke, tap }
+    enum Input: String, Sendable { case stroke, tap, drag }
 
     enum Then: Equatable, Sendable {
         case watch
@@ -60,6 +65,26 @@ struct ResolvedAct: Sendable {
         case line(String)
         case actions([String])
         case nothing
+    }
+
+    /// What a drag asks of the viewer, evaluated as the step opens (section 15.9).
+    struct Dragging: Sendable {
+        /// The `vars` value the drag changes.
+        var value: String
+        var lo: Double
+        var hi: Double
+        var wrap: Bool
+        var snap: Double
+        /// The instances the viewer may take hold of.
+        var handles: [DocumentInstance]
+        /// The `to` of the step's `set` of the value, which is right unless `right` says otherwise.
+        var to: Double?
+        /// The value as the step opens, before the viewer has moved anything.
+        var began: Double
+        /// The value the step holds now: where the viewer last let go of the handle, or else `began`.
+        var now: Double
+        /// Whether `now` is right.
+        var right: Bool
     }
 
     struct Miss: Sendable {
@@ -93,12 +118,16 @@ struct ResolvedAct: Sendable {
     var tooMany: [Int: Line]
     /// The camera's lead, which the player plays while it says the instruction.
     var lead: Double = 0
+    /// What a drag asks; nil for the other inputs.
+    var drag: Dragging?
     /// On a step the viewer does: when its opening ends, then when what each right mark plays ends,
     /// then, once the step is done, when what `done` plays ends.
     var segments: [Double] = []
 
     /// The kinds of miss that are not selections (section 15.4).
     static let missKinds: Set<String> = ["tap", "stroke", "nothing", "tooMany", "order"]
+    /// The kinds of miss of a drag that are not selections (section 15.9).
+    static let dragMissKinds: Set<String> = ["tap", "nothing", "short", "place"]
 
     /// The time between one part of a step the viewer does and the next, so that what a part says
     /// at its end is never taken for what the next says as it begins.
@@ -116,19 +145,29 @@ struct DoingStep {
 
 extension Resolver {
     /// The step's `act` at `path`, evaluated with what the steps before it have left.
-    func resolveAct(_ o: JSONObject, path ap: String, stepLine: String, sayPath: String) throws(EvalFailure) -> ResolvedAct {
-        let input: ResolvedAct.Input = o["input"]?.string == "tap" ? .tap : .stroke
+    ///
+    /// - Parameter began: for a drag, the value it changes as the step opens.
+    func resolveAct(_ o: JSONObject, path ap: String, stepLine: String, sayPath: String, began: Double? = nil) throws(EvalFailure) -> ResolvedAct {
+        let input: ResolvedAct.Input =
+            switch o["input"]?.string {
+            case "tap": .tap
+            case "drag": .drag
+            default: .stroke
+            }
         let instruction: FilledEntry
         if let say = o["say"]?.string { instruction = try fill(say, at: ap + "/say") } else { instruction = try fill(stepLine, at: sayPath) }
-        let targets = try selection(ap + "/targets").instances.map(\.whole)
-        var need = input == .stroke ? 1 : targets.count
-        if doc.expressions[ap + "/need"] != nil {
+        var drag: ResolvedAct.Dragging?
+        if input == .drag { drag = try resolveDrag(o, path: ap, began: began) }
+        let targets = input == .drag ? [] : try selection(ap + "/targets").instances.map(\.whole)
+        // A drag is done once, when it is right.
+        var need = input == .drag ? 1 : input == .stroke ? 1 : targets.count
+        if input != .drag, doc.expressions[ap + "/need"] != nil {
             let n = try number(ap + "/need", what: "need")
             guard n >= 0, n == n.rounded() else { throw EvalFailure(path: ap + "/need", message: "need is \(Canonical.number(n)), not a whole number of at least 0") }
             need = Int(n)
         }
         // A step can never take more marks than it has targets.
-        need = min(need, targets.count)
+        if input != .drag { need = min(need, targets.count) }
         var order: [[DocumentInstance]] = []
         for k in 0..<(o["order"]?.array?.count ?? 0) { order.append(try selection(ap + "/order/\(k)").instances.map(\.whole)) }
         var bounds: [DocumentInstance: CGRect] = [:]
@@ -139,7 +178,7 @@ extension Resolver {
             let mp = DocumentPath.join(ap, "misses", key)
             guard let name = v.string else { continue }
             var miss = ResolvedAct.Miss(key: key, line: nil, instances: nil)
-            if key == "tooMany" {
+            if key == "tooMany" && input != .drag {
                 for left in 1...max(1, need) {
                     locals.append(["left": .number(Double(left))])
                     defer { locals.removeLast() }
@@ -148,9 +187,9 @@ extension Resolver {
             } else {
                 miss.line = try fill(name, at: mp).line
             }
-            if !ResolvedAct.missKinds.contains(key) {
+            if !(input == .drag ? ResolvedAct.dragMissKinds : ResolvedAct.missKinds).contains(key) {
                 let selected = try selection(mp).instances.map(\.whole)
-                for i in selected where bounds[i] == nil { bounds[i] = try self.bounds(i) }
+                if input != .drag { for i in selected where bounds[i] == nil { bounds[i] = try self.bounds(i) } }
                 miss.instances = selected
             }
             misses.append(miss)
@@ -173,11 +212,43 @@ extension Resolver {
         } else if let list = o["done"]?.array {
             done = .actions(list.compactMap(\.string))
         }
-        return ResolvedAct(
+        var act = ResolvedAct(
             path: ap, input: input, instruction: instruction.line, targets: targets, bounds: bounds, need: need, many: o["many"] == .bool(true),
             order: order, bind: o["bind"]?.string, keep: o["keep"] == .bool(true), ink: o["ink"]?.string ?? "pencil", tally: o["tally"]?.string,
-            pad: try number(ap + "/pad", default: 8, what: "pad"), interrupts: o["interrupts"] == .bool(true), begin: o["begin"]?.string,
-            then: then, done: done, misses: misses, tooMany: tooMany)
+            pad: try number(ap + "/pad", default: input == .drag ? DragRule.defaultPad : 8, what: "pad"), interrupts: o["interrupts"] == .bool(true),
+            begin: o["begin"]?.string, then: then, done: done, misses: misses, tooMany: tooMany)
+        act.drag = drag
+        return act
+    }
+
+    /// What a drag asks (section 15.9), evaluated with the value as the viewer last left it.
+    func resolveDrag(_ o: JSONObject, path ap: String, began: Double?) throws(EvalFailure) -> ResolvedAct.Dragging {
+        guard let name = o["value"]?.string else { throw EvalFailure(path: ap + "/value", message: "a drag names no value") }
+        let lo = try number(ap + "/range/0", what: "range")
+        let hi = try number(ap + "/range/1", what: "range")
+        guard hi > lo else { throw EvalFailure(path: ap + "/range", message: "range [\(Canonical.number(lo)), \(Canonical.number(hi))] has no length") }
+        let snap = try number(ap + "/snap", default: 1, what: "snap")
+        guard snap > 0 else { throw EvalFailure(path: ap + "/snap", message: "snap is \(Canonical.number(snap)), not above 0") }
+        let wrap = o["wrap"] == .bool(true)
+        let handles = try selection(ap + "/handle").instances.map(\.whole)
+        // The value right by default: where the step's own `set` of it goes.
+        var to: Double?
+        for (action, path) in stepActions.values where action["do"] == .string("set") && action["value"] == .string(name) {
+            to = try number(path + "/to", what: "to")
+            break
+        }
+        let now: Double
+        if case let .number(n)? = try? value(of: name) { now = n } else { throw EvalFailure(path: ap + "/value", message: "\(name) is not a number") }
+        let right: Bool
+        if doc.expressions[ap + "/right"] != nil {
+            right = try truth(ap + "/right")
+        } else if let to {
+            right = DragRule.same(now, to, lo: lo, hi: hi, wrap: wrap)
+        } else {
+            right = false
+        }
+        return ResolvedAct.Dragging(
+            value: name, lo: lo, hi: hi, wrap: wrap, snap: snap, handles: handles, to: to, began: began ?? now, now: now, right: right)
     }
 
     /// The step the viewer does, as far as `record` holds (section 15.3): its opening, what each right
@@ -432,6 +503,31 @@ public struct GuidedDocument: GuidedExplainer {
         var played: Int?
         /// The viewer's strokes kept in the drawing (`keep`).
         var strokes: [Kept] = []
+        /// The touch that is on the drawing on a step with a drag, from taking hold to letting go.
+        var hold: Hold?
+    }
+
+    /// A touch on the drawing on a step with a drag (section 15.9): what it took hold of, and, where that
+    /// is the handle, the value it has taken it to.
+    struct Hold: Equatable, Sendable {
+        enum Took: Equatable, Sendable {
+            /// An instance of the handle, at a place of its outline.
+            case handle(DocumentInstance, DrawnHandle.Place)
+            /// An instance of the selection a `misses` key names, which does not move.
+            case selection(String)
+            case nothing
+        }
+
+        var took: Took
+        var origin: CGPoint
+        /// The furthest the touch has been from where it began.
+        var travelled = 0.0
+        /// The value when the touch began, and as the finger has taken it, which goes on past the ends of the
+        /// range with `wrap` and is taken into it where it is drawn and let go.
+        var from: Double
+        var value: Double
+        /// Where the handle turns about one fixed point, which a touch near does not turn.
+        var pivot: CGPoint?
     }
 
     /// A stroke of the viewer's kept in the drawing, in the drawing's units, with the step it was
@@ -530,7 +626,7 @@ public struct GuidedDocument: GuidedExplainer {
 
     public var guidedSteps: [GuidedStep] {
         // A step marked `counts` holds for its line by itself (section 17), so the player need not.
-        explainer.resolved.steps.map { GuidedStep($0.name, doable: $0.act != nil) }
+        explainer.resolved.steps.map { GuidedStep($0.name, doable: $0.act != nil, input: $0.act?.input == .drag ? .drag : .marks) }
     }
 
     public var start: State { State() }
@@ -544,7 +640,13 @@ public struct GuidedDocument: GuidedExplainer {
         let k = state.step
         let scene: Scene
         if let n = state.played, k < e.resolved.steps.count {
-            scene = e.scene(step: k, at: time(e, k, n))
+            // A handle the viewer's finger has hold of is drawn at the value the finger has taken it to.
+            if let hold = state.hold, case .handle = hold.took, let drag = e.resolved.steps[k].act?.drag {
+                let at = DragRule.reduce(hold.value, lo: drag.lo, hi: drag.hi, wrap: drag.wrap)
+                scene = e.scene(step: k, at: time(e, k, n), setting: [drag.value: at])
+            } else {
+                scene = e.scene(step: k, at: time(e, k, n))
+            }
         } else if let step, step == k - 1 {
             scene = e.still(after: step)
         } else {
@@ -557,9 +659,15 @@ public struct GuidedDocument: GuidedExplainer {
         // Show me on a step the viewer was doing: the step as watched, from the camera's framing.
         let framed = state.step == step && state.played != nil
         var s = settled(state, at: step)
+        // A drag is shown from where the viewer left the handle, which is not where the step began
+        // (section 15.9); a stroke or a tap is shown from the state before it.
+        let left = framed ? s.record.steps[name(step)]?.value : nil
         s.record.steps[name(step)] = nil
         s.strokes.removeAll { $0.step == step }
-        let e = played(s.record)
+        s.hold = nil
+        var shown = s.record
+        if let left { shown.steps[name(step)] = StepRecord(value: left, shown: true) }
+        let e = played(shown)
         let from = framed ? e.resolved.steps[step].lead : 0
         let motion = segment(e, step, from: from, to: e.resolved.steps[step].duration, said: .all, strokes: s.strokes)
         s.step = step + 1
@@ -604,7 +712,7 @@ public struct GuidedDocument: GuidedExplainer {
         let key = name(step)
         guard state.step == step, let n = state.played, var record = state.record.steps[key], !record.done else { return .ignored(state) }
         let e = played(state.record)
-        guard let act = e.resolved.steps[step].act else { return .ignored(state) }
+        guard let act = e.resolved.steps[step].act, act.input != .drag else { return .ignored(state) }
         switch Self.reading(mark, act, taken: record.taken) {
         case .ignored:
             return .ignored(state)
@@ -631,6 +739,149 @@ public struct GuidedDocument: GuidedExplainer {
                 s, motion: segment(e1, step, from: from, to: act1.segments.last ?? from, said: .afterStart, strokes: s.strokes),
                 interrupts: act.interrupts, note: .clear, tally: tally(act1, record.taken.count), keepsStroke: kept, finished: record.done)
         }
+    }
+
+    public func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State> {
+        let key = name(step)
+        guard state.step == step, let n = state.played, let record = state.record.steps[key], !record.done else { return .ignored(state) }
+        let e = played(state.record)
+        guard let act = e.resolved.steps[step].act, let spec = act.drag else { return .ignored(state) }
+        let at = time(e, step, n)
+        switch drag {
+        case let .began(p):
+            var s = state
+            s.hold = take(p, step: step, act, spec, e, at: at)
+            return Reaction(s)
+        case let .moved(p):
+            guard var hold = state.hold else { return .ignored(state) }
+            follow(&hold, to: p, step: step, spec, e, at: at)
+            var s = state
+            s.hold = hold
+            return Reaction(s)
+        case let .ended(p):
+            guard var hold = state.hold else { return .ignored(state) }
+            follow(&hold, to: p, step: step, spec, e, at: at)
+            var s = state
+            s.hold = nil
+            return release(hold, state: s, step: step, e, act, spec, at: at, played: n)
+        }
+    }
+
+    // MARK: a drag (section 15.9)
+
+    /// What a touch at `p` takes hold of: the instance of the handle nearest it within `pad` of what is
+    /// drawn, or else an instance of a selection a `misses` key names, and the handle wins where both are
+    /// within `pad`.
+    func take(_ p: CGPoint, step: Int, _ act: ResolvedAct, _ spec: ResolvedAct.Dragging, _ e: DocumentExplainer, at: Double) -> Hold {
+        func nearest(_ instances: [DocumentInstance]) -> (instance: DocumentInstance, distance: Double, place: DrawnHandle.Place, probe: HandleProbe)? {
+            var best: (DocumentInstance, Double, DrawnHandle.Place, HandleProbe)?
+            for i in instances {
+                guard let probe = e.probe(i, step: step, at: at, value: spec.value), let shape = probe.shape(at: spec.now),
+                    let hit = shape.nearest(to: p)
+                else { continue }
+                if hit.distance < (best?.1 ?? .infinity) { best = (i, hit.distance, hit.place, probe) }
+            }
+            return best
+        }
+        var hold = Hold(took: .nothing, origin: p, from: spec.now, value: spec.now)
+        if let handle = nearest(spec.handles), handle.distance <= act.pad {
+            hold.took = .handle(handle.instance, handle.place)
+            hold.pivot = DragRule.turnedAbout(handle.place, lo: spec.lo, hi: spec.hi, wrap: spec.wrap, at: spec.now) { handle.probe.shape(at: $0) }
+            return hold
+        }
+        var closest: (key: String, distance: Double)?
+        for miss in act.misses {
+            guard let instances = miss.instances, let hit = nearest(instances), hit.distance <= act.pad else { continue }
+            if hit.distance < (closest?.distance ?? .infinity) { closest = (miss.key, hit.distance) }
+        }
+        if let closest { hold.took = .selection(closest.key) }
+        return hold
+    }
+
+    /// The touch moves to `p`: the value becomes the one nearest where it is at which the grabbed point is
+    /// nearest the finger, unless the finger is near the point the handle turns about.
+    func follow(_ hold: inout Hold, to p: CGPoint, step: Int, _ spec: ResolvedAct.Dragging, _ e: DocumentExplainer, at: Double) {
+        hold.travelled = max(hold.travelled, hypot(p.x - hold.origin.x, p.y - hold.origin.y))
+        guard case let .handle(instance, place) = hold.took else { return }
+        if let pivot = hold.pivot, hypot(p.x - pivot.x, p.y - pivot.y) < DragRule.deadRadius { return }
+        guard let probe = e.probe(instance, step: step, at: at, value: spec.value) else { return }
+        hold.value = DragRule.follow(from: hold.value, to: p, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) { probe.shape(at: $0)?.point(at: place) }
+    }
+
+    /// The viewer lets go (section 15.9): the value is snapped and the handle glides there, then `right` is
+    /// checked once. A right value ends the step; any other is a miss, said kindly, or a hint where the
+    /// handle is let go well short of it, and the handle stays where it was let go.
+    func release(
+        _ hold: Hold, state s: State, step: Int, _ e: DocumentExplainer, _ act: ResolvedAct, _ spec: ResolvedAct.Dragging, at: Double, played n: Int
+    ) -> Reaction<State> {
+        func line(_ key: String) -> Line { act.misses.first { $0.key == key }?.line ?? act.instruction }
+        switch hold.took {
+        case let .selection(key): return Reaction(s, note: .miss(line(key)))
+        case .nothing: return hold.travelled > DragRule.tapExtent ? Reaction(s, note: .miss(line("nothing"))) : .ignored(s)
+        case .handle: break
+        }
+        if hold.travelled < DragRule.tapExtent { return Reaction(s, note: .miss(line("tap"))) }
+        let raw = DragRule.reduce(hold.value, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
+        let value = DragRule.snapped(hold.value, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap)
+        // The handle goes to the place it is let go at, where it was before if that is where it was taken.
+        let glide = glide(e, step, at: at, spec.value, from: raw, to: value)
+        if DragRule.same(value, hold.from, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) { return Reaction(s, motion: glide) }
+
+        let key = name(step)
+        var r = s
+        r.record.steps[key]?.value = value
+        let e1 = played(r.record)
+        guard let act1 = e1.resolved.steps[step].act, let spec1 = act1.drag else { return .ignored(s) }
+        if spec1.right {
+            var done = r.record.steps[key] ?? StepRecord()
+            done.value = value
+            if let handle = spec.handles.first { done.marks.append([handle]) }
+            done.done = true
+            r.record.steps[key] = done
+            let e2 = played(r.record)
+            guard let act2 = e2.resolved.steps[step].act else { return .ignored(s) }
+            r.played = act2.segments.count
+            let from = time(e2, step, n)
+            let rest = segment(e2, step, from: from, to: act2.segments.last ?? from, said: .afterStart, strokes: r.strokes)
+            return Reaction(r, motion: Self.joined(glide, rest), note: .clear, finished: true)
+        }
+        // Let go well short of the right value, in the direction of increasing value, is a hint and no miss:
+        // a lift part way round is not an answer. The place next to the right one is named, as any other is.
+        if let short = act1.misses.first(where: { $0.key == "short" })?.line, let to = spec.to {
+            let went = DragRule.ahead(value, of: spec.began, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
+            let goes = DragRule.ahead(to, of: spec.began, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
+            if went > 0, went + 2 * spec.snap <= goes + 1e-9 {
+                return Reaction(r, motion: Self.saying(short, in: glide), note: .hint(short))
+            }
+        }
+        // Every other value is a miss, said with the values as the viewer let go (the new resolution has them).
+        return Reaction(r, motion: glide, note: .miss(act1.misses.first { $0.key == "place" }?.line ?? act1.instruction))
+    }
+
+    /// The handle gliding from `from` to `to` over a moment, in the picture the step shows as the viewer acts.
+    func glide(_ e: DocumentExplainer, _ step: Int, at: Double, _ name: String, from: Double, to: Double) -> Motion {
+        let span = 0.15
+        let me = self
+        return Motion(script: StepScript(duration: span, events: [])) { t in
+            let x = from == to ? to : mix(from, to, min(1, max(0, t / span)))
+            return me.kept(e.scene(step: step, at: at, setting: [name: x]), [], e)
+        }
+    }
+
+    /// `motion` saying `line` aloud as it begins; the line is shown by the viewer's note, and not as a caption.
+    static func saying(_ line: Line, in motion: Motion) -> Motion {
+        Motion(
+            script: StepScript(duration: motion.script.duration, events: [StepEvent(0, .say(line, caption: false))] + motion.script.events),
+            cameraMoves: motion.cameraMoves, picture: motion.picture)
+    }
+
+    /// `first` and then `second`, one clock after another.
+    static func joined(_ first: Motion, _ second: Motion) -> Motion {
+        let d = first.script.duration
+        return Motion(
+            script: StepScript(duration: d + second.script.duration, events: first.script.events + second.script.events.map { StepEvent($0.time + d, $0.action) }),
+            cameraMoves: first.cameraMoves + second.cameraMoves.map { ($0.lowerBound + d)...($0.upperBound + d) }
+        ) { t in t < d ? first.picture(t) : second.picture(t - d) }
     }
 
     /// What the step says, after its instruction and its opening, when the viewer's marks are
@@ -707,6 +958,14 @@ public struct GuidedDocument: GuidedExplainer {
     /// The marks of a viewer whose marks are all right, one target each: in the order `order` asks
     /// for, then the rest, up to `need`; one mark when a right mark plays the step as watched.
     static func rightMarks(_ act: ResolvedAct) -> StepRecord {
+        if let drag = act.drag {
+            // The handle let go at the value that is right.
+            var record = StepRecord()
+            record.value = drag.to ?? drag.now
+            if let handle = drag.handles.first { record.marks = [[handle]] }
+            record.done = true
+            return record
+        }
         var path: [DocumentInstance] = []
         for t in act.order.joined() + act.targets where act.targets.contains(t) && !path.contains(t) { path.append(t) }
         var record = StepRecord()
@@ -731,6 +990,7 @@ public struct GuidedDocument: GuidedExplainer {
         }
         s.step = step
         s.played = nil
+        s.hold = nil
         return s
     }
 

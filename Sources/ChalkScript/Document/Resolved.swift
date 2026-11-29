@@ -55,6 +55,9 @@ public struct ResolvedStep: Sendable {
     /// What the viewer may do on the step in do it with me (section 15.2), where the document is
     /// resolved for the guided parts and the step has `act`.
     var act: ResolvedAct?
+    /// The values a viewer's drag has left on the step as it begins, where they differ from those the
+    /// steps before it leave (section 15.9): the film starts the step's changes from them.
+    var startValues: [String: Double] = [:]
 
     /// Every time at which the clock may hold for the voice, for the end of a line or for a mark.
     public var holds: [Double] { waits + markWaits.map(\.time) }

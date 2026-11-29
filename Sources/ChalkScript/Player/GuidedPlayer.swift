@@ -941,8 +941,9 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
     private var part: GuidedPart = .watch
     /// The state before each step of the part playing; step k's is `states[k]`.
     private var states: [E.State] = []
-    /// The state of the step the learner is doing, as its marks change it.
+    /// The state of the step the learner is doing, as its marks change it, and the step it is of.
     private var workingState: E.State?
+    private var workingStep: Int?
     private var tinker: E.Tinker?
     private var goalLines: [Int: Line] = [:]
 
@@ -979,6 +980,7 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
         self.part = part
         states = [explainer(part).start]
         workingState = nil
+        workingStep = nil
     }
 
     /// The state before step `k`, building the steps before it with their watched results
@@ -995,10 +997,19 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
     func picture(after step: Int) -> Scene { e.picture(state(before: step + 1), marking: step) }
 
     func watch(_ step: Int) -> Motion {
-        let (s1, motion) = e.watch(step, from: state(before: step))
+        // Show me on a step the learner moves a handle on plays it from where the learner left the handle;
+        // on any other step, from the state before it.
+        let from: E.State
+        if let working = workingState, workingStep == step, e.guidedSteps[step].input == .drag {
+            from = working
+        } else {
+            from = state(before: step)
+        }
+        let (s1, motion) = e.watch(step, from: from)
         states = Array(states.prefix(step + 1)) + [s1]
         // A step the learner was doing and left (by Show me or a jump) leaves no marks behind.
         workingState = nil
+        workingStep = nil
         return motion
     }
 
@@ -1008,6 +1019,7 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
         guard let (s1, motion) = e.approach(step, state(before: step)) else { return nil }
         states = Array(states.prefix(step)) + [s1]
         workingState = nil
+        workingStep = nil
         return motion
     }
 
@@ -1021,15 +1033,18 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
     func begin(_ step: Int) -> AnyReaction {
         let s0 = state(before: step)
         states = Array(states.prefix(step + 1))
+        workingStep = step
         return erase(e.begin(step, s0))
     }
 
     func read(_ mark: Mark, step: Int) -> AnyReaction {
-        erase(e.read(mark, step: step, workingState ?? state(before: step)))
+        workingStep = step
+        return erase(e.read(mark, step: step, workingState ?? state(before: step)))
     }
 
     func read(_ drag: Drag, step: Int) -> AnyReaction {
-        erase(e.read(drag, step: step, workingState ?? state(before: step)))
+        workingStep = step
+        return erase(e.read(drag, step: step, workingState ?? state(before: step)))
     }
 
     func working(marking: Int) -> Scene { e.picture(workingState ?? state(before: marking), marking: marking) }
@@ -1038,6 +1053,7 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
         let s = workingState ?? state(before: step)
         states = Array(states.prefix(step + 1)) + [s]
         workingState = nil
+        workingStep = nil
     }
 
     func hasWhy(_ step: Int) -> Bool { why(step) != nil }

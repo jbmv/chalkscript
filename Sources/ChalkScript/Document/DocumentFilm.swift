@@ -186,6 +186,8 @@ extension DocumentFilm {
         var tracks: [[Track]] = []
         for step in resolved.steps {
             let before = carried.last!
+            // A drag leaves its value where the viewer let go of the handle, and the step goes on from there.
+            for (name, value) in step.startValues { carriedValues[carriedValues.count - 1][name] = value }
             let changes = Self.valueTracks(step, from: carriedValues.last!, style: style, followers: analysis, instances: instances)
             if let follow { Self.check(changes, from: carriedValues.last!, follow, instances: instances, failures: &failures) }
             valueTracks.append(changes)
