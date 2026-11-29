@@ -83,6 +83,27 @@ targets:
         PRODUCT_NAME: chalkscript-mcp
         PRODUCT_BUNDLE_IDENTIFIER: $(STUDIO_BUNDLE_IDENTIFIER).helper
         SKIP_INSTALL: YES
+  # Drives a copy of the app built under its own bundle identifier, on a folder of its own, and
+  # takes the pointer and the keyboard while it does (Studio/UITests/run.sh). It is in a scheme
+  # of its own, so that testing the app's scheme takes nothing from the screen.
+  ChalkScriptStudioUITests:
+    type: bundle.ui-testing
+    platform: macOS
+    sources:
+      - path: UITests
+        excludes:
+          - "*.sh"
+    dependencies:
+      - target: ChalkScriptStudio
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: $(STUDIO_BUNDLE_IDENTIFIER).uitests
+        TEST_TARGET_NAME: ChalkScriptStudio
+        # The runner is signed ad hoc, which the hardened runtime's library validation refuses.
+        ENABLE_HARDENED_RUNTIME: NO
+        # XCTest's own elements are isolated to the main actor, which a test method is not.
+        SWIFT_VERSION: "5.0"
 schemes:
   ChalkScriptStudio:
     build:
@@ -92,3 +113,12 @@ schemes:
       config: Debug
     archive:
       config: Release
+  ChalkScriptStudioUITests:
+    build:
+      targets:
+        ChalkScriptStudio: all
+        ChalkScriptStudioUITests: [test]
+    test:
+      config: Debug
+      targets:
+        - ChalkScriptStudioUITests
