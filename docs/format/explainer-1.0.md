@@ -165,7 +165,7 @@ The following are reserved and must not name a parameter, a `let`, a `vars` valu
 local: `and`, `or`, `not`, `true`, `false`, the function names of section 6.4 that the first draft
 of this version defined (`div`, `mod`, `min`, `max`, `abs`, `floor`, `round`, `str`, `first`,
 `last`, `slice`, `whole`, `start`, `end` and `split`) and `sqrt`, `atan2`, `asin` and `acos`, and
-the locals `i`, `x0`, `y0`, `left`, `areaW` and `areaH`. The local `n` is reserved in the first
+the locals `i`, `index`, `x0`, `y0`, `left`, `areaW` and `areaH`. The local `n` is reserved in the first
 namespace; an `each` may define it (section 13.13). `sin` and `cos`, which were added after the
 first draft, are not reserved: a call always names a function and a bare name never does, so an
 element or a value may be named `sin`.
@@ -403,7 +403,8 @@ table below); then the parameters, `let` values (with the layout's replacements,
 
 | Local | In scope |
 |---|---|
-| `i` | In the keys of an element with `repeat`, other than `repeat` and `when`, and in the entries its text and runs show (section 14.3): the instance's index, from 0. In an action's per-instance keys, `rise`, `grow`, `to` and `via`: the instance's position in the action's selection, from 0. In an `each`: the position of the current instance. |
+| `i` | In the keys of an element with `repeat`, other than `repeat` and `when`, and in the entries its text and runs show (section 14.3): the instance's index, from 0. In an action's per-instance keys, `rise`, `grow`, `to` and `via`: the instance's position in the action's selection, from 0. In an `each`: the position of the current instance in the target; in do it with me, the number of targets taken before it (section 15.3). |
+| `index` | In an `each`'s `gap`, `let` and `then` actions and their lines: the index of the current instance in its element (section 7), from 0, as `ring[k]` names it; 0 for an element without `repeat`; for a run or a cross-out, the index of the instance it belongs to. |
 | the names of an element's `let`, such as `k` | In that element's keys other than `repeat` and `when`, which fix how many instances there are, and in the entries its text and runs show. Their expressions may name `i`, when the element has `repeat`, and one another. Another element's `let` value is taken as `s.m` (section 7). |
 | the names of an `each`'s `let`, such as `n` | In that `each`'s `gap` and in its `then` actions and their lines. |
 | `x0`, `y0` | In a `move`'s `via`: the instance's position as the move begins (section 13.6). |
@@ -1470,6 +1471,12 @@ with `i` in scope, such as the number counted: `"n": "(i + 1) * b"`. An action i
 `target` acts on the current instance; one with a `target` evaluates it with `i` and the locals in
 scope. Its `when` is evaluated per iteration.
 
+`index` is the current instance's own index in its element (section 6.5). It names what is drawn for
+that instance, as `"slice(dot, index * b, b)"` names the dots of the group `ring[index]`, while `i`
+counts the iterations. Where the target is every instance of one element, the two are equal in the
+watched part; in do it with me the viewer may take the instances in any order (section 15.3), and
+only `index` still names the instance taken.
+
 The actions of `then` must not be `each`, must not have `wait`, and must not use `start()` or
 `end()`. An `each`'s end is the later of its start plus the sum of its gaps, and the end of the last
 action of any iteration.
@@ -1709,8 +1716,8 @@ A mark on a target already taken, and on no other target, is ignored. What a rig
 - `"watch"`: the step's own actions play from the current state, with any `bind` already set, and
   the step is done when they end.
 - the name of an `each` of the step: the next iteration of that `each` runs, with the taken instance
-  as its current instance and `i` the number of targets taken before it. A stroke that takes several
-  runs one iteration for each, in turn.
+  as its current instance, `i` the number of targets taken before it and `index` the taken instance's
+  index (section 13.13). A stroke that takes several runs one iteration for each, in turn.
 - the name of another action of the step: that action runs, from the moment of the mark and not at
   its own `at`, with the instances the mark took as its targets.
 - an action object (of the kinds allowed in an `each`'s `then`): it runs with the instances the mark
@@ -2266,7 +2273,7 @@ Beside this reference:
 |---|---|
 | `explainer-1.0.schema.json` | The JSON Schema (draft 2020-12) of a version 1.x document. It checks structure and types; it does not parse expressions or resolve references, which a reader does. |
 | `examples/subtraction.explainer` | Two-digit subtraction, trading a ten when the ones are too few, with two English wordings and do it with me. It uses a tall layout with the camera, and declares the shapes 0.6 to 1.35 (tall) and 1.35 to 2.2 (stage). |
-| `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
+| `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings and do it with me, in which the groups may be touched in any order. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
 | `check-schema.py` | Checks that the schema accepts both examples and the clock of the studio's test fixtures (the one document with a drag act), and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, a shot whose `follow` is not a name, and a plane without `at`, a plane tilted above 90 and a lens below 10. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
 
 ## 23. Prior art

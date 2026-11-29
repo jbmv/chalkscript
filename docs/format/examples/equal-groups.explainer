@@ -114,7 +114,7 @@
             "ring": { "do": "draw", "dur": "ringTime" },
             "dots": {
               "do": "appear",
-              "target": "slice(dot, i * b, b)",
+              "target": "slice(dot, index * b, b)",
               "at": "ringTime",
               "dur": 0.2,
               "each": "dotGap"
@@ -151,7 +151,7 @@
           "wait": "voice",
           "let": { "n": "(i + 1) * b" },
           "then": {
-            "look": { "do": "look", "target": "slice(dot, i * b, b)", "value": "counted" },
+            "look": { "do": "look", "target": "slice(dot, index * b, b)", "value": "counted" },
             "tag": { "do": "tag", "text": "tick", "dur": 0.8 },
             "say": { "do": "say", "line": "tick", "count": true },
             "total": { "do": "set", "target": "total", "text": "tick" }
