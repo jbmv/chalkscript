@@ -1,0 +1,4 @@
+// Copy this file to Local.xcconfig, which is not committed, and replace the team id.
+DEVELOPMENT_TEAM = YOUR_TEAM_ID
+// A free Apple account cannot register an identifier another team has used; give your own.
+// TRY_BUNDLE_IDENTIFIER = com.example.chalkscript-try

@@ -116,6 +116,18 @@ struct DocumentDragTests {
         #expect(p.handle == GuidedHandle(label: "the short hand", value: "pointing to the twelve"))
     }
 
+    @Test func theHandleIsNamedInALessonLaidOutForAnArea() throws {
+        let doc = try #require(read(ClockFixture.json).document)
+        let lesson = try GuidedDocument.lesson(document: doc, watching: ["hour": .number(3), "minute": .number(0)])
+        let v = RecordingVoice()
+        let p = GuidedPlayer(lesson: lesson, voice: v, labels: Fixture.guidedLabels, fading: 1, drivesItself: false)
+        p.layOut(for: CGSize(width: 712, height: 800))
+        p.jump(to: .doWithMe)
+        reach(p, v, 3)
+        #expect(p.handle?.label == "the short hand")
+        #expect(p.handle?.value == "pointing to the twelve")
+    }
+
     @Test func theHandleIsMovedAPlaceAtATimeWithoutAMissAndCheckedWhenAsked() throws {
         let (p, v) = try make()
         reach(p, v, 3)

@@ -596,7 +596,11 @@ public final class GuidedPlayer {
     /// What the step the learner is doing moves by a drag, for a person who does not drag: an app
     /// offers it to a screen reader as an element that is adjusted and then activated.
     public var handle: GuidedHandle? {
-        guard part == .doWithMe, case let .doing(k) = phase, lesson.steps(part)[k].input == .drag else { return nil }
+        // The lesson's state is not observed. `listening` ends as the step opens, and the picture
+        // at rest is set whenever the handle is left somewhere, so a view that reads the handle
+        // is told of both.
+        _ = still
+        guard part == .doWithMe, case let .doing(k) = phase, !listening, lesson.steps(part)[k].input == .drag else { return nil }
         return lesson.handle(k)
     }
 

@@ -23,9 +23,10 @@ import SwiftUI
 /// large control is not, takes the large control's place.
 ///
 /// On iOS the drawing follows one touch by identity and ignores a hand at rest (`TouchFollower`);
-/// elsewhere it reads one pointer through a gesture. While a step waits for a drag, the drawing
-/// is, for a screen reader, the handle: an adjustable element named and valued by the step
-/// (`GuidedPlayer.handle`), moved one place of rest at a time and checked when it is activated.
+/// elsewhere it reads one pointer through a gesture. While a step waits for a drag, a screen
+/// reader is given the handle in place of the picture: an adjustable element named and valued by
+/// the step (`GuidedPlayer.handle`), moved one place of rest at a time and checked when it is
+/// activated.
 ///
 /// The learner's dots only show where the learner is (EXP-8). With `dotsJump`, which only an authoring
 /// app sets, each dot is a control that plays its step.
@@ -73,11 +74,14 @@ public struct GuidedView: View {
     private var still: Bool { systemReduceMotion || forceStill }
 
     public var body: some View {
+        // Read here, and not where the drawing is built, so that this view is made again when
+        // the handle comes, changes or goes.
+        let handle = player.handle
         ScreenLayout(
             hand: hand, arrangement: arrangement, content: .guided(question: player.question != nil),
             header: { inColumn in header(inColumn: inColumn) },
             question: { questionText },
-            drawing: { drawingArea },
+            drawing: { drawingArea(handle: handle) },
             line: { lines, inColumn in lineBlock(lines: lines, inColumn: inColumn) },
             controls: { inColumn in controls(inColumn: inColumn) }
         )
@@ -139,7 +143,7 @@ public struct GuidedView: View {
 
     /// The drawing fills the space it is given; its size is given to the player, which lays the
     /// explainer out for it, and the picture is scaled to fit and centred in it (EXP-17).
-    private var drawingArea: some View {
+    private func drawingArea(handle: GuidedHandle?) -> some View {
         GeometryReader { geo in
             let area = geo.size
             let scene = player.scene
@@ -158,8 +162,33 @@ public struct GuidedView: View {
             .onChange(of: area) { player.layOut(for: area) }
         }
         .accessibilityElement()
-        .modifier(DrawingAccessibility(player: player))
+        .accessibilityLabel(Text(verbatim: player.caption.display))
+        .accessibilityAddTraits(.isImage)
         .accessibilityIdentifier("explain.drawing")
+        .accessibilityAction { player.tapDrawing() }
+        // The picture gives way to the handle while there is one.
+        .accessibilityHidden(handle != nil)
+        .overlay { if let handle { handleElement(handle) } }
+    }
+
+    /// The handle of a step that waits for a drag, for a screen reader: an element over the drawing
+    /// that is adjusted a place of rest at a time and checked when it is activated, so that the
+    /// handle is set without a drag. It takes no touch.
+    private func handleElement(_ handle: GuidedHandle) -> some View {
+        Color.clear
+            .allowsHitTesting(false)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: handle.label))
+            .accessibilityValue(Text(verbatim: handle.value))
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: player.moveHandle(by: 1)
+                case .decrement: player.moveHandle(by: -1)
+                @unknown default: break
+                }
+            }
+            .accessibilityAction { player.checkHandle() }
+            .accessibilityIdentifier("explain.handle")
     }
 
     /// `drawing` with the touches on it sent to the player.
@@ -551,34 +580,6 @@ public struct GuidedView: View {
                 .accessibilityElement()
                 .accessibilityIdentifier("explain.debug.state")
                 .accessibilityValue(Text(verbatim: player.stateSummary))
-        }
-    }
-}
-
-/// What the drawing is to a screen reader: a picture described by the line, whose action goes on;
-/// or, while a step waits for a drag, the step's handle, which is adjusted a place of rest at a
-/// time and checked when it is activated, so that it is set without a drag.
-private struct DrawingAccessibility: ViewModifier {
-    let player: GuidedPlayer
-
-    func body(content: Content) -> some View {
-        if let handle = player.handle {
-            content
-                .accessibilityLabel(Text(verbatim: handle.label))
-                .accessibilityValue(Text(verbatim: handle.value))
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: player.moveHandle(by: 1)
-                    case .decrement: player.moveHandle(by: -1)
-                    @unknown default: break
-                    }
-                }
-                .accessibilityAction { player.checkHandle() }
-        } else {
-            content
-                .accessibilityLabel(Text(verbatim: player.caption.display))
-                .accessibilityAddTraits(.isImage)
-                .accessibilityAction { player.tapDrawing() }
         }
     }
 }
