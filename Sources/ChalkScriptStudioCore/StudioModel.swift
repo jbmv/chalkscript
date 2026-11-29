@@ -34,6 +34,21 @@ public final class StudioModel {
     public private(set) var player: ExplainerPlayer?
     /// Changes whenever `player` is replaced, so that a view can start again with the new one.
     public private(set) var playerSerial = 0
+    /// The part of the learner's version chosen for the preview (EXP-14). It is the window's and
+    /// is saved to no document; another document is first shown in its watched part.
+    public private(set) var part: PreviewPart = .watch
+    /// Which visit do it with me is previewed as, from 1: it stands in for the count an app keeps
+    /// of how many times the learner has done the explainer, by which support fades backward
+    /// (EXP-14). On visit n the learner does the last n of the steps a learner can do. It is the
+    /// window's, kept from one document to the next and saved to none.
+    public private(set) var visit = 1
+    /// The player of the shown document's do it with me, while that part is chosen and the
+    /// document can play it; the window then shows it in place of `player`'s view.
+    public private(set) var guided: GuidedPlayer?
+    /// Why the shown document's do it with me cannot be played, or nil when it can.
+    public private(set) var guidedUnavailable: PartUnavailable?
+    /// The names of the steps of the shown problem that a learner can do, in order.
+    public private(set) var doableSteps: [String] = []
     /// Why the shown document cannot be played for its problem.
     public private(set) var refusal: [DocumentFinding] = []
     /// The last call the helper made, in a few words, for the window's status line.
@@ -84,6 +99,7 @@ public final class StudioModel {
     public func setReduceMotion(_ on: Bool) {
         reduceMotion = on
         player?.reduceMotion = on
+        guided?.reduceMotion = on
     }
 
     /// The voice the window plays with. The stand-in says nothing and takes the time a line
@@ -91,6 +107,16 @@ public final class StudioModel {
     func makeVoice(locale: String) -> any ExplainerVoice {
         if speaksLines, let speakingVoice { return speakingVoice(locale) }
         return EstimatedVoice()
+    }
+
+    /// The voice do it with me is played with. The learner's player says an instruction, a miss
+    /// and the line of try one while no motion plays, when its clock stands still and the
+    /// stand-in that keeps time by that clock would never finish the line; so its stand-in keeps
+    /// time by itself. A player whose clock is advanced by hand, as a test's is, has the
+    /// stand-in that the clock moves.
+    func makeGuidedVoice(locale: String) -> any ExplainerVoice {
+        if speaksLines, let speakingVoice { return speakingVoice(locale) }
+        return drivesPlayer ? TimedVoice() : EstimatedVoice()
     }
 
     // MARK: the project
@@ -152,8 +178,35 @@ public final class StudioModel {
         guard name != selectedName else { return }
         selectedName = name
         preview = defaultPreview
+        part = .watch
         rebuild(keepStep: false)
     }
+
+    // MARK: do it with me
+
+    /// Previews `part` of the shown document from its start. Do it with me is played by
+    /// `guided` on the problem shown, paced, whatever the playback chosen; when the document
+    /// cannot play it, the choice is kept and the watched part is shown (`guidedUnavailable`).
+    public func setPart(_ part: PreviewPart) {
+        guard part != self.part else { return }
+        self.part = part
+        rebuild(keepStep: false)
+    }
+
+    /// Previews do it with me as the learner's visit `visit`, from 1, and starts the part again.
+    public func setVisit(_ visit: Int) {
+        let visit = max(1, visit)
+        guard visit != self.visit else { return }
+        self.visit = visit
+        if part == .doWithMe { rebuild(keepStep: false) }
+    }
+
+    /// The visit previewed, which is never more than the steps a learner can do: on a later
+    /// visit the learner does the same steps, all of them.
+    public var shownVisit: Int { min(visit, max(1, doableSteps.count)) }
+
+    /// The steps the learner does on the visit previewed: the last `shownVisit` of `doableSteps`.
+    public var learnerSteps: [String] { Array(doableSteps.suffix(shownVisit)) }
 
     public func setWording(_ name: String?) {
         wording = name
@@ -399,6 +452,14 @@ public final class StudioModel {
         old?.stop()
         player = nil
         refusal = []
+        let oldGuided = guided
+        let guidedArea = oldGuided?.drawingArea
+        var guidedStep: String?
+        if keepStep, let g = oldGuided, g.part == .doWithMe, let k = g.currentStep, g.steps.indices.contains(k) { guidedStep = g.steps[k].id }
+        oldGuided?.stop()
+        guided = nil
+        guidedUnavailable = nil
+        doableSteps = []
         defer { playerSerial += 1 }
         guard let shown = selected else { return }
         guard let doc = shown.document else {
@@ -414,10 +475,54 @@ public final class StudioModel {
             let p = ExplainerPlayer(explainer: ShapedExplainer(e, ratio: ratio), voice: makeVoice(locale: e.resolved.locale),
                 reduceMotion: reduceMotion, drivesItself: drivesPlayer)
             if let area { p.layOut(for: area) }
-            if let stepName, let k = e.resolved.stepNames.firstIndex(of: stepName) { p.show(step: k) }
             player = p
+            let lesson = guidedDocument(doc, problem: e.problem)
+            if part == .doWithMe, let lesson {
+                let shaped = ShapedGuided(lesson, ratio: ratio)
+                let g = GuidedPlayer(
+                    lesson: GuidedLesson(watch: shaped, doWithMe: shaped, tryOne: shaped), voice: makeGuidedVoice(locale: e.resolved.locale),
+                    labels: .studio, fading: visit, reduceMotion: reduceMotion, drivesItself: drivesPlayer)
+                if let guidedArea { g.layOut(for: guidedArea) }
+                g.jump(to: .doWithMe)
+                if let guidedStep, let k = g.steps.firstIndex(where: { $0.id == guidedStep }) { g.jump(toStep: k) }
+                guided = g
+            } else if let stepName, let k = e.resolved.stepNames.firstIndex(of: stepName) {
+                p.show(step: k)
+            }
         } catch {
             refusal = error.findings
+        }
+    }
+
+    /// The shown document's do it with me on `problem`, in the wording and language chosen and
+    /// paced, since the skippable playback plays only the watched part; nil, with
+    /// `guidedUnavailable` saying why, when the document has none or cannot play it. It also sets
+    /// `doableSteps`.
+    private func guidedDocument(_ doc: ExplainerDocument, problem: [String: DocumentValue]) -> GuidedDocument? {
+        let acts = doc.json["steps"]?.object?.entries.contains { $0.value["act"] != nil } ?? false
+        guard acts else {
+            guidedUnavailable = PartUnavailable(
+                reason: "No act",
+                detail: "Do it with me is played from the steps that have an act, which says what the learner does on the step. "
+                    + "This explainer has none, so only its watched part can be played. Ask Claude to add one.")
+            return nil
+        }
+        do {
+            let lesson = try GuidedDocument(document: doc, problem: problem, wording: effectiveWording, locale: effectiveLocale)
+            doableSteps = lesson.guidedSteps.filter(\.doable).map(\.id)
+            guard !doableSteps.isEmpty else {
+                guidedUnavailable = PartUnavailable(
+                    reason: "None for this problem",
+                    detail: "None of the steps that have an act is among this problem's steps, so do it with me has nothing for the learner to do. "
+                        + "Choose another problem.")
+                return nil
+            }
+            return lesson
+        } catch {
+            guidedUnavailable = PartUnavailable(
+                reason: "Cannot be played",
+                detail: "Do it with me cannot be played for this problem: " + error.findings.prefix(3).map(\.message).joined(separator: "; ") + ".")
+            return nil
         }
     }
 
@@ -574,6 +679,7 @@ public final class StudioModel {
         if selectedName == name {
             // The folder's first document is selected when none was, and then keeps the old preview.
             preview = defaultPreview
+            part = .watch
             rebuild(keepStep: false)
         } else {
             select(name)
@@ -757,6 +863,7 @@ public final class StudioModel {
         let place = documents.firstIndex { $0.name == name } ?? 0
         selectedName = rest.isEmpty ? nil : rest[min(place, rest.count - 1)].name
         preview = defaultPreview
+        part = .watch
         reload()
         rebuild(keepStep: false)
     }
@@ -789,6 +896,8 @@ public final class StudioModel {
             selectedName = name
             preview = defaultPreview
         }
+        // An agent's `show` plays a watched step, so the window shows the watched part.
+        part = .watch
         rebuild(keepStep: false)
         guard let player, let e = shaped?.shown else {
             throw MethodError(code: Studio.ErrorCode.failed,
@@ -811,6 +920,10 @@ public final class StudioModel {
 
     /// Plays the shown document's step of that name, if its problem has it.
     public func play(stepNamed name: String) {
+        if let guided {
+            if let k = guided.steps.firstIndex(where: { $0.id == name }) { guided.jump(toStep: k) }
+            return
+        }
         guard let player, let k = stepNames.firstIndex(of: name) else { return }
         player.show(step: k)
     }
@@ -853,6 +966,169 @@ public final class StudioModel {
 
     func note(_ text: String, client: Implementation?) {
         activity = (client.map { $0.name + ": " } ?? "") + text
+    }
+}
+
+/// A part of the learner's version that the window previews: the watched part, which the
+/// studio's own player plays, or do it with me, which the learner's player plays (EXP-14).
+public enum PreviewPart: String, Sendable {
+    case watch
+    case doWithMe
+}
+
+/// Why a part cannot be previewed: in two or three words, to show beside its control in a
+/// narrow window, and in full.
+public struct PartUnavailable: Equatable, Sendable {
+    public let reason: String
+    public let detail: String
+}
+
+extension GuidedLabels {
+    /// The learner's controls as the studio's window names them. The line added to a second
+    /// miss says "click", since the window is marked with the mouse.
+    public static let studio = GuidedLabels(
+        watch: "Watch", start: "Start", next: "Next", doWithMe: "Do it with me", whatIf: "What if?", tryOne: "Try one",
+        watchAgain: "Watch again", again: "Again", showMe: "Show me", why: "Why?", gotIt: "Got it",
+        orShowMe: Line(key: "studio.orShowMe", display: "Or click Show me.", spoken: "Or click Show me."),
+        progress: { "Step \($0) of \($1)" }, tally: { "\($0) of \($1)" })
+}
+
+/// A voice that says nothing and finishes each line once the line's estimated time
+/// (`ReadingTime.seconds`) has passed in real time, reaching each of its marks after the estimate
+/// of the words before it. It is `EstimatedVoice` for a player that says lines while its clock
+/// stands still.
+@MainActor
+final class TimedVoice: ExplainerVoice {
+    /// Changes with each line and each stop, so that nothing of an earlier line is reported.
+    private var said = 0
+
+    func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) {
+        say(line, onMark: { _ in }, onFinish: onFinish)
+    }
+
+    func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) {
+        said += 1
+        let seconds = ReadingTime.seconds(line)
+        guard seconds > 0 else {
+            for mark in line.marks { onMark(mark.name) }
+            return onFinish()
+        }
+        let this = said
+        func after(_ delay: Double, _ report: @escaping @MainActor () -> Void) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.said == this else { return }
+                    report()
+                }
+            }
+        }
+        for mark in line.marks { after(ReadingTime.seconds(to: mark, in: line)) { onMark(mark.name) } }
+        after(seconds) { [weak self] in
+            self?.said += 1
+            onFinish()
+        }
+    }
+
+    func stop() { said += 1 }
+}
+
+/// A document's do it with me as the window shows it (EXP-17): laid out and framed as
+/// `ShapedExplainer` lays out and frames the watched part, for the largest area of the previewed
+/// ratio inside the space the pane gives. A mark is made on the framed picture, so it is moved
+/// back into the document's own units before the document reads it.
+struct ShapedGuided: GuidedExplainer {
+    typealias State = GuidedDocument.State
+
+    /// The document as made, before it is laid out for an area.
+    let made: GuidedDocument
+    /// The document as laid out for the area used.
+    let shown: GuidedDocument
+    /// The watched part laid out for the same area, which frames the pictures; nil before an
+    /// area is given.
+    let frame: ShapedExplainer?
+    let ratio: Double?
+
+    init(_ made: GuidedDocument, ratio: Double?) {
+        self.made = made
+        self.shown = made
+        self.frame = nil
+        self.ratio = ratio
+    }
+
+    private init(made: GuidedDocument, shown: GuidedDocument, frame: ShapedExplainer?, ratio: Double?) {
+        self.made = made
+        self.shown = shown
+        self.frame = frame
+        self.ratio = ratio
+    }
+
+    func laidOut(for area: CGSize) -> ShapedGuided {
+        let target = ratio.map { Shapes.area(ratio: $0, inside: area) } ?? area
+        return ShapedGuided(
+            made: made, shown: made.laidOut(for: target),
+            frame: ShapedExplainer(made.explainer, ratio: ratio).laidOutExplainer(for: area) as? ShapedExplainer, ratio: ratio)
+    }
+
+    private func framed(_ scene: Scene) -> Scene { frame?.framed(scene) ?? scene }
+
+    private func framed(_ motion: Motion) -> Motion {
+        let picture = motion.picture
+        let frame = frame
+        return Motion(script: motion.script, cameraMoves: motion.cameraMoves) { t in
+            let scene = picture(t)
+            return frame?.framed(scene) ?? scene
+        }
+    }
+
+    private func framed(_ reaction: Reaction<State>) -> Reaction<State> {
+        var r = reaction
+        r.motion = reaction.motion.map(framed)
+        return r
+    }
+
+    /// `mark`, made on the framed picture of `state`, in the document's units. Under a camera the
+    /// frame moves the camera's viewport and a point is read through it, so nothing is moved;
+    /// otherwise the frame moves the picture by the margin it adds, which is taken off here.
+    private func unframed(_ mark: Mark, step: Int, _ state: State) -> Mark {
+        let scene = shown.picture(state, marking: step)
+        guard scene.camera == nil else { return mark }
+        let wide = framed(scene).size
+        let dx = (wide.width - scene.size.width) / 2, dy = (wide.height - scene.size.height) / 2
+        guard dx != 0 || dy != 0 else { return mark }
+        func back(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - dx, y: p.y - dy) }
+        switch mark {
+        case let .tap(p): return .tap(back(p))
+        case let .stroke(points): return .stroke(points.map(back))
+        }
+    }
+
+    var guidedSteps: [GuidedStep] { shown.guidedSteps }
+    var start: State { shown.start }
+    func intro(_ part: GuidedPart) -> Line { shown.intro(part) }
+    func picture(_ state: State, marking step: Int?) -> Scene { framed(shown.picture(state, marking: step)) }
+
+    func watch(_ step: Int, from state: State) -> (state: State, motion: Motion) {
+        let played = shown.watch(step, from: state)
+        return (played.state, framed(played.motion))
+    }
+
+    func instruction(_ step: Int, _ state: State) -> Line { shown.instruction(step, state) }
+
+    func approach(_ step: Int, _ state: State) -> (state: State, motion: Motion)? {
+        shown.approach(step, state).map { ($0.state, framed($0.motion)) }
+    }
+
+    func begin(_ step: Int, _ state: State) -> Reaction<State> { framed(shown.begin(step, state)) }
+
+    func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State> {
+        framed(shown.read(unframed(mark, step: step, state), step: step, state))
+    }
+
+    func doneLines(_ step: Int, _ state: State) -> [Line] { shown.doneLines(step, state) }
+
+    var tryOne: (line: Line, scene: Scene) {
+        let t = shown.tryOne
+        return (t.line, framed(t.scene))
     }
 }
 

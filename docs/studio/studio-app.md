@@ -112,7 +112,46 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   the estimate of the words before it. A `wait: "voice"` or a wait for a mark therefore
   holds and a step lasts about as long as it would spoken. The estimate was fitted to the system
   voice at its default rate and is not the time of any particular voice. The voice is chosen in
-  one place, `StudioModel.makeVoice`.
+  one place, `StudioModel.makeVoice`. Do it with me has a stand-in of its own, `TimedVoice`, which
+  takes the same estimate in real time: the learner's player says an instruction while no
+  motion plays and its clock stands still, when `EstimatedVoice` would not finish the line.
+- **Do it with me.** The control labelled "Part", at the start of the second row, chooses the
+  part of the learner's version that the window plays: **Watch**, the watched steps in the
+  studio's own player, or **Do it with me** (EXP-14), which is played by the package's player
+  for the learner (`GuidedPlayer` in `GuidedView`, from `GuidedDocument`). There the mouse is
+  the learner's pencil: a click on the drawing is a tap and a drag is a stroke, read against
+  the step's targets as section 15.3 of the format reference states. A miss shows its line
+  under the caption, a step's tally is drawn under that, and Show me plays the step as
+  watched, all as an app shows them. Start begins the part. A click on a progress dot plays
+  that step, as does a click on a finding. The part is played on the problem shown in the
+  options bar. An app plays it on another problem of the same kind (the format reference,
+  section 5.5); the studio does not, so that the problem under test is the one chosen. It is
+  always paced, since the skippable playback has only the watched part: the Playback control
+  is unavailable meanwhile, and its choice is used again in Watch. Preview, Appearance, App
+  arrangement, Reduce Motion and Speak lines apply as they do to the watched part. After the
+  last step the player offers Try one, which shows the document's `try`, and then Watch
+  again, which returns the window to Watch. A document none of whose steps has an `act` has
+  no do it with me: the control is unavailable, "No act" stands beside it, and its help gives
+  the reason in full. The same is done, with its own reason, when the problem shown has no
+  step the learner does, or the wording lacks an entry that do it with me says. Another
+  document is first shown in Watch, and an agent's `show` returns the window to Watch. The
+  choice is the window's: it changes nothing in the document and is not one of Edit > Undo's
+  steps. The code is `StudioModel.setPart(_:)` and `StudioModel.guided`.
+- **Visit.** An app counts the times a learner has done an explainer, and support fades
+  backward by that count (EXP-14): on the first visit the learner does only the last of the
+  steps a learner can do, and on each return one step more. The stepper labelled "Visit",
+  beside Part, stands in for the count. On visit 2 the learner does the last two such steps
+  and watches the rest. The dots of the steps the learner does are ringed in the player, and
+  the stepper's help names them. The stepper stops at the number of steps a learner can do
+  in the problem shown, since a later visit is the same. Changing the visit starts the part
+  again. The visit is available while Do it with me is chosen. It is the window's: it is
+  kept from one document to the next, is not kept from one launch to the next, and is saved
+  to no document. The code is `StudioModel.setVisit(_:)`, which gives the player its `fading`.
+- **The learner's screen in a short window.** The learner's screen shows a hint, a tally and
+  Show me besides what the watched one shows, so with the caption beside the drawing it
+  needs about 580 points of height. In less, Automatic puts the caption below the drawing,
+  where the screen fits in the height the player has in a window of the least size. Caption
+  Beside keeps the column, and the screen then scrolls.
 - **Reduce Motion.** The tick labelled "Reduce Motion", beside Playback, shows each step as a
   player shows it to a learner whose device has Reduce Motion on (EXP-11): the step's finished
   picture at once, with the camera on the view the step ends on, while its lines are shown and
@@ -319,11 +358,23 @@ Both edit the open project, so run it against a temporary folder: the app's laun
 `-StudioProjectFolder` and `-StudioSocketPath` open a folder and listen on a socket of your choice
 without changing the app's saved settings. In a Debug build, the launch argument
 `-StudioPreviewAppearance` with `light` or `dark` starts the preview in that appearance, for a
-session that cannot click the control. In a Debug build, the distributed notification
+session that cannot click the control, and `-StudioPart doWithMe` and `-StudioVisit 2` start
+with that part and that visit. In a Debug build, the distributed notification
 `org.chalkscript.studio.arrangement` with `automatic`, `captionBelow` or `captionBeside` as its
 object chooses the arrangement, and `org.chalkscript.studio.windowSize` with a width and a height
 in points as its object, such as `660 720`, sets the window's size, or its least size if that is
-larger. In a Debug build, posting the distributed notification
+larger. `org.chalkscript.studio.mouse` uses the mouse in the window, for a session that has
+none: its object is `click 398 480`, a press and a release at a point, or
+`drag 398 440 398 680`, a press at the first point, a drag to the second and a release there,
+with each point in points from the window's top left corner, as a picture of the window shows
+it. The events are put in the app's own queue, so they reach the controls and the drawing's
+gesture as the mouse's do, and the pointer is not moved. A window that is not the key window
+gives a first press to its controls and not to the drawing, as it does a press of the mouse,
+so a mark on the drawing needs the app in front; the object `front` brings it there. The
+names of these three notifications begin with the bundle identifier of the copy that answers
+them, which is `org.chalkscript.studio` unless the app is built with another: a copy built
+under another identifier, for testing beside the one in use, hears only what is posted under
+its own. The other notifications here have the fixed names given. In a Debug build, posting the distributed notification
 `org.chalkscript.studio.windowPicture` with a file path as its object makes the app write a
 picture of its window to that path, for a session that cannot capture the screen. For a session
 that cannot send keys to another app, `org.chalkscript.studio.newExplainer` opens the New
@@ -334,14 +385,15 @@ there, with the choices the sheet opens with and without the save panel. The cho
 defaults, `ExportVideoShape` (`widescreen`, `standard` or `custom`), `ExportVideoCustomWidth`,
 `ExportVideoCustomHeight`, `ExportVideoCaptions` (`inPicture`, `subtitles`, `both` or `none`)
 and `ExportVideoPause` in seconds, so launch arguments of those names set them for a session
-that cannot click. None of the notifications brings the app to the front, so the menu items
-and their shortcuts are tried by hand.
+that cannot click. None of the notifications but `mouse` with `front` brings the app to the
+front, so the menu items and their shortcuts are tried by hand.
 
 ## Not built yet
 
 Narration in a voice fit to send to others (the window speaks lines with the system voice, for
-drafts only), in the window or in an exported video; a video of every sample at once; do it
-with me, What if? and try one, a
+drafts only), in the window or in an exported video; a video of every sample at once; What
+if?, and a way to open try one other than from the end of do it with me; do it with me on
+another problem of the same kind, as an app plays it; a
 timeline or inspector, editing in the window other than the ticks for the shapes an explainer is made for
 and a document's title, a document's own palette, and
 notarisation.
