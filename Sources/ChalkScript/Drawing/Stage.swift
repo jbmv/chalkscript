@@ -125,7 +125,7 @@ public struct ExplainerStage: View {
         context.scaleBy(x: s, y: s)
         var seen = context
         if let camera = scene.camera, let space = scene.space, PlaneStage.draws(scene) {
-            seen.clip(to: Path(camera.viewport))
+            seen.clip(to: Path(scene.picture(in: size) ?? camera.viewport))
             PlaneStage.draw(scene, camera: camera, space: space, seen: seen, fixed: context, with: drawing)
             return
         }

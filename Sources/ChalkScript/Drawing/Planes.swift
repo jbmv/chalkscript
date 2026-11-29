@@ -771,6 +771,25 @@ extension Scene {
         PlaneStage.draws(self) ? camera?.backdrops ?? [] : []
     }
 
+    /// Where the planes are drawn, in the scene's units, in a drawing area of `area` points: the camera's viewport,
+    /// and, while a backdrop fills the whole area, out to the area's edges on each side where the viewport reaches the
+    /// scene's edge. The backdrop makes the bands beside or above and below the scene part of the picture, so a plane
+    /// that runs past the viewport's edge, as the panel does while the camera tilts up to it, is seen in them and not
+    /// cut along a line in the middle of the backdrop. A side of the viewport short of the scene's edge, below the band
+    /// kept for fixed elements, keeps its edge (EXP-18).
+    func picture(in area: CGSize) -> CGRect? {
+        guard let viewport = camera?.viewport else { return nil }
+        let (s, origin) = fit(in: area)
+        guard !backdrops.isEmpty, s > 0 else { return viewport }
+        let whole = CGRect(x: -origin.x / s, y: -origin.y / s, width: area.width / s, height: area.height / s)
+        let tolerance = 1e-6 * max(size.width, size.height, 1)
+        let x0 = viewport.minX <= tolerance ? whole.minX : viewport.minX
+        let y0 = viewport.minY <= tolerance ? whole.minY : viewport.minY
+        let x1 = viewport.maxX >= size.width - tolerance ? whole.maxX : viewport.maxX
+        let y1 = viewport.maxY >= size.height - tolerance ? whole.maxY : viewport.maxY
+        return CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)
+    }
+
     /// What this scene shows of its texts and elements, when it is seen in space; nil otherwise.
     public var spaceReport: SpaceReport? {
         guard PlaneStage.draws(self), let space, let camera else { return nil }

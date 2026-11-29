@@ -740,6 +740,48 @@ struct PlanesTests {
         #expect(close(band, mixed), "\(band) against \(mixed)")
     }
 
+    @MainActor @Test func whileABackdropFillsTheAreaThePlanesAreDrawnIntoTheBandsAndNotCutAtThePicturesEdge() throws {
+        // The panel's card keeps the sheet's colour, and the shot frames only the disc, so the card runs past the picture's
+        // edges; in an area wider than the scene the bands beside the picture are the backdrop's, and the card is seen
+        // in them, not cut along the picture's edge, as a plane passing the edge during a tilt was.
+        let json = try Self.backdrop().setting("/elements/card/fill", .string("sheet"))
+            .setting("/parts/face", .string("disc")).setting("/shots/sky/frame", try JSONValue.parse(#"["face"]"#))
+        let e = try explainer(json)
+        let still = e.still(after: 2)
+        let palette = ExplainerStyle.standard.palette(dark: false)
+        let sky = try #require(still.camera?.backdrops.first?.ink).rgb(palette)
+        let area = CGSize(width: 1000, height: 300)
+        let (s, origin) = still.fit(in: area)
+        #expect(origin.x > 200, "the area has a band beside the picture: \(origin)")
+        // A point of the card in the right-hand band, where the picture shows the card.
+        let camera = try #require(still.camera)
+        let pose = camera.pose(in: try space(e))
+        let placement = try space(e).placement("sky")
+        let right = try #require(pose.project(placement.world(CGPoint(x: 950, y: 640))))
+        let band = CGPoint(x: origin.x + right.x * s, y: origin.y + right.y * s)
+        #expect(right.x > camera.viewport.maxX && band.x < area.width - 2, "the point is in the band: \(right), \(band)")
+        let seen = try pixel(still, dark: false, at: (Int(band.x), Int(band.y)), area: area)
+        #expect(close(seen, palette.sheet), "the card in the band: \(seen) against the sheet \(palette.sheet), not the sky \(sky)")
+        // The bands of an area that has none of the card are the backdrop's.
+        #expect(close(try pixel(still, dark: false, at: (2, 2), area: area), sky))
+    }
+
+    @Test func thePlanesAreDrawnOutToTheAreasEdgesOnlyWhileABackdropFillsItAndNotOverTheBandAtTheTop() throws {
+        let still = try explainer(try Self.backdrop()).still(after: 2)
+        let area = CGSize(width: 1000, height: 300)
+        let (s, origin) = still.fit(in: area)
+        let whole = CGRect(x: -origin.x / s, y: -origin.y / s, width: area.width / s, height: area.height / s)
+        #expect(still.picture(in: area) == whole)
+        // Without a backdrop the bands are the sheet's, and the picture is the viewport.
+        var bare = still
+        bare.camera?.backdrops = []
+        #expect(bare.picture(in: area) == bare.camera?.viewport)
+        // A viewport below a band kept for fixed elements keeps its top edge, and reaches the area's edges on the other sides.
+        var banded = still
+        banded.camera?.viewport = CGRect(x: 0, y: 120, width: still.size.width, height: still.size.height - 120)
+        #expect(banded.picture(in: area) == CGRect(x: whole.minX, y: 120, width: whole.width, height: whole.maxY - 120))
+    }
+
     @Test func aBackdropFadesInWithTheMoveAndOutWithTheNext() throws {
         let e = try explainer(try Self.backdrop())
         let look = try #require(e.resolved.steps.firstIndex { $0.name == "look" })

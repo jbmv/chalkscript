@@ -1054,7 +1054,10 @@ A shot's `backdrop` fills the whole drawing area the player gives the drawing wi
 role, in the appearance shown, behind every plane, the ground included. The area is the player's, not
 the picture's: where the picture is fitted into an area of another shape, the backdrop fills the bands
 beside or above and below it as well as the picture, and the band at the top of the layout (`band`). It
-is not dimmed, and fixed elements are drawn over it. While
+is not dimmed, and fixed elements are drawn over it. While a backdrop is drawn, the planes are drawn
+into the bands beside or above and below the picture as the camera sees them there, so that a plane
+that runs past the picture's edge, as a panel may during a tilt, is not cut along that edge in the
+middle of the backdrop; the band at the top of the layout keeps its edge. While
 the camera moves to a shot with a backdrop, that backdrop is drawn at the move's eased progress over
 the backdrop of the shot it leaves, if that has one; while it moves to a shot without one, the
 backdrop of the shot it leaves is drawn at what remains of the move; in either case the fade is over the
