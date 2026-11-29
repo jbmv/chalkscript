@@ -271,10 +271,10 @@ struct DocumentPane: View {
     }
 }
 
-/// Places the player above the document's notes and gives the notes what the player can spare:
-/// their own height where there is room for it, and less before the player would be shorter than
-/// `playerLeast` or than half the height the two share. The notes keep `notesLeast`, or their own
-/// height if that is less, so that what scrolls can be seen to be there.
+/// Places the player above the document's notes and gives the notes the height they ask for,
+/// which has a limit of its own, and less before the player would be shorter than `playerLeast`.
+/// The notes keep `notesLeast`, or their own height if that is less, so that what scrolls can be
+/// seen to be there.
 struct PlayerFirstLayout: Layout {
     let playerLeast: CGFloat
     let notesLeast: CGFloat
@@ -287,7 +287,7 @@ struct PlayerFirstLayout: Layout {
         guard subviews.count == 2 else { return }
         let notes = subviews[1]
         let wanted = notes.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil)).height
-        let spare = bounds.height - max(playerLeast, bounds.height / 2)
+        let spare = bounds.height - playerLeast
         let height = min(max(min(wanted, spare), min(wanted, notesLeast)), bounds.height)
         subviews[0].place(
             at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height - height))
@@ -297,21 +297,29 @@ struct PlayerFirstLayout: Layout {
     }
 }
 
-/// Below the player, the notices of changed colours and the findings, which scroll together in
-/// the height the player leaves them. The findings' heading stays in view while they scroll.
+/// Below the player, the notices of changed colours and the findings. Each has a height it does
+/// not exceed and scrolls within it, so together they take a known height from the player. When
+/// the window leaves less than that, the findings' list gives way before the notices do.
 struct DocumentNotes: View {
     let model: StudioModel
     let document: StudioDocument
 
+    /// The most height the notices take: one of them whole, and the first line of a second.
+    static let noticesMost: CGFloat = 120
+
     var body: some View {
         VStack(spacing: 0) {
             Divider()
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: .sectionHeaders) {
-                    OverrideNotices(model: model)
-                    FindingsPanel(model: model, document: document)
+            if !model.overrideNotices.isEmpty {
+                HeightUpTo(most: Self.noticesMost) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) { OverrideNotices(model: model) }
+                    }
                 }
+                .layoutPriority(1)
+                Divider()
             }
+            FindingsPanel(model: model, document: document)
         }
     }
 }

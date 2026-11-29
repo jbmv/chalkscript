@@ -3,36 +3,64 @@ import ChalkScriptStudioCore
 import SwiftUI
 
 /// The document's findings, each with its place: the line of the file and the JSON Pointer.
-/// Clicking one on a step plays that step. It is a section for a lazy stack in a scroll view,
-/// which sets the height: the heading, which opens and closes the list, and a row for each finding.
+/// Clicking one on a step plays that step. The heading says how many there are and opens and
+/// closes the list. The list is never taller than `listMost` and scrolls within that, so the
+/// panel takes the same room from the player however many findings there are.
 struct FindingsPanel: View {
     let model: StudioModel
     let document: StudioDocument
-    @State private var expanded = true
+    /// Whether the list is open. It is the app's, not a document's, and is kept between launches.
+    @AppStorage(FindingsPanel.expandedKey) private var expanded = true
+
+    static let expandedKey = "StudioFindingsExpanded"
+    /// The most height the list takes: a finding of two lines whole and most of a second, which
+    /// shows that there are more to scroll to. It is short enough that, in a window 780 points
+    /// wide and 1000 tall, the player stays taller than wide and keeps its line below the
+    /// drawing; left wider than tall, it would put the line beside a smaller drawing.
+    static let listMost: CGFloat = 100
 
     var body: some View {
-        Section {
-            if expanded {
-                ForEach(Array(document.findings.enumerated()), id: \.offset) { _, f in
-                    row(f)
-                    Divider()
+        VStack(spacing: 0) {
+            heading
+            if expanded && !document.findings.isEmpty {
+                Divider()
+                HeightUpTo(most: Self.listMost) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(document.findings.enumerated()), id: \.offset) { _, f in
+                                row(f)
+                                Divider()
+                            }
+                        }
+                    }
+                    .scrollIndicatorsFlash(onAppear: true)
                 }
             }
-        } header: {
-            Button { expanded.toggle() } label: {
-                HStack(spacing: 6) {
-                    Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
-                    Text(summary).font(.callout.weight(.medium))
-                    Spacer(minLength: 0)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            // Opaque, since the rows pass under the heading while it is held at the top.
-            .background(.background)
         }
+    }
+
+    @ViewBuilder private var heading: some View {
+        let label = HStack(spacing: 6) {
+            if !document.findings.isEmpty {
+                Image(systemName: expanded ? "chevron.down" : "chevron.right").font(.caption2)
+                    .frame(width: 10)
+            }
+            Text(summary).font(.callout.weight(.medium))
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        Group {
+            if document.findings.isEmpty {
+                label
+            } else {
+                Button { expanded.toggle() } label: { label }
+                    .buttonStyle(.plain)
+                    .help(expanded ? "Hide the findings" : "Show the findings")
+                    .accessibilityValue(expanded ? "Shown" : "Hidden")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
     }
 
     private var summary: String {
@@ -82,5 +110,22 @@ struct FindingsPanel: View {
         let parts = f.path.split(separator: "/", omittingEmptySubsequences: false)
         guard parts.count >= 3, parts[1] == "steps" else { return nil }
         return String(parts[2])
+    }
+}
+
+/// Gives its one view the height it asks for at the width offered, up to `most`, and no more
+/// than is offered. A scroll view inside it is as tall as what it holds until that is taller
+/// than `most`, and scrolls from there.
+struct HeightUpTo: Layout {
+    let most: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let view = subviews.first else { return .zero }
+        let own = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+        return CGSize(width: proposal.width ?? own.width, height: min(own.height, most, proposal.height ?? .infinity))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
