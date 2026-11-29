@@ -38,7 +38,7 @@ command -v tart > /dev/null || { echo "ui-tests-in-vm.sh: tart is needed (brew i
 
 guest() { tart exec "$vm" "$@"; }
 
-running() { tart list --format json | grep -q "\"Name\" *: *\"$vm\"[^}]*\"State\" *: *\"running\""; }
+running() { tart get "$vm" --format json 2> /dev/null | grep -q '"Running" *: *true'; }
 
 start() {
     running && return 0
@@ -58,7 +58,7 @@ stop() { running && tart stop "$vm" || true; }
 
 case "${1:-}" in
 setup)
-    tart clone "$image" "$vm"
+    tart get "$vm" > /dev/null 2>&1 || tart clone "$image" "$vm"
     # A third of this Mac's cores and a quarter of its memory, at most 6 and 8 GB, and a screen of
     # the size most Macs present, in points at twice the pixels.
     cpus=$(( $(sysctl -n hw.ncpu) / 3 )); [ "$cpus" -le 6 ] || cpus=6; [ "$cpus" -ge 2 ] || cpus=2
