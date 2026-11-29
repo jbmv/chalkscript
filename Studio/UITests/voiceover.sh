@@ -28,7 +28,7 @@ mkdir -p "$run/out"
 log="$run/out/voiceover.txt"
 : > "$log"
 hands="$run/voiceover-hands"
-swiftc -O -D VOICEOVER_HANDS UITests/voiceover-hands.swift -o "$hands" > "$run/voiceover-build.txt" 2>&1 \
+swiftc -O -parse-as-library -D VOICEOVER_HANDS UITests/voiceover-hands.swift -o "$hands" > "$run/voiceover-build.txt" 2>&1 \
     || { cat "$run/voiceover-build.txt" >&2; echo "voiceover.sh: the helper did not build" >&2; exit 65; }
 
 defaults write com.apple.VoiceOver4/default SCREnableAppleScript -bool YES

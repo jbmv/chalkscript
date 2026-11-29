@@ -16,7 +16,6 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-let args = CommandLine.arguments
 let source = CGEventSource(stateID: .hidSystemState)
 
 func post(_ key: CGKeyCode, down: Bool, flags: CGEventFlags) {
@@ -77,13 +76,19 @@ func allow() -> Int32 {
     return 1
 }
 
-switch args.count > 1 ? args[1] : "" {
-case "key" where args.count > 2:
-    press(CGKeyCode(Int(args[2])!), args.dropFirst(3))
-case "allow":
-    exit(allow())
-default:
-    FileHandle.standardError.write("usage: voiceover-hands key CODE [ctrl] [opt] [shift] [cmd] | allow\n".data(using: .utf8)!)
-    exit(64)
+@main
+enum VoiceOverHands {
+    static func main() {
+        let args = CommandLine.arguments
+        switch args.count > 1 ? args[1] : "" {
+        case "key" where args.count > 2:
+            press(CGKeyCode(Int(args[2])!), args.dropFirst(3))
+        case "allow":
+            exit(allow())
+        default:
+            FileHandle.standardError.write("usage: voiceover-hands key CODE [ctrl] [opt] [shift] [cmd] | allow\n".data(using: .utf8)!)
+            exit(64)
+        }
+    }
 }
 #endif
