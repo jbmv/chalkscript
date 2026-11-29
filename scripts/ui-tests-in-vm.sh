@@ -88,7 +88,8 @@ run)
     kept=$(sed -n 's/^run.sh: kept //p' "$work/last-run.txt" | tail -1)
     if [ -n "$kept" ]; then
         out="$work/results/$(date +%Y%m%d-%H%M%S)-$sha"
-        guest /bin/zsh -lc "mkdir -p \"$share/results\" && cp -R \"$kept\" \"$share/results/$(basename "$out")\" && rm -rf \"$kept\""
+        # The run's folder also holds the copies' sockets, which cannot be copied.
+        guest /bin/zsh -lc "find \"$kept\" -type s -delete; cp -R \"$kept\" \"$share/results/$(basename "$out")\" && rm -rf \"$kept\""
         echo "ui-tests-in-vm.sh: results in $out"
     fi
     echo "ui-tests-in-vm.sh: tested $sha in $vm; exit $status; $(( $(date +%s) - began )) s with the guest running"
