@@ -370,4 +370,114 @@ struct ShapedExplainer: Explainer {
         return out
     }
 }
+
+/// A document's do it with me as the window shows it (EXP-17): laid out and framed as
+/// `ShapedExplainer` lays out and frames the watched part, for the largest area of the previewed
+/// ratio inside the space the pane gives. A mark is made on the framed picture, so it is moved
+/// back into the document's own units before the document reads it.
+struct ShapedGuided: GuidedExplainer {
+    typealias State = GuidedDocument.State
+
+    /// The document as made, before it is laid out for an area.
+    let made: GuidedDocument
+    /// The document as laid out for the area used.
+    let shown: GuidedDocument
+    /// The watched part laid out for the same area, which frames the pictures; nil before an
+    /// area is given.
+    let frame: ShapedExplainer?
+    let ratio: Double?
+
+    init(_ made: GuidedDocument, ratio: Double?) {
+        self.made = made
+        self.shown = made
+        self.frame = nil
+        self.ratio = ratio
+    }
+
+    private init(made: GuidedDocument, shown: GuidedDocument, frame: ShapedExplainer?, ratio: Double?) {
+        self.made = made
+        self.shown = shown
+        self.frame = frame
+        self.ratio = ratio
+    }
+
+    func laidOut(for area: CGSize) -> ShapedGuided {
+        let target = ratio.map { Shapes.area(ratio: $0, inside: area) } ?? area
+        return ShapedGuided(
+            made: made, shown: made.laidOut(for: target),
+            frame: ShapedExplainer(made.explainer, ratio: ratio).laidOutExplainer(for: area) as? ShapedExplainer, ratio: ratio)
+    }
+
+    private func framed(_ scene: Scene) -> Scene { frame?.framed(scene) ?? scene }
+
+    private func framed(_ motion: Motion) -> Motion {
+        let picture = motion.picture
+        let frame = frame
+        return Motion(script: motion.script, cameraMoves: motion.cameraMoves) { t in
+            let scene = picture(t)
+            return frame?.framed(scene) ?? scene
+        }
+    }
+
+    private func framed(_ reaction: Reaction<State>) -> Reaction<State> {
+        var r = reaction
+        r.motion = reaction.motion.map(framed)
+        return r
+    }
+
+    /// `mark`, made on the framed picture of `state`, in the document's units. Under a camera the
+    /// frame moves the camera's viewport and a point is read through it, so nothing is moved;
+    /// otherwise the frame moves the picture by the margin it adds, which is taken off here.
+    private func unframed(_ mark: Mark, step: Int, _ state: State) -> Mark {
+        let scene = shown.picture(state, marking: step)
+        guard scene.camera == nil else { return mark }
+        let wide = framed(scene).size
+        let dx = (wide.width - scene.size.width) / 2, dy = (wide.height - scene.size.height) / 2
+        guard dx != 0 || dy != 0 else { return mark }
+        func back(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x - dx, y: p.y - dy) }
+        switch mark {
+        case let .tap(p): return .tap(back(p))
+        case let .stroke(points): return .stroke(points.map(back))
+        }
+    }
+
+    var guidedSteps: [GuidedStep] { shown.guidedSteps }
+    var start: State { shown.start }
+    func intro(_ part: GuidedPart) -> Line { shown.intro(part) }
+    func picture(_ state: State, marking step: Int?) -> Scene { framed(shown.picture(state, marking: step)) }
+
+    func watch(_ step: Int, from state: State) -> (state: State, motion: Motion) {
+        let played = shown.watch(step, from: state)
+        return (played.state, framed(played.motion))
+    }
+
+    func instruction(_ step: Int, _ state: State) -> Line { shown.instruction(step, state) }
+
+    func approach(_ step: Int, _ state: State) -> (state: State, motion: Motion)? {
+        shown.approach(step, state).map { ($0.state, framed($0.motion)) }
+    }
+
+    func begin(_ step: Int, _ state: State) -> Reaction<State> { framed(shown.begin(step, state)) }
+
+    func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State> {
+        framed(shown.read(unframed(mark, step: step, state), step: step, state))
+    }
+
+    /// A drag's handle for a screen reader. It is named by the document and moved by places of rest,
+    /// not by a point on the picture, so nothing is moved back; only the picture it leaves is framed.
+    func handle(_ step: Int, _ state: State) -> GuidedHandle? { shown.handle(step, state) }
+
+    func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State> {
+        framed(shown.moveHandle(by: places, step: step, state))
+    }
+
+    func checkHandle(_ step: Int, _ state: State) -> Reaction<State> { framed(shown.checkHandle(step, state)) }
+
+    func doneLines(_ step: Int, _ state: State) -> [Line] { shown.doneLines(step, state) }
+
+    var tryOne: (line: Line, scene: Scene) {
+        let t = shown.tryOne
+        return (t.line, framed(t.scene))
+    }
+}
 #endif

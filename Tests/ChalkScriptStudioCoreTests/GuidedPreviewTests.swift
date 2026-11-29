@@ -127,4 +127,44 @@ struct GuidedPreviewTests {
         #expect(missed.state.record == state.record)
         if case .miss = missed.note {} else { Issue.record("a tap in the margin above the group was not a miss") }
     }
+
+    /// A drag step of the clock offers its handle to a screen reader through the wrapper, as the
+    /// document does: named, valued as read, moved a place of rest at a time, and checked.
+    @Test func aDragStepOfTheClockOffersItsHandleThroughTheWrapper() throws {
+        let clock = MarkDragTests.clock
+        let document = try #require(ExplainerDocument.read(contentsOf: clock).document)
+        let made = try GuidedDocument(document: document, problem: ["hour": .number(8), "minute": .number(30)])
+        let shaped = ShapedGuided(made, ratio: 1.1).laidOut(for: CGSize(width: 500, height: 500))
+        let step = try #require(shaped.guidedSteps.firstIndex { $0.input == .drag })
+
+        var state = shaped.start
+        for k in 0..<step { state = shaped.watch(k, from: state).state }
+        // Before the step opens there is no handle.
+        #expect(shaped.handle(step, state) == nil)
+
+        state = shaped.begin(step, state).state
+        let handle = try #require(shaped.handle(step, state))
+        #expect(handle == made.handle(step, state))
+        #expect(handle.label == "the short hand")
+
+        // One place on is one hour on, and the same place the document reaches.
+        let moved = shaped.moveHandle(by: 1, step: step, state)
+        #expect(moved.state.record != state.record)
+        #expect(shaped.handle(step, moved.state)?.value != handle.value)
+        #expect(shaped.handle(step, moved.state) == made.handle(step, moved.state))
+        let back = shaped.moveHandle(by: -1, step: step, moved.state)
+        #expect(shaped.handle(step, back.state) == handle)
+
+        // Checked at the first place, which is not the right one, it is not done and the step stays open.
+        let checked = shaped.checkHandle(step, moved.state)
+        if case .hint = checked.note {} else { Issue.record("a handle checked short of the 8 did not hint") }
+        #expect(checked.state.record.steps["hour"]?.done == false && shaped.handle(step, checked.state) != nil)
+
+        // Seven places further on is the 8, and checking it there is right.
+        var at = moved.state
+        for _ in 0..<7 { at = shaped.moveHandle(by: 1, step: step, at).state }
+        #expect(shaped.handle(step, at)?.value == "pointing to the eight")
+        let right = shaped.checkHandle(step, at)
+        #expect(right.state.record.steps["hour"]?.done == true)
+    }
 }
