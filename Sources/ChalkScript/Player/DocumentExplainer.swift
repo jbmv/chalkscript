@@ -33,11 +33,22 @@ public struct DocumentExplainer: Explainer {
         document: ExplainerDocument, problem: [String: DocumentValue], wording: String? = nil, locale: String? = nil,
         playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil
     ) throws(DocumentRefusal) {
+        try self.init(document: document, problem: problem, wording: wording, locale: locale, playback: playback, area: area, guided: nil)
+    }
+
+    /// The document resolved as the public initialiser resolves it, and, with `guided`, for the
+    /// guided parts with what the viewer has done in do it with me (`GuidedDocument`).
+    init(
+        document: ExplainerDocument, problem: [String: DocumentValue], wording: String?, locale: String?, playback: DocumentPlayback,
+        area: CGSize?, guided: GuidedRecord?
+    ) throws(DocumentRefusal) {
         let use = area.map { document.areaUse(for: $0) }
         let laidOutFor = use?.used
-        let resolved = try document.resolve(problem: problem, wording: wording, locale: locale, playback: playback, area: laidOutFor)
+        let resolved = try document.resolve(
+            problem: problem, wording: wording, locale: locale, playback: playback, area: laidOutFor, guided: guided)
         let r = Resolver(
             document, problem: problem, layout: resolved.layout, area: laidOutFor, wording: resolved.wording, locale: resolved.locale, playback: playback)
+        r.guided = guided
         do {
             film = try DocumentFilm(resolved, resolver: r)
         } catch {

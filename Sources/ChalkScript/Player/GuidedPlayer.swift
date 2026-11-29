@@ -727,9 +727,9 @@ public final class GuidedPlayer {
         }
     }
 
-    /// Applies a reaction to step `k`. The one a step opens with (`opening`) holds the learner's
-    /// marks until its motion has played, so nothing the learner draws lands while the pieces
-    /// gather or the camera moves.
+    /// Applies a reaction to step `k`. The one a step opens with (`opening`), and any whose motion
+    /// moves the camera, holds the learner's marks until its motion has played, so nothing the
+    /// learner draws lands while the pieces gather or the camera moves (EXP-18).
     private func apply(_ r: AnyReaction, step k: Int, opening: Bool = false) {
         let my = token
         if r.interrupts { runner.silence() }
@@ -755,7 +755,7 @@ public final class GuidedPlayer {
         if r.finished { blocked = true }
         if let motion = r.motion {
             mainMotion = true
-            if opening { settling = true }
+            if opening || !motion.cameraMoves.isEmpty { settling = true }
             runner.play(motion) { [weak self] in
                 guard let self, self.token == my else { return }
                 self.settling = false
