@@ -85,6 +85,10 @@ struct ResolvedAct: Sendable {
         var now: Double
         /// Whether `now` is right.
         var right: Bool
+        /// The handle's name and its value at `now`, as said to a person using a screen reader;
+        /// nil where the entry cannot be filled.
+        var label: Line?
+        var reads: Line?
     }
 
     struct Miss: Sendable {
@@ -248,8 +252,13 @@ extension Resolver {
         } else {
             right = false
         }
+        func entry(_ key: String) -> Line? {
+            guard let name = o[key]?.string else { return nil }
+            return (try? fill(name, at: ap + "/" + key))?.line
+        }
         return ResolvedAct.Dragging(
-            value: name, lo: lo, hi: hi, wrap: wrap, snap: snap, handles: handles, to: to, began: began ?? now, now: now, right: right)
+            value: name, lo: lo, hi: hi, wrap: wrap, snap: snap, handles: handles, to: to, began: began ?? now, now: now, right: right,
+            label: entry("label"), reads: entry("reads"))
     }
 
     /// The step the viewer does, as far as `record` holds (section 15.3): its opening, what each right
@@ -771,6 +780,37 @@ public struct GuidedDocument: GuidedExplainer {
         }
     }
 
+    // MARK: a drag without a touch (section 15.9)
+
+    /// The step's act and drag while the viewer may move its handle, and how much of the step has played.
+    private func open(_ step: Int, _ state: State) -> (e: DocumentExplainer, act: ResolvedAct, spec: ResolvedAct.Dragging, played: Int)? {
+        guard state.step == step, let n = state.played, let record = state.record.steps[name(step)], !record.done else { return nil }
+        let e = played(state.record)
+        guard let act = e.resolved.steps[step].act, let spec = act.drag else { return nil }
+        return (e, act, spec, n)
+    }
+
+    public func handle(_ step: Int, _ state: State) -> GuidedHandle? {
+        guard let (_, _, spec, _) = open(step, state), let label = spec.label, let reads = spec.reads else { return nil }
+        return GuidedHandle(label: label.spoken ?? label.display, value: reads.spoken ?? reads.display)
+    }
+
+    /// The handle goes to the place of rest `places` on from where it is, and stays there unchecked, so
+    /// that the places passed on the way to the right one are not misses.
+    public func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State> {
+        guard state.hold == nil, let (_, _, spec, _) = open(step, state) else { return .ignored(state) }
+        var s = state
+        s.record.steps[name(step)]?.value = DragRule.snapped(
+            spec.now + Double(places) * spec.snap, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap)
+        return Reaction(s, note: .clear)
+    }
+
+    public func checkHandle(_ step: Int, _ state: State) -> Reaction<State> {
+        guard state.hold == nil, let (e, _, spec, n) = open(step, state) else { return .ignored(state) }
+        let stay = glide(e, step, at: time(e, step, n), spec.value, from: spec.now, to: spec.now)
+        return judge(spec.now, after: stay, state: state, step: step, e, spec, played: n)
+    }
+
     // MARK: a drag (section 15.9)
 
     /// What a touch at `p` takes hold of: the instance of the handle nearest it within `pad` of what is
@@ -830,7 +870,14 @@ public struct GuidedDocument: GuidedExplainer {
         // The handle goes to the place it is let go at, where it was before if that is where it was taken.
         let glide = glide(e, step, at: at, spec.value, from: raw, to: value)
         if DragRule.same(value, hold.from, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) { return Reaction(s, motion: glide) }
+        return judge(value, after: glide, state: s, step: step, e, spec, played: n)
+    }
 
+    /// The handle is left at `value`, a place of rest, once `glide` has taken it there: `right` is checked,
+    /// and the step ends, or a hint or a miss is said.
+    func judge(
+        _ value: Double, after glide: Motion, state s: State, step: Int, _ e: DocumentExplainer, _ spec: ResolvedAct.Dragging, played n: Int
+    ) -> Reaction<State> {
         let key = name(step)
         var r = s
         r.record.steps[key]?.value = value

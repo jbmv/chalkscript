@@ -593,6 +593,28 @@ public final class GuidedPlayer {
         apply(lesson.read(drag, step: k), step: k)
     }
 
+    /// What the step the learner is doing moves by a drag, for a person who does not drag: an app
+    /// offers it to a screen reader as an element that is adjusted and then activated.
+    public var handle: GuidedHandle? {
+        guard part == .doWithMe, case let .doing(k) = phase, lesson.steps(part)[k].input == .drag else { return nil }
+        return lesson.handle(k)
+    }
+
+    /// Moves the handle `places` places of rest on, or back when negative. Nothing is checked.
+    public func moveHandle(by places: Int) {
+        guard readsMarks, touch == nil, handle != nil, case let .doing(k) = phase else { return }
+        if runner.running && mainMotion { runner.finishNow(sayingRest: true) }
+        apply(lesson.moveHandle(by: places, step: k), step: k)
+    }
+
+    /// Checks the handle where it is, which stands in for letting go of it.
+    public func checkHandle() {
+        guard readsMarks, touch == nil, handle != nil, case let .doing(k) = phase else { return }
+        lastMarkAt = clock()
+        if runner.running && mainMotion { runner.finishNow(sayingRest: true) }
+        apply(lesson.checkHandle(k), step: k)
+    }
+
     private var takesDrags: Bool {
         if case .whatIf = phase { return true }
         guard case let .doing(k) = phase else { return false }
@@ -914,6 +936,9 @@ protocol LessonEngine: AnyObject {
     func begin(_ step: Int) -> AnyReaction
     func read(_ mark: Mark, step: Int) -> AnyReaction
     func read(_ drag: Drag, step: Int) -> AnyReaction
+    func handle(_ step: Int) -> GuidedHandle?
+    func moveHandle(by places: Int, step: Int) -> AnyReaction
+    func checkHandle(_ step: Int) -> AnyReaction
     func working(marking: Int) -> Scene
     func commit(_ step: Int)
     func hasWhy(_ step: Int) -> Bool
@@ -1045,6 +1070,18 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
     func read(_ drag: Drag, step: Int) -> AnyReaction {
         workingStep = step
         return erase(e.read(drag, step: step, workingState ?? state(before: step)))
+    }
+
+    func handle(_ step: Int) -> GuidedHandle? { e.handle(step, workingStep == step ? workingState ?? state(before: step) : state(before: step)) }
+
+    func moveHandle(by places: Int, step: Int) -> AnyReaction {
+        workingStep = step
+        return erase(e.moveHandle(by: places, step: step, workingState ?? state(before: step)))
+    }
+
+    func checkHandle(_ step: Int) -> AnyReaction {
+        workingStep = step
+        return erase(e.checkHandle(step, workingState ?? state(before: step)))
     }
 
     func working(marking: Int) -> Scene { e.picture(workingState ?? state(before: marking), marking: marking) }
