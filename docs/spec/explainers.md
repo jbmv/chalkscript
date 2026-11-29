@@ -251,20 +251,20 @@ The learner's version runs in parts: watch (this requirement), do it with me (EX
 
 status: draft
 
-After watching, the learner carries out the method on a second problem of the same kind. Each step's line says what to do, and the learner makes that step's marks on the drawing. Show me plays the step instead. The part runs on without a Next control. Support fades backward: at first the learner makes only the last step's marks, and on each return makes one step more.
+After watching, the learner carries out the method on a second problem of the same kind. Each step's line says what to do, and the learner makes that step's marks on the drawing. Show me plays the step instead. The part runs on without a Next control. Which steps the learner does is the app's choice from those the document allows, and without a choice the learner does every step that can be done. Backward fading is one policy an app may choose: the app counts the times the learner has done the explainer, at first the learner makes only the last step's marks, and on each return makes one step more.
 
-**Why:** worked examples that fade backward improve near transfer (Renkl, Atkinson and colleagues 2000 to 2003). Manipulatives help when the activity is guided (Carbonneau, Marley and Selig 2013).
+**Why:** manipulatives help when the activity is guided (Carbonneau, Marley and Selig 2013). The ground for backward fading is that worked examples that fade backward improve near transfer (Renkl, Atkinson and colleagues 2000 to 2003). It is a policy and not a rule of the player because it supposes an app whose learners return to the same explainer and that counts those returns, which holds for some apps and not for others.
 
 **Acceptance:**
 - A step the learner does waits for the learner's marks, or for Show me.
 - The instruction is heard before the learner can act. Marks made while it is being said are ignored.
 - A mark is read against the drawing: a stroke across a piece crosses it out, and a touch counts it. No handwriting is recognised.
 - A wrong mark is met with a kind line and a count together. There is no mark or sound of failure. After a second miss, Show me is offered in the line.
-- Which steps the learner does is computed from how many times the learner has done the explainer. The app keeps that count.
+- The learner does the steps the app chooses from those the document allows. An app that makes no choice has the learner do every step that can be done.
 - With Reduce Motion on, Show me shows the finished picture.
-- An agent that writes a step the learner does can make a tap or a stroke in it, on a chosen problem and at a chosen number of visits, and is told what the step made of it: the target taken or the kind of miss, with the nearest target and what the mark lacked, the line said, what plays, the tally and whether the step is done.
+- An agent that writes a step the learner does can make a tap or a stroke in it, on a chosen problem and with a chosen policy for the steps the learner does, and is told what the step made of it: the target taken or the kind of miss, with the nearest target and what the mark lacked, the line said, what plays, the tally and whether the step is done.
 
-*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes the count as `fading`. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes, taps and drags, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3). `GuidedTrial` opens one such step and reads marks made without a view, for the studio's `mark` tool, and the reader reports what can be known of a tap or a stroke act before any mark (section 15.11 of the format's reference).
+*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes its choice as a `LearnerSteps`: `.every`, the default, or `.fading(visit:)` for backward fading at a visit the app has counted. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes, taps and drags, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3). `GuidedTrial` opens one such step and reads marks made without a view, for the studio's `mark` tool, and the reader reports what can be known of a tap or a stroke act before any mark (section 15.11 of the format's reference).
 
 ## EXP-15. What if?: the learner changes the picture toward a few goals
 

@@ -4,7 +4,7 @@ import Testing
 @testable import ChalkScript
 @testable import ChalkScriptStudioCore
 
-/// The window's preview of do it with me (EXP-14): the part, the visit, and a mark made on a
+/// The window's preview of do it with me (EXP-14): the part, the steps the learner does, and a mark made on a
 /// framed picture.
 @MainActor
 struct GuidedPreviewTests {
@@ -47,33 +47,38 @@ struct GuidedPreviewTests {
         #expect(model.guided == nil)
     }
 
-    @Test func theVisitChoosesTheStepsTheLearnerDoesFromTheLastBack() throws {
+    @Test func theLearnerDoesEveryStepUntilFadingIsChosen() throws {
         let project = try project()
         let model = try openModel(project)
         model.select("subtraction")
         model.setProblem(["a": .number(54), "b": .number(26)], for: "subtraction")
         model.setPart(.doWithMe)
-        #expect(model.shownVisit == 1)
-        #expect(model.learnerSteps == ["count"])
+        #expect(model.shownLearnerSteps == .every)
+        #expect(model.stepsLearnerDoes == ["trade", "takeOnes", "takeTens", "count"])
+        #expect(model.stepsLearnerDoes == model.doableSteps)
+        #expect(model.guided?.doSet.count == 4)
+
+        model.setLearnerSteps(.fading(visit: 1))
+        #expect(model.stepsLearnerDoes == ["count"])
         #expect(model.guided?.doSet.count == 1)
 
-        model.setVisit(3)
-        #expect(model.learnerSteps == ["takeOnes", "takeTens", "count"])
+        model.setLearnerSteps(.fading(visit: 3))
+        #expect(model.stepsLearnerDoes == ["takeOnes", "takeTens", "count"])
         let names = try #require(model.guided?.steps.map(\.id))
         #expect(model.guided?.doSet.sorted().map { names[$0] } == ["takeOnes", "takeTens", "count"])
         #expect(model.guided?.phase == .ready)
 
         // A visit past the last that differs is shown as that one.
-        model.setVisit(9)
-        #expect(model.shownVisit == 4)
-        #expect(model.learnerSteps == model.doableSteps)
+        model.setLearnerSteps(.fading(visit: 9))
+        #expect(model.shownLearnerSteps == .fading(visit: 4))
+        #expect(model.stepsLearnerDoes == model.doableSteps)
 
-        // The visit is the window's: another document is shown in its watched part with it kept.
+        // The choice is the window's: another document is shown in its watched part with it kept.
         model.select("equal-groups")
         #expect(model.part == .watch)
         #expect(model.guided == nil)
-        #expect(model.visit == 9)
-        #expect(model.shownVisit == 1)
+        #expect(model.learnerSteps == .fading(visit: 9))
+        #expect(model.shownLearnerSteps == .fading(visit: 1))
     }
 
     @Test func aDocumentWithoutAnActSaysWhyItHasNoDoItWithMe() throws {

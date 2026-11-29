@@ -33,10 +33,11 @@ public struct GuidedTrial: Sendable {
     public struct Opening: Sendable {
         public var step: String
         public var problem: [String: DocumentValue]
-        public var visit: Int
-        /// The first visit at which the viewer does this step.
+        /// Which steps the viewer does.
+        public var learnerSteps: LearnerSteps
+        /// The first visit at which backward fading has the viewer do this step.
         public var firstVisit: Int
-        /// The steps the viewer does at this visit and make marks before this one.
+        /// The steps the viewer does that make marks before this one.
         public var earlier: [String]
         public var input: String
         public var instruction: Line
@@ -99,10 +100,10 @@ public struct GuidedTrial: Sendable {
     var finger: CGPoint?
 
     /// Opens step `name` for the viewer on `problem`, with the steps the viewer does before it done
-    /// right, as at visit `visit` (the viewer does that many of the last steps that have an `act`).
-    /// - Parameter visit: nil is the first visit at which the viewer does this step.
+    /// right. `learnerSteps` chooses the steps the viewer does from those that have an `act`, and a
+    /// choice that leaves `name` to be watched is refused.
     public static func open(
-        document: ExplainerDocument, problem: [String: DocumentValue], step name: String, visit: Int? = nil,
+        document: ExplainerDocument, problem: [String: DocumentValue], step name: String, learnerSteps: LearnerSteps = .every,
         wording: String? = nil, locale: String? = nil
     ) throws(Refusal) -> GuidedTrial {
         let g: GuidedDocument
@@ -124,16 +125,18 @@ public struct GuidedTrial: Sendable {
                 + " Give it an act with input tap, stroke or drag to have the viewer mark it.")
         }
         let firstVisit = doable.filter { $0 >= k }.count
-        let at = visit ?? firstVisit
-        guard at >= firstVisit else {
-            let done = doable.suffix(at).map { names[$0] }
-            throw Refusal(message: "At visit \(at) the viewer does only \(done.joined(separator: ", ")); \(name) is watched until visit \(firstVisit), when the viewer does it and every step with an act after it.")
+        let does = learnerSteps.chosen(from: doable)
+        guard does.contains(k) else {
+            let done = does.map { names[$0] }
+            var at = ""
+            if case let .fading(visit) = learnerSteps { at = " at visit \(visit)" }
+            throw Refusal(message: "With fading\(at) the viewer does only \(done.joined(separator: ", ")); \(name) is watched until visit \(firstVisit), when the viewer does it and every step with an act after it. Without fading the viewer does every step with an act.")
         }
         // The steps the viewer does before this one are done right, as the right-path check does them.
         var record = GuidedRecord()
         var earlier: [String] = []
         do {
-            for j in doable.suffix(at) where j < k {
+            for j in does where j < k {
                 record.steps[names[j]] = StepRecord()
                 guard let act = try g.resolution(record).resolved.steps[j].act else { continue }
                 record.steps[names[j]] = GuidedDocument.rightMarks(act)
@@ -147,7 +150,7 @@ public struct GuidedTrial: Sendable {
             throw Refusal(message: "The step \(name) cannot be opened for the viewer.")
         }
         let opening = Opening(
-            step: name, problem: g.problem, visit: at, firstVisit: firstVisit, earlier: earlier,
+            step: name, problem: g.problem, learnerSteps: learnerSteps, firstVisit: firstVisit, earlier: earlier,
             input: act.input.rawValue, instruction: act.instruction, opens: begun.motion?.said ?? [],
             targets: act.targets.compactMap { t in act.bounds[t].map { Target(id: t.description, box: $0) } },
             need: act.need, many: act.many, order: act.order.map { $0.map(\.description) }, pad: act.pad, tally: act.tally,

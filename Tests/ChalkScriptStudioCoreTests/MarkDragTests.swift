@@ -10,8 +10,8 @@ import Testing
 struct MarkDragTests {
     static let clock = repository.appendingPathComponent("Tests/ChalkScriptStudioCoreTests/Fixtures/clock-oclock-half-past.explainer")
 
-    func mark(_ model: StudioModel, _ step: String, _ marks: String, visit: Int? = nil, problem: String = #"{"hour":8,"minute":30}"#) throws -> StudioReply {
-        let v = visit.map { ",\"visit\":\($0)" } ?? ""
+    func mark(_ model: StudioModel, _ step: String, _ marks: String, fading: Int? = nil, problem: String = #"{"hour":8,"minute":30}"#) throws -> StudioReply {
+        let v = fading.map { ",\"fading\":\($0)" } ?? ""
         return model.respond(
             to: Studio.Method.mark,
             params: try params(#"{"doc":"clock-oclock-half-past","step":"\#(step)","problem":\#(problem),"marks":\#(marks)\#(v)}"#),
@@ -34,7 +34,7 @@ struct MarkDragTests {
         let r = try #require(try mark(model, "hour", #"[{"drag":{"on":"hourHand","to":480}}]"#).result)
         let lines = marks(.result(r))
         #expect(r["done"]?.bool == true)
-        #expect(lines[0] == "step hour of clock-oclock-half-past, on hour = 8, minute = 30, at visit 2")
+        #expect(lines[0] == "step hour of clock-oclock-half-past, on hour = 8, minute = 30, the viewer doing every step with an act")
         #expect(lines[1].hasPrefix("asks for a drag saying \"Turn the short hand round to the 8.\"; the handle is hourHand, which it moves by changing t 0 to 720, a range that wraps round, snapping to 60 (12 places of rest)"), "\(lines[1])")
         #expect(lines[2] == "right is t 480, where the step's set goes; the step opens at t 0")
         #expect(lines[3] == "the handle is named \"the short hand\", and reads \"pointing to the 12\" as the step opens")
@@ -148,9 +148,9 @@ struct MarkDragTests {
     @Test func aStepAfterAnEarlierDragIsOpenedWithTheEarlierOneDoneRight() throws {
         let (project, model) = try clock()
         defer { withExtendedLifetime(project) {} }
-        // The viewer does the hour at visit 2, so the half step opens with the short hand at the 8.
-        let text = text(try mark(model, "half", #"[{"drag":{"to":510}}]"#, visit: 2))
-        #expect(text.hasPrefix("step half of clock-oclock-half-past, on hour = 8, minute = 30, at visit 2 (the viewer first does it at visit 1); steps done right before it: hour"), "\(text)")
+        // With fading at visit 2 the viewer does the hour, so the half step opens with the short hand at the 8.
+        let text = text(try mark(model, "half", #"[{"drag":{"to":510}}]"#, fading: 2))
+        #expect(text.hasPrefix("step half of clock-oclock-half-past, on hour = 8, minute = 30, with fading at visit 2 (the viewer first does it at visit 1); steps done right before it: hour"), "\(text)")
         #expect(text.contains("right is t 510, where the step's set goes; the step opens at t 480"))
         #expect(text.contains("  let go at t 510: right"))
     }

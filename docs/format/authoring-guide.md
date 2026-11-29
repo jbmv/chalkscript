@@ -48,7 +48,7 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
-- `mark {doc, step, marks, problem?, visit?}`: makes taps, strokes and drags in a step that has an `act`, as a
+- `mark {doc, step, marks, problem?, fading?}`: makes taps, strokes and drags in a step that has an `act`, as a
   viewer would, and says what the step did with each (topics `acts` and `drag`). It plays nothing in the window.
 - `guide {topic?}`: this guide.
 
@@ -870,9 +870,9 @@ Check an act with `mark` before telling the person it is done; no one can make t
 `mark {doc, step, marks}` opens the step as the learner meets it, makes each mark of `marks` in order,
 and answers in text:
 
-- The first lines are the step as the learner meets it: the problem, the visit, the instruction,
-  `need`, each target with its box (`x y width height` in the drawing's units, the same units as
-  `show`'s `bounds`), and each `misses` key.
+- The first lines are the step as the learner meets it: the problem, the steps the learner does, the
+  instruction, `need`, each target with its box (`x y width height` in the drawing's units, the same
+  units as `show`'s `bounds`), and each `misses` key.
 - For each mark: `took` the targets it names, or `missed as '<kind>'` with the line the note says, or
   `ignored` for a mark on a target already taken. A mark that took nothing says which target is nearest
   and why it was not taken: how far outside `pad` a tap was, or that a stroke ran too short inside the
@@ -890,9 +890,10 @@ make a mark for each key of `misses` and read the line it says; make a mark on n
 nearest target it names; make a mark of the wrong input; and, for a stroke that takes several, one
 that takes too many. A wrong answer in the account means the act or the mark is wrong: change the
 act (the targets, `need`, `pad`, `order` or `misses`) or the mark, and ask again. `problem` is the
-problem do it with me is played on, and `visit` says how many of the last steps with an act the learner
-does; a step done by the learner at visit 1 is done at every later visit, and the steps before it that
-the learner also does are done right first.
+problem do it with me is played on. Which steps the learner does is the playing app's choice: without
+`fading` the learner does every step with an act, and the steps before the one marked are done right
+first. `fading` is for a player that fades support backward over a learner's returns: it is the visit,
+from 1, and at visit n the learner does the last n steps with an act and watches the rest.
 
 A step with `act` has `check` findings too: a `touch` warning for a target too small to take or two
 tap targets that overlap, and an `eval` warning for a `need` the targets cannot meet and a `misses`
@@ -978,8 +979,8 @@ differently, and whether the step is done.
 To check an act: turn the handle to the right value and read what plays; for each key of `misses` make the touch
 that is that miss and read the line it says (a `place` miss at a place next to the right one, a `short` hint
 part way, a touch on another instance, a tap, a touch beside the handle); adjust and activate the handle and see
-that `reads` is said for each place and `done` is true at the right one; and check the step at the visit where the
-learner does it and at a later visit, with `visit`, since a later step starts from the value the learner left. A
+that `reads` is said for each place and `done` is true at the right one; and check a later step too, since it
+starts from the value the learner left (with `fading`, a step can be opened with the steps before it watched). A
 line that names the wrong place, a `short` that never appears, or a `nothing` that says "took" means the act or
 the drag is wrong: change `snap`, `pad`, `right` or the `misses` lines, or the drag, and ask again.
 

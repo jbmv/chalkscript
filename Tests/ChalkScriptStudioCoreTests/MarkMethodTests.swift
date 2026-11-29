@@ -19,7 +19,7 @@ struct MarkMethodTests {
         let text = try #require(r["text"]?.string)
         #expect(r["done"]?.bool == true)
         let lines = text.split(separator: "\n").map(String.init)
-        #expect(lines[0] == "step trade of subtraction, on a = 54, b = 26, at visit 4")
+        #expect(lines[0] == "step trade of subtraction, on a = 54, b = 26, the viewer doing every step with an act")
         #expect(lines[1].hasPrefix("asks for a stroke saying \"") && lines[1].contains("needs 1 of 5 targets"))
         #expect(lines.contains { $0.hasPrefix("targets, x y width height in the drawing's units: ten[0] ") })
         #expect(lines.contains { $0.hasPrefix("misses: tap says \"") && $0.contains("one + boxed (") })
@@ -34,7 +34,7 @@ struct MarkMethodTests {
         let project = try TemporaryProject()
         let model = try openModel(project)
         let r = try #require(try mark(model, #"""
-            {"doc":"subtraction","step":"takeTens","problem":{"a":54,"b":26},
+            {"doc":"subtraction","step":"takeTens","problem":{"a":54,"b":26},"fading":2,
              "marks":[{"tap":"ten[0]"},{"stroke":[[0,0],[0,10]]},{"stroke":"ten[0]"}]}
             """#).result)
         let text = try #require(r["text"]?.string)
@@ -47,11 +47,11 @@ struct MarkMethodTests {
         #expect(r["done"]?.bool == false)
     }
 
-    @Test func theVisitChoosesWhatTheViewerDoesBeforeTheStep() throws {
+    @Test func fadingAtAVisitChoosesWhatTheViewerDoesBeforeTheStep() throws {
         let project = try TemporaryProject()
         let model = try openModel(project)
-        let text = try #require(try mark(model, #"{"doc":"subtraction","step":"takeTens","problem":{"a":54,"b":26},"visit":3,"marks":[{"stroke":"ten[0]"}]}"#).result?["text"]?.string)
-        #expect(text.hasPrefix("step takeTens of subtraction, on a = 54, b = 26, at visit 3 (the viewer first does it at visit 2); steps done right before it: takeOnes"), "\(text)")
+        let text = try #require(try mark(model, #"{"doc":"subtraction","step":"takeTens","problem":{"a":54,"b":26},"fading":3,"marks":[{"stroke":"ten[0]"}]}"#).result?["text"]?.string)
+        #expect(text.hasPrefix("step takeTens of subtraction, on a = 54, b = 26, with fading at visit 3 (the viewer first does it at visit 2); steps done right before it: takeOnes"), "\(text)")
     }
 
     @Test func withoutAProblemItIsTheOneDoItWithMeIsPlayedOnForTheWindowsProblem() throws {
@@ -72,7 +72,7 @@ struct MarkMethodTests {
         #expect(noAct.errorCode == Studio.ErrorCode.failed && noAct.errorMessage?.contains("has no act") == true)
         let lacking = try mark(model, #"{"doc":"subtraction","step":"enough","problem":{"a":54,"b":26},"marks":[{"tap":[1,2]}]}"#)
         #expect(lacking.errorCode == Studio.ErrorCode.noStep && lacking.errorMessage?.contains("show, short, trade") == true)
-        let visit = try mark(model, #"{"doc":"subtraction","step":"trade","problem":{"a":54,"b":26},"visit":1,"marks":[{"tap":[1,2]}]}"#)
+        let visit = try mark(model, #"{"doc":"subtraction","step":"trade","problem":{"a":54,"b":26},"fading":1,"marks":[{"tap":[1,2]}]}"#)
         #expect(visit.errorCode == Studio.ErrorCode.failed && visit.errorMessage?.contains("visit 4") == true)
         let unknown = try mark(model, #"{"doc":"subtraction","step":"trade","problem":{"a":54,"b":26},"marks":[{"tap":"nothing[3]"}]}"#)
         #expect(unknown.errorCode == Studio.ErrorCode.failed && unknown.errorMessage?.contains("nothing[3] is not a target of trade") == true)
@@ -80,7 +80,7 @@ struct MarkMethodTests {
         #expect(outside.errorCode == Studio.ErrorCode.failed && outside.errorMessage?.contains("outside subtraction's parameters") == true)
         #expect(try mark(model, #"{"doc":"subtraction","step":"trade","marks":[{"tap":3}]}"#).errorCode == Studio.RPCError.invalidParams)
         #expect(try mark(model, #"{"doc":"subtraction","step":"trade","marks":[]}"#).errorCode == Studio.RPCError.invalidParams)
-        #expect(try mark(model, #"{"doc":"subtraction","step":"trade","visit":0,"marks":[{"tap":[1,2]}]}"#).errorCode == Studio.RPCError.invalidParams)
+        #expect(try mark(model, #"{"doc":"subtraction","step":"trade","fading":0,"marks":[{"tap":[1,2]}]}"#).errorCode == Studio.RPCError.invalidParams)
         #expect(try mark(model, #"{"doc":"nothing","step":"trade","marks":[{"tap":[1,2]}]}"#).errorCode == Studio.ErrorCode.noDocument)
     }
 

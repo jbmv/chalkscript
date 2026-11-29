@@ -9,10 +9,10 @@ import Testing
 
 @MainActor
 struct GuidedPlayerTests {
-    func make(fading: Int = .max, whatIf: Bool = true) -> (GuidedPlayer, RecordingVoice) {
+    func make(learnerSteps: LearnerSteps = .every, whatIf: Bool = true) -> (GuidedPlayer, RecordingVoice) {
         let voice = RecordingVoice()
         let player = GuidedPlayer(
-            lesson: BarExplainer.lesson(whatIf: whatIf), voice: voice, labels: Fixture.guidedLabels, fading: fading,
+            lesson: BarExplainer.lesson(whatIf: whatIf), voice: voice, labels: Fixture.guidedLabels, learnerSteps: learnerSteps,
             drivesItself: false)
         return (player, voice)
     }
@@ -80,14 +80,24 @@ struct GuidedPlayerTests {
         #expect(p.phase == .paused(3) && p.scene.element("counted") != nil)
     }
 
+    @Test func theLearnerDoesEveryDoableStepUnlessTheAppChoosesOtherwise() {
+        let p = GuidedPlayer(lesson: BarExplainer.lesson(whatIf: false), voice: RecordingVoice(), labels: Fixture.guidedLabels, drivesItself: false)
+        #expect(p.learnerSteps == .every)
+        #expect(p.doSet == [1, 2, 3])
+        #expect(LearnerSteps.every.chosen(from: ["a", "b", "c"]) == ["a", "b", "c"])
+        #expect(LearnerSteps.fading(visit: 2).chosen(from: ["a", "b", "c"]) == ["b", "c"])
+        #expect(LearnerSteps.fading(visit: 0).chosen(from: ["a", "b", "c"]) == ["c"], "a visit below 1 is the first")
+        #expect(LearnerSteps.fading(visit: 7).chosen(from: ["a", "b", "c"]) == ["a", "b", "c"])
+    }
+
     @Test func fadingRunsBackward() {
-        #expect(make(fading: 1).0.doSet == [3], "first time: only the last doable step")
-        #expect(make(fading: 2).0.doSet == [2, 3])
+        #expect(make(learnerSteps: .fading(visit: 1)).0.doSet == [3], "first time: only the last doable step")
+        #expect(make(learnerSteps: .fading(visit: 2)).0.doSet == [2, 3])
         #expect(make().0.doSet == [1, 2, 3])
     }
 
     @Test func doItWithMeWaitsForTheInstructionThenReadsMarks() {
-        let (p, v) = make(fading: 3)
+        let (p, v) = make(learnerSteps: .fading(visit: 3))
         watchAll(p, v)
         p.primary()
         #expect(p.part == .doWithMe && p.phase == .ready && p.primaryControl == .start)
@@ -126,7 +136,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func againInTheBeatReplaysTheStepAndWatchKeepsNext() {
-        let (p, v) = make(fading: 1)
+        let (p, v) = make(learnerSteps: .fading(visit: 1))
         p.primary()
         p.settle(v)
         #expect(p.phase == .paused(0) && p.primaryControl == .next, "watch keeps Next (EXP-8)")
@@ -142,7 +152,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func theBeatHoldsWithReduceMotion() {
-        let (p, v) = make(fading: 1)
+        let (p, v) = make(learnerSteps: .fading(visit: 1))
         p.reduceMotion = true
         p.jump(to: .doWithMe)
         p.primary()
@@ -154,7 +164,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func touchesAreReadAsTapsOrStrokes() {
-        let (p, v) = make(fading: 3)
+        let (p, v) = make(learnerSteps: .fading(visit: 3))
         watchAll(p, v)
         p.primary()
         p.primary()
@@ -177,7 +187,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func aDragStepReadsDrags() {
-        let (p, v) = make(fading: 2)
+        let (p, v) = make(learnerSteps: .fading(visit: 2))
         watchAll(p, v)
         p.primary()
         p.primary()
@@ -198,7 +208,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func showMePlaysTheStepAsWatched() {
-        let (p, v) = make(fading: 1)
+        let (p, v) = make(learnerSteps: .fading(visit: 1))
         watchAll(p, v)
         p.primary()
         for _ in 0..<3 {
@@ -308,7 +318,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func withoutWhatIfDoItWithMeGoesOnToTryOne() {
-        let (p, v) = make(fading: 1, whatIf: false)
+        let (p, v) = make(learnerSteps: .fading(visit: 1), whatIf: false)
         #expect(p.parts == [.watch, .doWithMe, .tryOne])
         watchAll(p, v)
         p.primary()
@@ -348,7 +358,7 @@ struct GuidedPlayerTests {
     }
 
     @Test func aStepJumpInDoItWithMeWaitsForTheChildsMarks() {
-        let (p, v) = make(fading: 3)
+        let (p, v) = make(learnerSteps: .fading(visit: 3))
         p.jump(to: .doWithMe)
         #expect(p.part == .doWithMe && p.phase == .ready)
         p.jump(toStep: 3)

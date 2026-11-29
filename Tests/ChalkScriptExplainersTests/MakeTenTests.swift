@@ -329,7 +329,7 @@ struct MakeTenTests {
         // A problem whose do-it-with-me problem moves more than one dot.
         let watched = MakeTenProblem.all.first { $0.isomorph(1).need >= 2 }!
         let lesson = MakeTenExplainer.lesson(watching: watched, wording: MakeTenFixture.wording())
-        let player = GuidedPlayer(lesson: lesson, voice: voice, labels: Fixture.guidedLabels, fading: 2, drivesItself: false)
+        let player = GuidedPlayer(lesson: lesson, voice: voice, labels: Fixture.guidedLabels, learnerSteps: .fading(visit: 2), drivesItself: false)
         player.jump(to: .doWithMe)
         let p = lesson.doWithMe.problem
         player.primary()

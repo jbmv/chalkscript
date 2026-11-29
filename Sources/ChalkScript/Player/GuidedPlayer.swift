@@ -63,14 +63,32 @@ public struct InkStroke: Equatable, Sendable, Identifiable {
     public var fadingSince: Double?
 }
 
+/// Which of the steps a learner can do the learner does in do it with me. It is the app's choice
+/// (EXP-14); the document says only which steps can be done.
+public enum LearnerSteps: Sendable, Hashable {
+    /// Every step that can be done.
+    case every
+    /// Backward fading: the last `visit` of them, so that a learner who returns does one step more
+    /// each time, from the last step back. A visit below 1 is taken as 1.
+    case fading(visit: Int)
+
+    /// The steps chosen from `doable`, which is in the order played.
+    public func chosen<Step>(from doable: [Step]) -> [Step] {
+        switch self {
+        case .every: doable
+        case let .fading(visit): Array(doable.suffix(max(1, visit)))
+        }
+    }
+}
+
 /// The child version's player (EXP-8, EXP-14, EXP-15, EXP-16): watch, do it with me, the
 /// optional What if?, and try one, on a `GuidedLesson`'s three problems.
 ///
 /// - Watch plays the steps as `ExplainerPlayer` does: Watch, then each step's motion and line,
 ///   paused until Next or a tap on the drawing; Again replays the paused step, or goes back one
 ///   while a step plays. A step that counts aloud says its line before it moves (EXP-10).
-/// - Do it with me: the learner makes the marks of the last `fading` doable steps (backward
-///   fading, EXP-14) and watches the rest. It runs on by itself, with no Next: a step
+/// - Do it with me: the learner makes the marks of the doable steps that `learnerSteps` chooses
+///   (EXP-14) and watches the rest. It runs on by itself, with no Next: a step
 ///   the learner watches plays straight into the next after a short beat (`beat`), and so does a
 ///   step the learner has done, once its line has been said. A step the learner does says its
 ///   instruction first, and marks made while it is said are ignored; then each mark is read by
@@ -130,9 +148,8 @@ public final class GuidedPlayer {
     public let labels: GuidedLabels
     /// The palm rule for the controls (EXP-17): fed by the touches on the drawing.
     public let palm = PalmGuard()
-    /// How many of the do-it-with-me problem's doable steps the learner does, counted from the last
-    /// (EXP-14). The app computes it from how many times the learner has done this explainer.
-    public let fading: Int
+    /// Which of the do-it-with-me problem's doable steps the learner does (EXP-14).
+    public let learnerSteps: LearnerSteps
 
     public private(set) var part: GuidedPart = .watch
     public private(set) var phase: Phase = .ready
@@ -190,14 +207,13 @@ public final class GuidedPlayer {
     /// the learner's marks wait for it, so the camera has landed before the learner acts (EXP-18).
     private var settling = false
 
-    /// `fading` is how many doable steps the learner does; more than there are means all.
     public init<E: GuidedExplainer>(
-        lesson: GuidedLesson<E>, voice: any ExplainerVoice, labels: GuidedLabels, fading: Int = .max,
+        lesson: GuidedLesson<E>, voice: any ExplainerVoice, labels: GuidedLabels, learnerSteps: LearnerSteps = .every,
         reduceMotion: Bool = false, drivesItself: Bool = true
     ) {
         self.lesson = Lesson(lesson)
         self.labels = labels
-        self.fading = max(1, fading)
+        self.learnerSteps = learnerSteps
         self.runner = MotionRunner(voice: voice, drivesItself: drivesItself)
         let started = ContinuousClock.now
         self.clock = {
@@ -316,10 +332,10 @@ public final class GuidedPlayer {
     /// Whether step `step` of the part playing is one the learner does.
     public func learnerDoes(_ step: Int) -> Bool { part == .doWithMe && doSet.contains(step) }
 
-    /// The do-it-with-me steps the learner does: the last `fading` doable ones (EXP-14).
+    /// The do-it-with-me steps the learner does: those `learnerSteps` chooses of the doable ones.
     public var doSet: Set<Int> {
         let doable = lesson.steps(.doWithMe).enumerated().filter(\.element.doable).map(\.offset)
-        return Set(doable.suffix(fading))
+        return Set(learnerSteps.chosen(from: doable))
     }
 
     public var dots: [Dot] {

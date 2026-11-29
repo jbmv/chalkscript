@@ -136,16 +136,19 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   document is first shown in Watch, and an agent's `show` returns the window to Watch. The
   choice is the window's: it changes nothing in the document and is not one of Edit > Undo's
   steps. The code is `StudioModel.setPart(_:)` and `StudioModel.guided`.
-- **Visit.** An app counts the times a learner has done an explainer, and support fades
-  backward by that count (EXP-14): on the first visit the learner does only the last of the
-  steps a learner can do, and on each return one step more. The stepper labelled "Visit",
-  beside Part, stands in for the count. On visit 2 the learner does the last two such steps
-  and watches the rest. The dots of the steps the learner does are ringed in the player, and
-  the stepper's help names them. The stepper stops at the number of steps a learner can do
-  in the problem shown, since a later visit is the same. Changing the visit starts the part
-  again. The visit is available while Do it with me is chosen. It is the window's: it is
-  kept from one document to the next, is not kept from one launch to the next, and is saved
-  to no document. The code is `StudioModel.setVisit(_:)`, which gives the player its `fading`.
+- **Learner does.** Which steps the learner does is the choice of the app that plays the
+  explainer, from the steps the document allows (EXP-14). The menu labelled "Learner does",
+  beside Part, stands in for that choice. "Every step", the default, has the learner do each
+  step a learner can do. The entries "Fading, visit 1" and after are for an author whose
+  player fades support backward: such an app counts the times a learner has done the
+  explainer, and on visit 1 the learner does only the last of those steps, on visit 2 the
+  last two, and so on, watching the rest. The dots of the steps the learner does are ringed
+  in the player, and the menu's help names them. The menu offers as many visits as the
+  problem shown has steps a learner can do, since a later visit is the same. Changing the
+  choice starts the part again. The menu is available while Do it with me is chosen. The
+  choice is the window's: it is kept from one document to the next, is not kept from one
+  launch to the next, and is saved to no document. The code is
+  `StudioModel.setLearnerSteps(_:)`, which gives the player its `learnerSteps`.
 - **The learner's screen in a short window.** The learner's screen is arranged by the
   package's own rules, as the watched one is (EXP-17), and the studio adds none. Its column,
   where it is narrower than 340 points, needs 451 points of height, which the player has not
@@ -358,11 +361,11 @@ Both edit the open project, so run it against a temporary folder: the app's laun
 `-StudioProjectFolder` and `-StudioSocketPath` open a folder and listen on a socket of your choice
 without changing the app's saved settings. In a Debug build, the launch argument
 `-StudioPreviewAppearance` with `light` or `dark` starts the preview in that appearance, for a
-session that cannot click the control, and `-StudioPart doWithMe` and `-StudioVisit 2` start
-with that part and that visit. In a Debug build, the distributed notification
+session that cannot click the control, and `-StudioPart doWithMe` and `-StudioFading 2` start
+with that part and with fading at that visit. In a Debug build, the distributed notification
 `org.chalkscript.studio.arrangement` with `automatic`, `captionBelow` or `captionBeside` as its
 object chooses the arrangement, and `org.chalkscript.studio.windowSize` with a width and a height
-in points as its object, such as `660 720`, sets the window's size, or its least size if that is
+in points as its object, such as `660 748`, sets the window's size, or its least size if that is
 larger. `org.chalkscript.studio.mouse` uses the mouse in the window, for a session that has
 none: its object is `click 398 480`, a press and a release at a point, or
 `drag 398 440 398 680`, a press at the first point, a drag to the second and a release there,

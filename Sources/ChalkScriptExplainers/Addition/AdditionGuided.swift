@@ -4,7 +4,7 @@ import Foundation
 
 /// Addition's child version (EXP-14): watch, do it with me, try one.
 ///
-/// The learner does four steps, the last ones first as fading runs backward:
+/// There are four steps the learner can do:
 /// - add ones: each touch on the ones side draws the next one in its place, and its count is
 ///   said, counting on; once all are drawn, a pencil loop goes round all the ones and how many
 ///   there are is said (do it with me has no separate check step).

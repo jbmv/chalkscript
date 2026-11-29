@@ -14,11 +14,11 @@ struct DocumentGuidedTests {
     static let groups = DocumentFixture.values(("a", 3), ("b", 4))
 
     func make(
-        _ doc: ExplainerDocument = DocumentFixture.subtraction, _ problem: Problem = Self.subtraction, fading: Int = .max, area: CGSize? = nil
+        _ doc: ExplainerDocument = DocumentFixture.subtraction, _ problem: Problem = Self.subtraction, learnerSteps: LearnerSteps = .every, area: CGSize? = nil
     ) throws -> (GuidedPlayer, RecordingVoice, GuidedDocument) {
         let lesson = try GuidedDocument.lesson(document: doc, watching: problem, area: area)
         let voice = RecordingVoice()
-        let player = GuidedPlayer(lesson: lesson, voice: voice, labels: Fixture.guidedLabels, fading: fading, drivesItself: false)
+        let player = GuidedPlayer(lesson: lesson, voice: voice, labels: Fixture.guidedLabels, learnerSteps: learnerSteps, drivesItself: false)
         player.jump(to: .doWithMe)
         return (player, voice, lesson.doWithMe)
     }
@@ -211,7 +211,7 @@ struct DocumentGuidedTests {
     // MARK: misses, Show me and the rules of a mark
 
     @Test func aSecondMissOffersShowMeAndShowMePlaysTheStep() throws {
-        let (p, v, g) = try make(fading: 1)
+        let (p, v, g) = try make(learnerSteps: .fading(visit: 1))
         reach(p, v, 5)
         let cone = box(g, "cone", 0)
         p.mark(.stroke([CGPoint(x: cone.minX, y: cone.midY), CGPoint(x: cone.maxX + 40, y: cone.midY)]))
@@ -230,7 +230,7 @@ struct DocumentGuidedTests {
     }
 
     @Test func aStrokeAndATapAreReadAsSection153Says() throws {
-        let (p, v, g) = try make(fading: 4)
+        let (p, v, g) = try make(learnerSteps: .fading(visit: 4))
         reach(p, v, 2)
         let ten = box(g, "ten", 3)
         // Less of the line inside the ten than 0.6 of its width: it takes nothing.
@@ -259,7 +259,7 @@ struct DocumentGuidedTests {
     /// while a line is said, not only while a motion runs.
     @Test func anInstructionSaidWithNoMotionEndsWithTheEstimatedVoice() throws {
         let lesson = try GuidedDocument.lesson(document: DocumentFixture.equalGroups, watching: Self.groups, area: nil)
-        let p = GuidedPlayer(lesson: lesson, voice: EstimatedVoice(), labels: Fixture.guidedLabels, fading: .max, drivesItself: false)
+        let p = GuidedPlayer(lesson: lesson, voice: EstimatedVoice(), labels: Fixture.guidedLabels, learnerSteps: .every, drivesItself: false)
         p.jump(to: .doWithMe)
         p.primary()
         var frames = 0
@@ -281,7 +281,7 @@ struct DocumentGuidedTests {
     /// passes while the instruction is said, and the step opens.
     @Test func anInstructionSaidWithNoMotionEndsWhenThePlayerDrivesItself() async throws {
         let lesson = try GuidedDocument.lesson(document: DocumentFixture.equalGroups, watching: Self.groups, area: nil)
-        let p = GuidedPlayer(lesson: lesson, voice: EstimatedVoice(), labels: Fixture.guidedLabels, fading: .max, drivesItself: true)
+        let p = GuidedPlayer(lesson: lesson, voice: EstimatedVoice(), labels: Fixture.guidedLabels, learnerSteps: .every, drivesItself: true)
         p.jump(to: .doWithMe)
         p.jump(toStep: 2)
         #expect(p.phase == .doing(2) && p.listening && !p.moving)
@@ -383,11 +383,18 @@ struct DocumentGuidedTests {
 
     // MARK: fading over visits (EXP-14)
 
-    @Test func theVisitCountFadesBackward() throws {
-        // The app passes how many times the viewer has done the explainer; on the first visit the
-        // viewer does the last step, and one more on each visit, until they do all four.
+    @Test func theViewerDoesEveryStepWithAnActByDefault() throws {
+        let g = try GuidedDocument(document: DocumentFixture.subtraction, problem: Self.subtraction)
+        let lesson = GuidedLesson(watch: g, doWithMe: g, tryOne: g)
+        let p = GuidedPlayer(lesson: lesson, voice: RecordingVoice(), labels: Fixture.guidedLabels, drivesItself: false)
+        #expect(p.doSet == [2, 3, 4, 5])
+    }
+
+    @Test func fadingAtAVisitFadesBackward() throws {
+        // An app that fades passes the visit; on the first the viewer does the last step, and one
+        // more on each visit, until they do all four.
         for (visit, does) in [(1, [5]), (2, [4, 5]), (4, [2, 3, 4, 5]), (6, [2, 3, 4, 5])] {
-            let (p, v, _) = try make(fading: visit)
+            let (p, v, _) = try make(learnerSteps: .fading(visit: visit))
             #expect(p.doSet == Set(does), "visit \(visit)")
             #expect(p.dots.map(\.learnerDoes) == (0..<6).map { does.contains($0) })
             // The steps before the first the viewer does play by themselves.
@@ -399,7 +406,7 @@ struct DocumentGuidedTests {
     // MARK: the camera
 
     @Test func inTheTallLayoutMarksWaitForTheCameraToLand() throws {
-        let (p, v, _) = try make(fading: 1, area: CGSize(width: 480, height: 800))
+        let (p, v, _) = try make(learnerSteps: .fading(visit: 1), area: CGSize(width: 480, height: 800))
         p.primary()
         runOn(p, v, to: .doing(5))
         v.finish()
@@ -440,7 +447,7 @@ struct DocumentGuidedTests {
     @Test func walkthrough() throws {
         var out: [String] = []
         for visit in 1...4 {
-            let (p, v, g) = try make(fading: visit)
+            let (p, v, g) = try make(learnerSteps: .fading(visit: visit))
             let names = p.steps.map(\.id)
             let problem = g.problem.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: ", ")
             out.append("visit \(visit), on \(problem): the viewer does \(p.doSet.sorted().map { names[$0] }.joined(separator: ", "))")

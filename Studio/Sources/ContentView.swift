@@ -32,8 +32,9 @@ struct ContentView: View {
         .sheet(isPresented: $showsConnect) { ConnectView(model: model) }
         .sheet(isPresented: Bindable(delegate.newDocument).isShown) { NewDocumentSheet(model: model) }
         // The least in which the document's pane is whole beside the sidebar at its ideal width,
-        // and in which the player has its least height above the first of the notes.
-        .frame(minWidth: 660, minHeight: 720)
+        // and in which the player has its least height above the first of the notes, under an
+        // options bar whose part, wording and playback take three rows.
+        .frame(minWidth: 660, minHeight: 748)
         .onAppear {
             model.undoManager = undoManager
             model.speakingVoice = { SystemVoice(locale: $0) }
@@ -42,9 +43,10 @@ struct ContentView: View {
             // The launch argument `-StudioReduceMotion YES` starts with Reduce Motion ticked, for a
             // session that cannot click the control.
             if UserDefaults.standard.bool(forKey: "StudioReduceMotion") { model.setReduceMotion(true) }
-            // `-StudioVisit 2` and `-StudioPart doWithMe` start with that visit and that part.
-            let visit = UserDefaults.standard.integer(forKey: "StudioVisit")
-            if visit > 0 { model.setVisit(visit) }
+            // `-StudioFading 2` and `-StudioPart doWithMe` start with fading at that visit and
+            // with that part.
+            let visit = UserDefaults.standard.integer(forKey: "StudioFading")
+            if visit > 0 { model.setLearnerSteps(.fading(visit: visit)) }
             if let part = UserDefaults.standard.string(forKey: "StudioPart").flatMap(PreviewPart.init(rawValue:)) { model.setPart(part) }
             #endif
         }
@@ -73,7 +75,7 @@ struct ContentView: View {
     }
 
     /// In a debug build, another process may set the window's size by posting the distributed
-    /// notification below with the width and the height in points as its object ("660 720"), for
+    /// notification below with the width and the height in points as its object ("660 748"), for
     /// a session that cannot drag the window's edge. A size under the window's least gives the
     /// least.
     static let windowSizeRequest = debugRequest("windowSize")

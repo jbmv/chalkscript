@@ -55,8 +55,8 @@ final class SystemVoice: ExplainerVoice {
 }
 
 /// The app's one synthesizer. Every player has its own `SystemVoice`, and a player is replaced
-/// whenever the problem or the visit is changed, so the voices share the synthesizer and a voice stops only
-/// what it said itself.
+/// whenever the problem or the steps the learner does are changed, so the voices share the
+/// synthesizer and a voice stops only what it said itself.
 @MainActor
 private final class Speaker: NSObject, AVSpeechSynthesizerDelegate {
     static let shared = Speaker()

@@ -471,14 +471,14 @@ change the document.
 | `step` | yes | A step of the document with an `act`, as the problem has it. The marks of a tap or a stroke are read by a step with that input, and the marks of a drag by a step whose input is `drag`. |
 | `marks` | yes | One to 24 marks, made in order on one opening of the step. A mark is an object with one key. `tap`: a point `[x, y]` in the drawing's units, or the name of an instance such as `ten[0]`, whose middle is tapped. `stroke`: a path `[[x, y], ...]` of two points or more, or the name of one instance, which is crossed along its longer side, or an array of names, which a line through their middles crosses. An instance named must be a target of the step or one a `misses` selection holds. For a step with a drag the marks are those below. |
 | `problem` | no | The problem do it with me is played on, as `step.show` takes one. Without it, the problem the format reference's section 5.5 picks for the problem the window plays. |
-| `visit` | no | A whole number from 1: the viewer does that many of the last steps that have an `act`. Without it, the first visit at which the viewer does `step`. |
+| `fading` | no | Which steps the viewer does, as an app that fades support backward chooses them: a visit, a whole number from 1, at which the viewer does that many of the last steps that have an `act`. Without it, the viewer does every step that has an `act`. |
 
 | Result | Required | Holds |
 |---|---|---|
 | `text` | yes | The account, below. |
 | `done` | yes | Whether the step is done after the last mark. |
 
-The account's first lines say how the step meets the viewer: the step, the problem and the visit; what
+The account's first lines say how the step meets the viewer: the step, the problem and which steps the viewer does; what
 it asks for and its instruction; `need` and the number of targets, `pad`, `order` and `tally`; what it
 says as it opens; each target and its bounds as `x y width height` in the drawing's units; and each
 `misses` key. Then, for each mark: what it was, with the points used; whether it took the targets it
@@ -523,7 +523,7 @@ what it says as it opens; where a drag on the handle takes hold; and each `misse
 A step that the problem does not have is error `5`; a step with no act, a tap or a stroke made on a step with a
 drag (and the reverse), a handle that is not one of the step's, a value outside the range, an `adjust` or an
 `activate` while a touch is held, a `release` with none held, a
-`visit` before the step is done by the viewer, an instance whose place is not known, a problem outside
+`fading` visit before the step is done by the viewer, an instance whose place is not known, a problem outside
 the parameters' ranges, and a document that do it with me cannot be played on are error `6`, each with
 a message that says what to change. Errors: `2`, `3`, `5`, `6`, `-32602`. Adding the marks of a drag does not
 change the method or the protocol's version (section 4).

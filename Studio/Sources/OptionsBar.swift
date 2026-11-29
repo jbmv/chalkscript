@@ -3,7 +3,7 @@ import ChalkScriptStudioCore
 import SwiftUI
 
 /// The problem the document is played with, chosen from its samples or typed within its
-/// parameters, the part previewed and, for do it with me, the visit (EXP-14), the wording,
+/// parameters, the part previewed and, for do it with me, which steps the learner does (EXP-14), the wording,
 /// language and playback, whether each step is shown as Reduce Motion
 /// shows it, and whether lines are spoken; then, grouped
 /// apart as view-only, the area the drawing is previewed at, the appearance it is previewed in and
@@ -112,7 +112,7 @@ struct OptionsBar: View {
     /// Whether the window is playing the shown document's do it with me.
     private var doingWithMe: Bool { model.guided != nil }
 
-    /// The part previewed and, beside it, the visit that do it with me is previewed as; or, for
+    /// The part previewed and, beside it, which steps the learner does in do it with me; or, for
     /// a document that cannot play do it with me, the part's control disabled beside the reason.
     /// They stay together when the row wraps.
     private var partControls: some View {
@@ -132,26 +132,31 @@ struct OptionsBar: View {
                     .foregroundStyle(.secondary)
                     .help(unavailable.detail)
             } else if model.player != nil {
-                // A document that cannot be played says so in the pane, and has no visit.
-                visitControl
+                // A document that cannot be played says so in the pane, and has no steps to choose.
+                learnerStepsMenu
             }
         }
         .fixedSize()
     }
 
-    /// The visit that do it with me is previewed as, which stands in for the count an app keeps
-    /// (EXP-14): the window's, saved to no document. Which steps the learner does on it is shown
-    /// by the rings round the player's dots and said in the help; the row has no room for it in
-    /// the window's least width.
-    private var visitControl: some View {
+    /// Which steps the learner does in do it with me, standing in for the choice an app makes
+    /// (EXP-14): the window's, saved to no document. The steps chosen are shown by the rings round
+    /// the player's dots and named in the help; the row has no room for them in the window's
+    /// least width.
+    private var learnerStepsMenu: some View {
         let steps = model.doableSteps
-        let does = model.learnerSteps
+        let does = model.stepsLearnerDoes
         let rest = does.count == steps.count ? "" : " and watches the rest"
-        return Stepper(value: Binding(get: { model.shownVisit }, set: { model.setVisit($0) }), in: 1...max(1, steps.count)) {
-            Text("Visit \(model.shownVisit)").monospacedDigit()
+        return Picker("Learner does", selection: Binding(get: { model.shownLearnerSteps }, set: { model.setLearnerSteps($0) })) {
+            Text("Every step").tag(LearnerSteps.every)
+            Divider()
+            ForEach(1...max(1, steps.count), id: \.self) { visit in
+                Text("Fading, visit \(visit)").tag(LearnerSteps.fading(visit: visit))
+            }
         }
+        .fixedSize()
         .disabled(!doingWithMe)
-        .help("An app counts the times a learner has done an explainer, and on each return the learner does one step more, from the last step back. This stands in for that count. On visit \(model.shownVisit) the learner does \(Self.list(does))\(rest); the dots of those steps are ringed. Of this problem's steps a learner can do \(Self.list(steps)), so visit \(steps.count) is the last that differs. Changing it starts the part again. It is the window's and is saved to no document.")
+        .help("Which steps the learner does is the choice of the app that plays the explainer, from the steps the document allows; this stands in for that choice. Every step is the default. Fading is one policy an app may use: the app counts the times a learner has done the explainer, and on the first visit the learner does only the last step, then one step more on each return, from the last step back. Now the learner does \(Self.list(does))\(rest); the dots of those steps are ringed. Of this problem's steps a learner can do \(Self.list(steps)), so visit \(steps.count) is the last that differs. Changing it starts the part again. It is the window's and is saved to no document.")
     }
 
     /// "count", "takeTens and count", "takeOnes, takeTens and count".

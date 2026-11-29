@@ -5,7 +5,7 @@ import Foundation
 /// Three cards' child version (EXP-14, EXP-16): watch, do it with me, try one, with Why? on the
 /// too-many step.
 ///
-/// The learner does two steps, the last first as fading runs backward:
+/// There are two steps the learner can do:
 /// - add: a tap lifts a card that is down and lowers one that is up; the equation above follows
 ///   every tap and the new total is said, cutting off the one before (EXP-10). Once all five are
 ///   up, the first written line is written.

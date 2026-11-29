@@ -4,7 +4,7 @@ import Foundation
 
 /// Subtraction's child version (EXP-14): watch, do it with me, try one.
 ///
-/// The learner does four steps, the last ones first as fading runs backward:
+/// There are four steps the learner can do:
 /// - trade: a line through any whole ten breaks it; the ten's ones then travel into the box.
 /// - take ones, take tens: a line across a piece crosses it out, and one line may cross several,
 ///   up to the number still to take away; the learner's own line stays, in take-away's colour.
