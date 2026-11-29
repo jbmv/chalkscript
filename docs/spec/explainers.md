@@ -196,6 +196,7 @@ An explainer may show its drawing through a camera. Each step names a shot, and 
 - A shot of the whole drawing dims nothing. An element whose bounds contain the shot's region is not dimmed. The problem is never dimmed.
 - Touches are read through the camera, in the drawing's units, on the flat drawing: a step whose shot is tilted or on a plane has no `act`.
 - Where the learner marks a piece, the piece and its margin are a target at least 44 points across at the moment of asking.
+- The reader warns (`touch`) of a target of a tap or a stroke whose size with its `pad`, as the camera draws it where the learner marks, is under 44 points at the narrowest shape the document is made for, and of tap targets that overlap.
 - No mark is read until the camera has landed. A touch on the drawing holds any camera move until it lifts.
 - With Reduce Motion on, the camera cuts to each shot.
 - A plane is placed by the ground point its drawing's origin stands at, its height, the direction it faces, its tilt from lying flat to upright, and its scale. An element without `plane` lies on the ground, which is the drawing as it is without the capability. A document without the capability is drawn exactly as it was.
@@ -261,8 +262,9 @@ After watching, the learner carries out the method on a second problem of the sa
 - A wrong mark is met with a kind line and a count together. There is no mark or sound of failure. After a second miss, Show me is offered in the line.
 - Which steps the learner does is computed from how many times the learner has done the explainer. The app keeps that count.
 - With Reduce Motion on, Show me shows the finished picture.
+- An agent that writes a step the learner does can make a tap or a stroke in it, on a chosen problem and at a chosen number of visits, and is told what the step made of it: the target taken or the kind of miss, with the nearest target and what the mark lacked, the line said, what plays, the tally and whether the step is done.
 
-*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes the count as `fading`. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes and taps, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3).
+*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes the count as `fading`. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes and taps, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3). `GuidedTrial` opens one such step and reads marks made without a view, for the studio's `mark` tool, and the reader reports what can be known of a tap or a stroke act before any mark (section 15.11 of the format's reference).
 
 ## EXP-15. What if?: the learner changes the picture toward a few goals
 

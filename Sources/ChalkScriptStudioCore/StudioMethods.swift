@@ -88,17 +88,7 @@ extension StudioModel {
             let name = try Self.string(params, "doc")
             let step = try Self.string(params, "step", required: false)
             var problem: [String: DocumentValue]?
-            if let p = params["problem"] {
-                guard let o = p.object else { throw MethodError(code: Studio.RPCError.invalidParams, "problem must be an object of parameter values.") }
-                var values: [String: DocumentValue] = [:]
-                for m in o.members {
-                    guard let j = Bridge.doc(m.value), let v = DocumentValue(json: j) else {
-                        throw MethodError(code: Studio.RPCError.invalidParams, "The value of \(m.key) must be a number, true, false or a string.")
-                    }
-                    values[m.key] = v
-                }
-                problem = values
-            }
+            if let p = params["problem"] { problem = try Self.problemValues(p) }
             let wantsImage: Bool
             switch params["image"] {
             case nil: wantsImage = false
@@ -255,6 +245,49 @@ extension StudioModel {
             note("show \(name) \(shown.step)", client: client)
             return .object(reply)
 
+        case Studio.Method.mark:
+            let name = try Self.string(params, "doc")
+            let step = try Self.string(params, "step")
+            guard let list = params["marks"]?.array, (1...Self.markLimit).contains(list.count) else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "marks must list from one to \(Self.markLimit) marks, each {\"tap\": ...} or {\"stroke\": ...}.")
+            }
+            var aims: [GuidedTrial.Aim] = []
+            for m in list { aims.append(try Self.aim(m)) }
+            var visit: Int?
+            if let v = params["visit"] {
+                guard let n = v.int, n >= 1 else { throw MethodError(code: Studio.RPCError.invalidParams, "visit must be a whole number from 1.") }
+                visit = n
+            }
+            let d = try existing(name)
+            guard let doc = d.document else { throw MethodError.unreadable(d) }
+            // Without a problem, the one do it with me is played on for the problem the window plays.
+            let problem: [String: DocumentValue]
+            if let given = params["problem"] {
+                problem = try Self.problemValues(given)
+                let outside = doc.check(problem: problem)
+                guard outside.isEmpty else {
+                    throw MethodError(code: Studio.ErrorCode.failed,
+                                      "The problem is outside \(name)'s parameters: " + outside.map(\.message).joined(separator: "; ") + ".")
+                }
+            } else {
+                problem = doc.problemsOfKind(self.problem(for: name)).doWithMe
+            }
+            var lines: [String] = []
+            var done = false
+            do throws(GuidedTrial.Refusal) {
+                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, visit: visit)
+                lines = MarkAccount.opening(trial.opening, in: name)
+                for (k, aim) in aims.enumerated() {
+                    let made = try trial.make(aim)
+                    lines += MarkAccount.attempt(k + 1, made, of: trial.opening.need)
+                }
+                done = trial.finished
+            } catch {
+                throw MethodError(code: error.noStep ? Studio.ErrorCode.noStep : Studio.ErrorCode.failed, error.message)
+            }
+            note("mark \(name) \(step)", client: client)
+            return .object(["text": .string(lines.joined(separator: "\n")), "done": .bool(done)])
+
         case Studio.Method.create:
             let title = try Self.string(params, "title")
             let name = try Self.string(params, "name", required: false)
@@ -281,6 +314,50 @@ extension StudioModel {
         default:
             throw MethodError(code: Studio.RPCError.methodNotFound, "ChalkScript Studio has no method \(method).")
         }
+    }
+
+    /// The most marks one call makes.
+    static let markLimit = 24
+
+    /// A problem as the wire gives it: an object of numbers, truth values and strings.
+    private static func problemValues(_ p: WireJSON) throws(MethodError) -> [String: DocumentValue] {
+        guard let o = p.object else { throw MethodError(code: Studio.RPCError.invalidParams, "problem must be an object of parameter values.") }
+        var values: [String: DocumentValue] = [:]
+        for m in o.members {
+            guard let j = Bridge.doc(m.value), let v = DocumentValue(json: j) else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "The value of \(m.key) must be a number, true, false or a string.")
+            }
+            values[m.key] = v
+        }
+        return values
+    }
+
+    /// A mark of the `mark` call: `{"tap": [x, y]}`, `{"tap": "ten[0]"}`, `{"stroke": [[x, y], ...]}`,
+    /// `{"stroke": "ten[0]"}` or `{"stroke": ["one[1]", "one[2]"]}`.
+    private static func aim(_ mark: WireJSON) throws(MethodError) -> GuidedTrial.Aim {
+        let bad = MethodError(
+            code: Studio.RPCError.invalidParams,
+            "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units.")
+        guard let o = mark.object, o.members.count == 1 else { throw bad }
+        func point(_ v: WireJSON) -> CGPoint? {
+            guard let p = v.array, p.count == 2, let x = p[0].double, let y = p[1].double, x.isFinite, y.isFinite else { return nil }
+            return CGPoint(x: x, y: y)
+        }
+        if let tap = o["tap"] {
+            if let name = tap.string, !name.isEmpty { return .tapOn(name) }
+            guard let p = point(tap) else { throw bad }
+            return .tap(p)
+        }
+        if let stroke = o["stroke"] {
+            if let name = stroke.string, !name.isEmpty { return .strokeOn([name]) }
+            guard let list = stroke.array, !list.isEmpty else { throw bad }
+            let names = list.compactMap(\.string).filter { !$0.isEmpty }
+            if names.count == list.count { return .strokeOn(names) }
+            let points = list.compactMap(point)
+            guard points.count == list.count, points.count >= 2 else { throw bad }
+            return .stroke(points)
+        }
+        throw bad
     }
 
     private static func rounded(_ x: Double, _ places: Double) -> ChalkScriptMCP.JSONValue {

@@ -55,6 +55,8 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
     {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
+    {"name":"mark","description":"Make taps and strokes in a step of a document's do it with me; see what the step did with each: target taken or the miss, line said, tally, done. A mark is {tap|stroke: [x,y], a path, or instances such as ten[0]}.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"visit":{"type":"integer","minimum":1}},"required":["doc","step","marks"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. name names it, from copies one. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
     {"name":"guide","description":"Read the authoring guide to the explainer format and how to edit it. Without a topic, its list of topics.",
@@ -132,6 +134,25 @@ public enum HelperTools {
                 params["doc"] = try string("doc", required: true)
                 params["pointer"] = try pointer()
                 return .success((Studio.Method.check, params))
+            case "mark":
+                params["doc"] = try string("doc", required: true)
+                params["step"] = try string("step", required: true)
+                guard let marks = arguments["marks"]?.array, (1...24).contains(marks.count) else {
+                    throw ArgumentProblem(message: "The argument marks is required and must list from one to 24 marks, each {\"tap\": ...} or {\"stroke\": ...}.")
+                }
+                guard marks.allSatisfy(Self.isMark) else {
+                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units.")
+                }
+                params["marks"] = .array(marks)
+                if let problem = arguments["problem"] {
+                    guard problem.object != nil else { throw ArgumentProblem(message: "The argument problem must be an object.") }
+                    params["problem"] = problem
+                }
+                if let visit = arguments["visit"] {
+                    guard let n = visit.int, n >= 1 else { throw ArgumentProblem(message: "The argument visit must be a whole number from 1.") }
+                    params["visit"] = visit
+                }
+                return .success((Studio.Method.mark, params))
             case "create":
                 params["title"] = try string("title", required: true)
                 params["name"] = try string("name", required: false)
@@ -189,6 +210,24 @@ public enum HelperTools {
             }
         } catch {
             return .failure(error)
+        }
+    }
+
+    /// Whether `value` has the shape of one mark of the `mark` tool.
+    static func isMark(_ value: JSONValue) -> Bool {
+        guard let object = value.object, object.members.count == 1, let member = object.members.first else { return false }
+        func point(_ v: JSONValue) -> Bool {
+            guard let p = v.array, p.count == 2 else { return false }
+            return p.allSatisfy { $0.double?.isFinite == true }
+        }
+        func name(_ v: JSONValue) -> Bool { v.string?.isEmpty == false }
+        switch member.key {
+        case "tap": return name(member.value) || point(member.value)
+        case "stroke":
+            if name(member.value) { return true }
+            guard let list = member.value.array, !list.isEmpty else { return false }
+            return list.allSatisfy(name) || (list.count >= 2 && list.allSatisfy(point))
+        default: return false
         }
     }
 

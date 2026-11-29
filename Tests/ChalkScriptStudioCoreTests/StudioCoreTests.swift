@@ -486,8 +486,10 @@ struct ExtensionManifestTests {
         let url = repository.appendingPathComponent("Studio/Extension/manifest.json")
         let manifest = try ChalkScriptMCP.JSONValue.parse(String(contentsOf: url, encoding: .utf8))
         #expect(manifest["tools"]?.array?.compactMap { $0["name"]?.string } == HelperTools.names)
-        func show(_ tools: [ChalkScriptMCP.JSONValue]?) -> String? { tools?.first { $0["name"]?.string == "show" }?["description"]?.string }
-        #expect(show(manifest["tools"]?.array) == show(HelperTools.definitions))
+        func describe(_ tool: String, _ tools: [ChalkScriptMCP.JSONValue]?) -> String? {
+            tools?.first { $0["name"]?.string == tool }?["description"]?.string
+        }
+        for tool in ["show", "mark"] { #expect(describe(tool, manifest["tools"]?.array) == describe(tool, HelperTools.definitions)) }
         #expect(manifest["server"]?["type"]?.string == "binary")
         #expect(manifest["server"]?["mcp_config"]?["command"]?.string == "${__dirname}/server/chalkscript-mcp")
         #expect(manifest["version"]?.string == HelperInfo.version)

@@ -16,6 +16,7 @@ public enum Studio {
         public static let show = "step.show"
         public static let guide = "guide.read"
         public static let create = "document.create"
+        public static let mark = "step.mark"
     }
 
     /// Error codes the studio answers with, beside JSON-RPC's own.

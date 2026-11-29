@@ -81,6 +81,8 @@ final class CannedStudio: StudioHandler, @unchecked Sendable {
                 }
             }
             return .result(.object(result))
+        case Studio.Method.mark:
+            return .result(.object(["text": .string("mark 1: tap\n  the step is not done"), "done": .bool(false)]))
         case Studio.Method.guide:
             return .result(.object(["text": .string("Topics: format, verbs, editing.")]))
         default:

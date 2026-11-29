@@ -176,7 +176,7 @@
         "said": { "do": "say", "line": "answer", "at": "end(answer)", "wait": "voice" }
       },
       "act": {
-        "input": "tap", "begin": "gather", "say": "do.count", "targets": "cten + cone", "order": ["cten", "cone"], "pad": 10,
+        "input": "tap", "begin": "gather", "say": "do.count", "targets": "cten + cone", "order": ["cten", "cone"], "pad": 12,
         "then": "count", "interrupts": true, "done": ["join", "joined", "pulse", "answer", "said"],
         "misses": { "order": "do.tensFirst" }
       }

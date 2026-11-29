@@ -52,9 +52,9 @@ extension ExplainerDocument {
             checker.findings += doc.areaFindings()
             doc = ExplainerDocument(json: json, findings: checker.findings, coverage: checker.coverage, expressions: checker.expressions)
         }
-        // A drag's handle is judged in each sample, which needs the document resolved for it.
+        // A drag's handle, and the targets of a tap or a stroke, are judged in each sample, which needs the document resolved for it.
         if !checker.findings.hasErrors {
-            let dragged = doc.dragFindings()
+            let dragged = doc.dragFindings() + doc.markFindings()
             if !dragged.isEmpty {
                 checker.findings += dragged
                 doc = ExplainerDocument(json: json, findings: checker.findings, coverage: checker.coverage, expressions: checker.expressions)
@@ -2277,6 +2277,160 @@ extension ExplainerDocument {
         }
         return out
     }
+}
+
+// MARK: what a reader finds in a tap or a stroke (section 15.11)
+
+extension ExplainerDocument {
+    /// The width in drawing units that a stroke's reading grows a target's bounds by (section 15.3).
+    static let strokeReach = 4.0
+
+    /// The tap and stroke acts of the steps, with the paths of their acts. A step's `like` is followed.
+    func markActs() -> [(step: String, path: String, act: JSONObject)] {
+        var out: [(String, String, JSONObject)] = []
+        let steps = root["steps"]?.object
+        for name in steps?.keys ?? [] {
+            guard let step = steps?[name]?.object else { continue }
+            var owner = name
+            var act = step["act"]?.object
+            if act == nil, let like = step["like"]?.string, let base = steps?[like]?.object?["act"]?.object {
+                act = base
+                owner = like
+            }
+            if let act, act["input"] != .string("drag") { out.append((name, DocumentPath.join("/steps", owner, "act"), act)) }
+        }
+        return out.sorted { $0.0 < $1.0 }
+    }
+
+    /// The most samples whose acts are judged: each needs the document resolved for every step the viewer
+    /// does, which costs more than the rest of reading it.
+    static let markSamples = 3
+
+    /// At most `count` of `items`, the first and the last and the rest evenly between them, in order.
+    static func spread<T>(_ items: [T], _ count: Int) -> [T] {
+        guard items.count > count, count > 1 else { return items }
+        return (0..<count).map { items[$0 * (items.count - 1) / (count - 1)] }
+    }
+
+    /// What reading the document's tap and stroke acts finds in some of its samples (section 21): the
+    /// findings of `markFindings(problem:)` for each, each reported once.
+    func markFindings() -> [DocumentFinding] {
+        guard !markActs().isEmpty else { return [] }
+        var out: [DocumentFinding] = []
+        var seen = Set<String>()
+        for values in Self.spread(samples, Self.markSamples) {
+            // One finding for each place, from the first sample that has it: the targets and their sizes differ
+            // from sample to sample, and the place is what the author edits.
+            for f in markFindings(problem: values) where seen.insert(f.code.rawValue + " " + f.path).inserted {
+                out.append(f)
+            }
+        }
+        return out
+    }
+
+    /// What evaluating the document's tap and stroke acts for one problem finds, each step opened after the
+    /// steps before it that the viewer does are done right: a target too small for a finger to take, targets a
+    /// tap cannot tell apart, a `need` the targets cannot meet, and a miss that selects a target. A problem
+    /// that do it with me cannot be played on gives none, since playing it reports why.
+    public func markFindings(problem values: [String: DocumentValue]) -> [DocumentFinding] {
+        let acts = markActs()
+        guard !acts.isEmpty, !findings.hasErrors else { return [] }
+        // The narrowest area the document is made for, which a target's size is judged at.
+        let area = areaEntries.map(\.min).min().map { Self.area(ratio: $0, longerSide: Self.dragReferenceSide) }
+        // Resolving an act turns its `need` into a whole number, which cannot be done for one beyond the range of
+        // an integer, so a `need` that is not a number of a size a step could use is left to the play to refuse.
+        if let watched = try? resolve(problem: values, area: area) {
+            let r = Resolver(self, problem: values, layout: watched.layout, area: area, wording: watched.wording, locale: watched.locale, playback: DocumentPlayback())
+            for (_, path, _) in acts where hasExpression(path + "/need") {
+                guard let asked = try? r.number(path + "/need", what: "need"), asked.isFinite, abs(asked) < 1e9 else { return [] }
+            }
+        }
+        /// The document resolved with `record`, for the guided parts.
+        func resolution(_ record: GuidedRecord) -> DocumentExplainer? {
+            try? DocumentExplainer(
+                document: self, problem: values, wording: nil, locale: nil, playback: DocumentPlayback(), area: area, guided: record)
+        }
+        let dragged = Set(dragActs().map(\.step))
+        guard let first = resolution(GuidedRecord()) else { return [] }
+        let resolved = first.resolved
+        let scale = area.map { Double(min($0.width / resolved.size.width, $0.height / resolved.size.height)) }
+            ?? Self.dragReferenceSide / Double(max(resolved.size.width, resolved.size.height))
+        let areaText = "a drawing area \(Canonical.number(Self.dragReferenceSide)) points on its longer side" + (area == nil ? "" : " at the narrowest shape declared")
+        var out: [DocumentFinding] = []
+        func report(_ severity: DocumentFinding.Severity, _ code: DocumentFinding.Code, _ path: String, _ message: String) {
+            out.append(DocumentFinding(severity, code, path, values: values, message))
+        }
+        func points(_ n: Double) -> String { Canonical.number((n * 10).rounded() / 10) }
+        func list(_ names: [String]) -> String {
+            names.prefix(3).joined(separator: ", ") + (names.count > 3 ? ", and \(names.count - 3) more" : "")
+        }
+
+        // Each step the viewer does is opened after the steps before it that the viewer does, done right.
+        var record = GuidedRecord()
+        for (k, step) in resolved.steps.enumerated() where step.act != nil && !dragged.contains(step.name) {
+            let before = record
+            record.steps[step.name] = StepRecord()
+            guard let opened = resolution(record), let act = opened.resolved.steps[k].act else { break }
+            record.steps[step.name] = GuidedDocument.rightMarks(act)
+            let ap = act.path
+            let name = step.name
+            let boxes = act.targets.compactMap { t in act.bounds[t].map { (t, $0) } }
+
+            // Size: a target is taken by a tap within its `pad` of it, and by a stroke that runs through it grown by 4,
+            // as the camera draws it where the viewer marks (the shot enlarges what it frames).
+            let shown = (area.map { Double($0.width / $0.height) } ?? Double(resolved.size.width / resolved.size.height))
+            let enlarged = scale * (opened.cameraReport(step: k, at: act.segments.first ?? act.lead, areaRatio: shown).scale ?? 1)
+            let grow = act.input == .tap ? act.pad : Self.strokeReach
+            let small = boxes.map { (target: $0.0, side: Double(min($0.1.width, $0.1.height))) }.filter { ($0.side + 2 * grow) * enlarged < Self.touchTarget }
+            if let least = small.min(by: { $0.side < $1.side }) {
+                let across = (least.side + 2 * grow) * enlarged
+                let others = small.count > 1 ? " and \(small.count - 1) more" : ""
+                if act.input == .tap {
+                    let needed = ((Self.touchTarget / enlarged - least.side) / 2).rounded(.up)
+                    report(.warning, .touch, ap + "/pad", "step \(name): the target \(least.target)\(others) is \(points(across)) points across with its pad in \(areaText), under \(Canonical.number(Self.touchTarget)); give the act a pad of \(Canonical.number(needed)) or more, or draw it larger")
+                } else {
+                    report(.warning, .touch, ap + "/targets", "step \(name): the target \(least.target)\(others) is \(points(across)) points across for a stroke to reach in \(areaText), under \(Canonical.number(Self.touchTarget)); draw it larger")
+                }
+            }
+
+            // Overlap: a tap inside two targets takes the one whose middle is nearer.
+            if act.input == .tap {
+                var pairs: [(DocumentInstance, DocumentInstance, CGRect)] = []
+                for (i, a) in boxes.enumerated() {
+                    for b in boxes[(i + 1)...] {
+                        let shared = a.1.intersection(b.1)
+                        if !shared.isNull, shared.width > 1e-6, shared.height > 1e-6 { pairs.append((a.0, b.0, shared)) }
+                    }
+                }
+                if let first = pairs.first {
+                    let more = pairs.count > 1 ? ", and \(pairs.count - 1) more pair\(pairs.count > 2 ? "s" : "") do" : ""
+                    report(.warning, .touch, ap + "/targets", "step \(name): the targets \(first.0) and \(first.1) overlap by \(points(Double(first.2.width))) by \(points(Double(first.2.height))) units as the step opens\(more), so a tap where they overlap takes the nearer middle, which the viewer may not mean")
+                }
+            }
+
+            // Need: the number the act asks for before it is held to the number of targets.
+            if hasExpression(ap + "/need") {
+                let r = Resolver(self, problem: values, layout: resolved.layout, area: area, wording: resolved.wording, locale: resolved.locale, playback: DocumentPlayback())
+                r.guided = before
+                if let asked = try? r.number(ap + "/need", what: "need"), asked == asked.rounded(), asked > Double(act.targets.count) {
+                    report(.warning, .eval, ap + "/need", "step \(name): need is \(Canonical.number(asked)) and the act has \(act.targets.count) target\(act.targets.count == 1 ? "" : "s"), so the step is done at \(act.targets.count)")
+                }
+            }
+
+            // Misses: a selection that holds a target is never met by a mark that takes it.
+            for miss in act.misses {
+                guard let instances = miss.instances else { continue }
+                let shared = instances.filter { act.targets.contains($0) }
+                if !shared.isEmpty {
+                    report(.warning, .eval, DocumentPath.join(ap, "misses", miss.key), "step \(name): the miss '\(miss.key)' selects \(list(shared.map(\.description))), which \(shared.count == 1 ? "is" : "are") also a target, so a mark on \(shared.count == 1 ? "it" : "them") takes the target and never falls under the miss")
+                }
+            }
+        }
+        return out
+    }
+
+    /// Whether the document has an expression at `path`.
+    private func hasExpression(_ path: String) -> Bool { expressions[path] != nil }
 }
 
 // MARK: profiles and colours (EXP-20)

@@ -145,7 +145,7 @@ public struct StudioClient: Sendable {
 
 public enum HelperInfo {
     public static let name = "chalkscript-mcp"
-    public static let version = "0.1.7"
+    public static let version = "0.1.8"
 }
 
 #endif

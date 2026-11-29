@@ -48,6 +48,8 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
+- `mark {doc, step, marks, problem?, visit?}`: makes taps and strokes in a step that has an `act`, as a
+  viewer would, and says what the step did with each (topic `acts`). It plays nothing in the window.
 - `guide {topic?}`: this guide.
 
 The timeline is the text that comes after `show`'s first line, for the step and problem shown. Its
@@ -822,6 +824,73 @@ layout.
 The window shows an area of a shape the document is not made for at the nearest declared shape.
 To see a shape, `show` with `ratio` and `image`.
 
+## acts: a step the learner does, and checking it
+
+A step with an `act` is one the learner does in do it with me: the learner taps or draws a line on
+the drawing, and the step reads the mark against what is drawn. The keys are in the format
+reference, section 15.2; the ones an act needs are these.
+
+```json
+"act": {
+  "input": "stroke",
+  "targets": "whole(ten)",
+  "need": "bT",
+  "many": true,
+  "tally": "subtract",
+  "then": {"do": "cross", "dur": 0, "fade": 0.35},
+  "done": "do.crossedTens",
+  "misses": {"tap": "do.crossTapped", "tooMany": "do.crossedTooMany",
+             "whole(one + boxed)": "do.crossedOne", "nothing": "do.crossMissed"}
+}
+```
+
+- `input` is `tap` or `stroke`. `targets` is a selection of the instances a right mark may take, and
+  `need` how many of them complete the step (every target for a tap, one for a stroke, and never
+  more than there are targets). `many` lets one stroke take several. `order` lists selections that
+  are taken in turn.
+- `then` is what a right mark plays, and `done` what the step says or plays once `need` is reached.
+  Each line is an entry of the wording, with the `do.` entries in every wording that plays do it with
+  me.
+- `misses` has a line for each wrong mark the learner is likely to make: a `tap` where a stroke is
+  asked for, a `stroke` where a tap is asked for, `nothing` for a mark that takes no target, `tooMany`
+  for a stroke that takes more than the step needs (`left` is how many it still needs), `order`, and
+  a selection for a mark on the instances it holds, such as a one where a ten is asked for. A selection
+  must not hold a target. A miss with no line repeats the instruction.
+- A target, with its `pad` for a tap, is at least 44 points across (topic `taps`), and the targets of
+  a tap do not overlap. The reader says when they are not (topic `findings`, code `touch`).
+
+Check an act with `mark` before telling the person it is done; no one can make the mark for you.
+`mark {doc, step, marks}` opens the step as the learner meets it, makes each mark of `marks` in order,
+and answers in text:
+
+- The first lines are the step as the learner meets it: the problem, the visit, the instruction,
+  `need`, each target with its box (`x y width height` in the drawing's units, the same units as
+  `show`'s `bounds`), and each `misses` key.
+- For each mark: `took` the targets it names, or `missed as '<kind>'` with the line the note says, or
+  `ignored` for a mark on a target already taken. A mark that took nothing says which target is nearest
+  and why it was not taken: how far outside `pad` a tap was, or that a stroke ran too short inside the
+  target or did not reach far enough across. A mark that took a target says how long what it plays
+  lasts, the lines it says, the elements the picture then draws differently, the tally and whether the
+  step is done.
+
+A mark is `{"tap": [x, y]}` or `{"tap": "ten[0]"}` (the middle of an instance), or
+`{"stroke": [[x, y], ...]}`, `{"stroke": "ten[0]"}` (a line along the instance's longer side) or
+`{"stroke": ["one[1]", "one[2]"]}` (a line through the middles). Name an instance only if it is a
+target or one a `misses` selection holds; otherwise give a point, taken from `show` with `bounds`.
+
+To check an act: make the right marks until `done` is true, and look at the lines it says and plays;
+make a mark for each key of `misses` and read the line it says; make a mark on nothing and read the
+nearest target it names; make a mark of the wrong input; and, for a stroke that takes several, one
+that takes too many. A wrong answer in the account means the act or the mark is wrong: change the
+act (the targets, `need`, `pad`, `order` or `misses`) or the mark, and ask again. `problem` is the
+problem do it with me is played on, and `visit` says how many of the last steps with an act the learner
+does; a step done by the learner at visit 1 is done at every later visit, and the steps before it that
+the learner also does are done right first.
+
+A step with `act` has `check` findings too: a `touch` warning for a target too small to take or two
+tap targets that overlap, and an `eval` warning for a `need` the targets cannot meet and a `misses`
+selection that holds a target. The reader measures them before any mark is made.
+
 ## taps: the size of what a learner marks
 
 For a step the learner taps, check at the narrowest shape the document is made for that each
@@ -830,7 +899,10 @@ drawing is scaled by the smaller of *w* / *W* and *h* / *H*, where *W* and *H* a
 `size`, so a target *d* drawing units across is *d* times that scale in points. With `show`, *w*
 is 480 times the ratio when the ratio is below 1, and 480 otherwise. A shot that frames less of
 the drawing enlarges it further. EXP-18 requires a piece and its margin to be at least 44
-points across where the learner marks a piece.
+points across where the learner marks a piece. The reader makes this measurement for each act, at 800
+points on the longer side of the narrowest shape and with the camera of the shot the learner acts in, and
+gives a `touch` warning, with the `pad` that would be enough for a tap, when a target is under 44 points.
+A stroke reaches a target grown by 4, which has no `pad` to give.
 
 ## findings: what the codes mean
 
@@ -845,8 +917,9 @@ the problem's values, a time, then the message.
 | `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`), or a mark that an action waits for and no line of its step has in a wording (the message names the wording), or that two lines have. A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
 | `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. |
-| `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says that the value is changed twice in the step or that the shot frames no part or region (give it a part, or remove `follow`). One that names a `frame` says that two `frame`s start together or overlap, that a `frame` comes before a change the camera follows, or that a `frame` runs while the camera follows. The motion a learner may not follow is the code `motion`. One that names a plane, a group, a shot or a step of a document with `drawing.planes` (topic `camera`) says that two planes cross, that a group's members are on different planes, that a shot frames parts on several planes or on a plane other than its own, that a region lies partly behind the camera or the eye is below the ground or behind the plane the shot frames (the message says the `toward` to give it), and, as a warning, that an element in shot is behind a plane, that a text is drawn too small, that a region is foreshortened to a sliver, or that a still shows the back of a plane. |
+| `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says that the value is changed twice in the step or that the shot frames no part or region (give it a part, or remove `follow`). One that names an act says that its `need` is more than its targets, or that a `misses` selection holds a target (topic `acts`). One that names a `frame` says that two `frame`s start together or overlap, that a `frame` comes before a change the camera follows, or that a `frame` runs while the camera follows. The motion a learner may not follow is the code `motion`. One that names a plane, a group, a shot or a step of a document with `drawing.planes` (topic `camera`) says that two planes cross, that a group's members are on different planes, that a shot frames parts on several planes or on a plane other than its own, that a region lies partly behind the camera or the eye is below the ground or behind the plane the shot frames (the message says the `toward` to give it), and, as a warning, that an element in shot is behind a plane, that a text is drawn too small, that a region is foreshortened to a sliver, or that a still shows the back of a plane. |
 | `camera` | A warning that an instance the camera does not dim is at the edge of the picture, or is cut by it by a sliver, in the step it names: the message gives the instance, the edge, how far it is from the edge or cut in the drawing's units, and the moment (the still, or seconds into the step). The usual causes are a shot with a `margin` of 0, a `region` that ends at the instance, or an instance placed at the edge of the drawing; give the shot a margin or a `region` that leaves room, or move the instance. An instance dimmed by the shot, or being moved by an action, is not named. |
+| `touch` | A warning that a target the learner marks is too small to take, that two targets of a tap overlap, or, for a drag, that a handle is too narrow or its places of rest are too close (topic `acts`). The message gives the size in points and, for a tap, the `pad` that is enough: raise the `pad`, draw the target larger or choose a shot that frames less. Check the act with `mark` afterwards. |
 | `range` | A problem outside the parameters. |
 | `areas` | A warning that a declared range and a layout's `suits` disagree, that no entry names a layout, that a layout's `size` has a shape outside the range declared for it (the picture is then shown with margins there; topic `camera`), or that `suits` depends on the area's size; change the range, the layout's `suits` or its `size`, or add the missing entry. |
 | `patch` | A refused patch: stale base, protected path, or an operation that failed. |
