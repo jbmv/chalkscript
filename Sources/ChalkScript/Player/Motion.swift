@@ -179,8 +179,11 @@ final class MotionRunner {
 
     /// Stops the motion where it is, without calling its `then`.
     func cancelMotion() {
-        driver?.cancel()
-        driver = nil
+        // The clock goes on while a line is said, so that a voice that keeps time by it finishes.
+        if !voiceBusy {
+            driver?.cancel()
+            driver = nil
+        }
         completion = nil
         running = false
         heldForVoice = false
@@ -229,8 +232,20 @@ final class MotionRunner {
     /// are done. With Reduce Motion on, the clock runs straight to the next wait. A count's
     /// numbers are each said at their piece, waiting at a number only while the one before is
     /// still heard: a voice that says each within the motion's pace never holds the clock.
+    ///
+    /// With no motion playing, the clock moves the voice all the same: a line said then (the
+    /// guided player's instruction, a miss's line) takes the time it would take to say, by the
+    /// clock that moves a line said during a motion.
     func advance(by dt: Double) {
-        guard running, let motion, !advancing else { return }
+        guard !advancing else { return }
+        guard running, let motion else {
+            if voiceBusy {
+                advancing = true
+                defer { advancing = false }
+                voice.advance(by: max(0, dt))
+            }
+            return
+        }
         advancing = true
         defer { advancing = false }
         voice.advance(by: max(0, dt))
@@ -285,13 +300,17 @@ final class MotionRunner {
     private func startDriver() {
         driver?.cancel()
         driver = nil
-        guard drivesItself, running else { return }
+        guard drivesItself, running || voiceBusy else { return }
         driver = Task { @MainActor [weak self] in
             let clock = ContinuousClock()
             var last = clock.now
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(16))
-                guard let self, !Task.isCancelled, self.running else { return }
+                guard let self, !Task.isCancelled else { return }
+                guard self.running || self.voiceBusy else {
+                    self.driver = nil
+                    return
+                }
                 let now = clock.now
                 let elapsed = last.duration(to: now)
                 last = now
@@ -306,6 +325,7 @@ final class MotionRunner {
     private func enqueue(_ line: Line, caption: Bool) {
         queue.append((line, caption))
         sayNext()
+        if driver == nil { startDriver() }
     }
 
     /// Whether a line being said or queued has the mark `name`, which the voice has not yet reached.

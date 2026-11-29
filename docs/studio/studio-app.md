@@ -112,9 +112,8 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   the estimate of the words before it. A `wait: "voice"` or a wait for a mark therefore
   holds and a step lasts about as long as it would spoken. The estimate was fitted to the system
   voice at its default rate and is not the time of any particular voice. The voice is chosen in
-  one place, `StudioModel.makeVoice`. Do it with me has a stand-in of its own, `TimedVoice`, which
-  takes the same estimate in real time: the learner's player says an instruction while no
-  motion plays and its clock stands still, when `EstimatedVoice` would not finish the line.
+  one place, `StudioModel.makeVoice`, for the watched part and for do it with me alike: the
+  player moves the voice's time while a line is said, whether or not a motion plays.
 - **Do it with me.** The control labelled "Part", at the start of the second row, chooses the
   part of the learner's version that the window plays: **Watch**, the watched steps in the
   studio's own player, or **Do it with me** (EXP-14), which is played by the package's player

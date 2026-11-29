@@ -127,18 +127,4 @@ struct GuidedPreviewTests {
         #expect(missed.state.record == state.record)
         if case .miss = missed.note {} else { Issue.record("a tap in the margin above the group was not a miss") }
     }
-
-    /// The stand-in voice of do it with me finishes a line with nothing to say at once, and
-    /// reports nothing of a line after it is stopped.
-    @Test func theTimedVoiceFinishesAndStops() async throws {
-        let voice = TimedVoice()
-        var finished = 0
-        voice.say(Line(key: "a", display: "shown", spoken: nil)) { finished += 1 }
-        #expect(finished == 1)
-        voice.say(Line(key: "b", display: "One.", spoken: "One.")) { finished += 10 }
-        voice.stop()
-        voice.say(Line(key: "c", display: "Two.", spoken: "Two.")) { finished += 100 }
-        try await Task.sleep(for: .seconds(ReadingTime.seconds("Two.") + 0.4))
-        #expect(finished == 101)
-    }
 }
