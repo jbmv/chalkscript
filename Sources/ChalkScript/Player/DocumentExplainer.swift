@@ -106,6 +106,36 @@ public struct DocumentExplainer: Explainer {
         return film.scene(looks, values: film.values(step, at: t, holdingAt: wait), camera: camera(step, at: t, holdingAt: wait))
     }
 
+    /// The picture `t` seconds into step `step` with the `vars` values in `changed` held at the numbers it
+    /// gives: a drag's handle where the viewer's finger has taken it (section 15.9).
+    func scene(step: Int, at t: Double, setting changed: [String: Double]) -> Scene {
+        guard !changed.isEmpty else { return scene(step: step, at: t) }
+        let s = resolved.steps[step]
+        if t >= s.duration {
+            return film.scene(
+                film.stills[step], values: film.stillValues[step].merging(changed) { $1 }, camera: film.endCamera(step: step, shot: s.shot))
+        }
+        let wait = Motion.wait(heldAt: t, in: s.holds)
+        var looks = film.carried[step]
+        for track in film.tracks[step] { track.apply(at: t, holdingAt: wait, to: &looks) }
+        return film.scene(
+            looks, values: film.values(step, at: t, holdingAt: wait).merging(changed) { $1 }, camera: camera(step, at: t, holdingAt: wait))
+    }
+
+    /// `instance`, ready to be drawn at any value of `value`, as it looks `t` seconds into step `step` on its
+    /// own clock, for reading a drag (section 15.9). Nil for an instance the drawing has none of.
+    func probe(_ instance: DocumentInstance, step: Int, at t: Double, value: String) -> HandleProbe? {
+        guard let k = film.painter.instances.firstIndex(where: { $0.instance == instance }) else { return nil }
+        let s = resolved.steps[step]
+        if t >= s.duration {
+            return HandleProbe(film: film, index: k, look: film.stills[step][k], values: film.stillValues[step], name: value)
+        }
+        let wait = Motion.wait(heldAt: t, in: s.holds)
+        var looks = film.carried[step]
+        for track in film.tracks[step] { track.apply(at: t, holdingAt: wait, to: &looks) }
+        return HandleProbe(film: film, index: k, look: looks[k], values: film.values(step, at: t, holdingAt: wait), name: value)
+    }
+
     public func still(after step: Int) -> Scene {
         guard step >= 0 else { return film.scene(film.carried[0], values: film.carriedValues[0], camera: film.camera(film.opening)) }
         return film.scene(film.stills[step], values: film.stillValues[step], camera: film.endCamera(step: step, shot: resolved.steps[step].shot))

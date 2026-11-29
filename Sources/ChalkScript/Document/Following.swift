@@ -164,7 +164,7 @@ final class FollowEvaluator: @unchecked Sendable {
 
     // The followers are evaluated as the film built them: before any step has moved or turned them,
     // so what a verb has done to one stays an offset in its look.
-    private func build(_ values: [String: Double]) -> [Int: Result<DrawnInstance, EvalFailure>] {
+    private func build(_ values: [String: Double], only: [Int]? = nil) -> [Int: Result<DrawnInstance, EvalFailure>] {
         let savedValues = resolver.varValues
         let savedState = resolver.state
         defer {
@@ -174,7 +174,7 @@ final class FollowEvaluator: @unchecked Sendable {
         resolver.state = [:]
         for (name, v) in values { resolver.varValues[name] = .number(v) }
         var out: [Int: Result<DrawnInstance, EvalFailure>] = [:]
-        for k in followers {
+        for k in only ?? followers {
             do {
                 out[k] = .success(try DocumentFilm.drawn(base[k].instance, resolver, roles))
             } catch {
@@ -182,6 +182,26 @@ final class FollowEvaluator: @unchecked Sendable {
             }
         }
         return out
+    }
+
+    /// One instance as `adjusted(_:at:)` draws it with `look` at `values`, evaluating nothing else: what a
+    /// drag does for each place the finger takes the handle to (section 15.9). An instance that follows
+    /// no value is as it is before the first step. Nil where it cannot be evaluated at `values`.
+    func adjusted(_ look: InstanceLook, of k: Int, at values: [String: Double]) -> (instance: DrawnInstance, look: InstanceLook)? {
+        guard followers.contains(k) else { return (base[k], look) }
+        lock.lock()
+        defer { lock.unlock() }
+        guard case let .success(inst)? = build(values, only: [k])[k] else { return nil }
+        let was = base[k]
+        var out = look
+        let dx = inst.reference.x - was.reference.x
+        let dy = inst.reference.y - was.reference.y
+        out.position.x += dx
+        out.position.y += dy
+        out.place.x += dx
+        out.place.y += dy
+        if inst.start.turn != was.start.turn { out.turn = inst.start.turn }
+        return (inst, out)
     }
 
     /// The painter's instances and the looks at `values`: each follower's geometry evaluated again,
@@ -422,5 +442,242 @@ struct FollowAnalysis: Sendable {
             }
         }
         return false
+    }
+}
+
+// MARK: reading a drag from the drawing (section 15.9)
+
+/// How a handle is drawn at one value, in the drawing's units: what a touch takes hold of, and what
+/// the grabbed point is a place on. A handle is read from how it is drawn and not from the keys that
+/// draw it, so a hand turned about a pivot, a bar's end moved along a line and a point moved along a
+/// curve are all read by it.
+struct DrawnHandle: Sendable {
+    /// One outline of the handle: a polygon, closed or not, that the drawing fills or strokes.
+    struct Part: Sendable {
+        var points: [CGPoint]
+        var closed: Bool
+        var filled: Bool
+
+        /// The number of straight edges. A single point has one that has no length.
+        var edges: Int {
+            if points.count < 2 { return points.count }
+            return closed && points.count > 2 ? points.count : points.count - 1
+        }
+
+        func edge(_ k: Int) -> (CGPoint, CGPoint) { (points[k], points[(k + 1) % points.count]) }
+
+        /// Whether `p` is inside the polygon.
+        func contains(_ p: CGPoint) -> Bool {
+            guard filled, points.count > 2 else { return false }
+            var inside = false
+            for k in points.indices {
+                let (a, b) = edge(k)
+                if (a.y > p.y) != (b.y > p.y), p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x { inside.toggle() }
+            }
+            return inside
+        }
+    }
+
+    /// A place on an outline, kept as the edge it is on and how far along it, so that it moves with the
+    /// handle however the document draws it.
+    struct Place: Equatable, Sendable {
+        var part: Int
+        var edge: Int
+        var along: Double
+    }
+
+    var parts: [Part]
+    /// The point the handle turns about, grows and pulses about, as it is drawn.
+    var pivot: CGPoint
+
+    var isEmpty: Bool { parts.allSatisfy { $0.points.isEmpty } }
+
+    /// The outline's nearest point to `p`, and how far `p` is from the drawn shape: nothing inside what it
+    /// fills, and else the distance to the outline.
+    func nearest(to p: CGPoint) -> (distance: Double, place: Place)? {
+        var best: (outline: Double, place: Place)?
+        var inside = false
+        for (i, part) in parts.enumerated() where !part.points.isEmpty {
+            if part.contains(p) { inside = true }
+            for k in 0..<part.edges {
+                let (a, b) = part.edge(k)
+                let dx = b.x - a.x
+                let dy = b.y - a.y
+                let l2 = dx * dx + dy * dy
+                let u = l2 > 0 ? max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0
+                let d = hypot(p.x - (a.x + u * dx), p.y - (a.y + u * dy))
+                if d < (best?.outline ?? .infinity) { best = (d, Place(part: i, edge: k, along: u)) }
+            }
+        }
+        guard let best else { return nil }
+        return (inside ? 0 : best.outline, best.place)
+    }
+
+    /// The point at `place`; nil where this drawing of the handle has no such place.
+    func point(at place: Place) -> CGPoint? {
+        guard parts.indices.contains(place.part), place.edge < parts[place.part].edges else { return nil }
+        let (a, b) = parts[place.part].edge(place.edge)
+        return CGPoint(x: a.x + place.along * (b.x - a.x), y: a.y + place.along * (b.y - a.y))
+    }
+
+    /// The polygons a scene element draws, turned and moved as it is, in the drawing's units. What a touch
+    /// cannot take hold of (text, a cross-out) has none.
+    static func parts(of e: SceneElement, within outer: CGAffineTransform = .identity) -> [Part] {
+        let t = e.transform.concatenating(outer)
+        func at(_ points: [CGPoint]) -> [CGPoint] { points.map { $0.applying(t) } }
+        func box(_ r: CGRect) -> [CGPoint] {
+            [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)]
+        }
+        switch e.kind {
+        case let .shape(outline, paint):
+            switch outline {
+            case let .lines(points, closed): return [Part(points: at(points), closed: closed, filled: closed && paint.fill != nil)]
+            case let .rect(r, _): return [Part(points: at(box(r)), closed: true, filled: paint.fill != nil)]
+            case let .ellipse(r):
+                let ring = (0..<32).map { k -> CGPoint in
+                    let a = Double(k) * .pi / 16
+                    return CGPoint(x: r.midX + r.width / 2 * cos(a), y: r.midY + r.height / 2 * sin(a))
+                }
+                return [Part(points: at(ring), closed: true, filled: paint.fill != nil)]
+            case let .path(segments):
+                guard let entries = OutlineEntry.entries(of: segments) else { return [] }
+                let closed = segments.contains(.close)
+                return [Part(points: at(entries.map(\.start)), closed: closed, filled: closed && paint.fill != nil)]
+            }
+        case let .arrow(points, _, _): return [Part(points: at(points), closed: false, filled: false)]
+        case let .ten(r, _), let .one(r, _), let .stick(r, _), let .circle(r, _): return [Part(points: at(box(r)), closed: true, filled: true)]
+        case let .group(children): return children.flatMap { parts(of: $0, within: t) }
+        default: return []
+        }
+    }
+}
+
+/// One instance ready to be drawn at any value of the one a drag changes, with the look it has at the moment
+/// the drag is read at and the other values then. Evaluating it for a value draws that one instance only.
+struct HandleProbe: Sendable {
+    let film: DocumentFilm
+    let index: Int
+    let look: InstanceLook
+    let values: [String: Double]
+    /// The `vars` value the drag changes.
+    let name: String
+
+    /// The least opacity at which an instance can be taken hold of.
+    static let visible = 0.05
+
+    /// The instance drawn with the value at `x`; nil where it cannot be evaluated there.
+    func shape(at x: Double) -> DrawnHandle? {
+        var v = values
+        v[name] = x
+        var inst = film.painter.instances[index]
+        var l = look
+        if let follow = film.follow {
+            guard let adjusted = follow.adjusted(look, of: index, at: v) else { return nil }
+            (inst, l) = adjusted
+        }
+        let d = CGVector(dx: l.position.x - inst.reference.x, dy: l.position.y - inst.reference.y + l.rise)
+        let pivot = CGPoint(x: inst.pivot.x + d.dx, y: inst.pivot.y + d.dy)
+        guard l.opacity * inst.opacity >= Self.visible else { return DrawnHandle(parts: [], pivot: pivot) }
+        return DrawnHandle(parts: film.painter.elements(inst, l).flatMap { DrawnHandle.parts(of: $0) }, pivot: pivot)
+    }
+}
+
+/// How a drag changes its value, as sections 15.9 say: taking hold, following the finger, the dead radius,
+/// the ends of the range, and letting go.
+enum DragRule {
+    /// How far a touch must be from a pivot to turn what turns about it, in drawing units.
+    static let deadRadius = 40.0
+    /// How far a touch may move and still be a tap, in drawing units.
+    static let tapExtent = 14.0
+    /// What a drag's `pad` is without one, in drawing units.
+    static let defaultPad = 24.0
+
+    /// `x` taken into the range: round the cycle with `wrap`, and held at the ends without.
+    static func reduce(_ x: Double, lo: Double, hi: Double, wrap: Bool) -> Double {
+        guard wrap else { return min(hi, max(lo, x)) }
+        let span = hi - lo
+        var r = (x - lo).truncatingRemainder(dividingBy: span)
+        if r < 0 { r += span }
+        return lo + r
+    }
+
+    /// `x` rounded to `lo` plus a multiple of `snap`, and taken into the range: the place at 3.9 turns of
+    /// a range that wraps is the one it began at.
+    static func snapped(_ x: Double, lo: Double, hi: Double, snap: Double, wrap: Bool) -> Double {
+        let r = lo + ((reduce(x, lo: lo, hi: hi, wrap: wrap) - lo) / snap).rounded() * snap
+        return reduce(r, lo: lo, hi: hi, wrap: wrap)
+    }
+
+    /// How far on from `from` the value `x` is in the direction of increasing value: round the cycle with
+    /// `wrap`, and otherwise the difference, which is negative for a value before it.
+    static func ahead(_ x: Double, of from: Double, lo: Double, hi: Double, wrap: Bool) -> Double {
+        guard wrap else { return x - from }
+        let span = hi - lo
+        var d = (x - from).truncatingRemainder(dividingBy: span)
+        if d < 0 { d += span }
+        return d
+    }
+
+    /// Whether `a` and `b` are the same place of the range.
+    static func same(_ a: Double, _ b: Double, lo: Double, hi: Double, wrap: Bool) -> Bool {
+        abs(reduce(a, lo: lo, hi: hi, wrap: wrap) - reduce(b, lo: lo, hi: hi, wrap: wrap)) < 1e-9
+    }
+
+    /// The value nearest `value` at which the point `at(_:)` is nearest `finger`, found by walking from
+    /// `value` downhill in distance, the step doubling while the distance falls and halving to refine
+    /// (section 15.9, 2). Walking from where the handle is, and not taking the best value anywhere, keeps the
+    /// reading continuous: a hand drawn the same at two values is followed from the one it is at. With
+    /// `wrap` the value goes on past the ends of the range (take it into the range with `reduce`).
+    static func follow(
+        from value: Double, to finger: CGPoint, lo: Double, hi: Double, wrap: Bool, point: (Double) -> CGPoint?
+    ) -> Double {
+        let span = hi - lo
+        func clamp(_ v: Double) -> Double { wrap ? v : min(hi, max(lo, v)) }
+        func cost(_ v: Double) -> Double {
+            guard let p = point(reduce(v, lo: lo, hi: hi, wrap: wrap)) else { return .infinity }
+            return hypot(p.x - finger.x, p.y - finger.y)
+        }
+        var v = clamp(value)
+        var c = cost(v)
+        guard c.isFinite else { return v }
+        var step = span / 4000
+        var rounds = 0
+        while step > span / 1_000_000, rounds < 400 {
+            rounds += 1
+            let up = clamp(v + step)
+            let down = clamp(v - step)
+            let (cu, cd) = (cost(up), cost(down))
+            if cu < c && cu <= cd {
+                (v, c) = (up, cu)
+                step *= 2
+            } else if cd < c {
+                (v, c) = (down, cd)
+                step *= 2
+            } else {
+                step /= 2
+            }
+            // A walk never covers more than half the range in one move.
+            if abs(v - value) > span / 2 { break }
+        }
+        return v
+    }
+
+    /// The point `grabbed` turns about, when it turns about one fixed point: the handle's pivot is where it
+    /// is, and the grabbed point is as far from it, at every value the range has (section 15.9, 3). Nil where
+    /// it moves in some other way.
+    static func turnedAbout(_ place: DrawnHandle.Place, lo: Double, hi: Double, wrap: Bool, at value: Double, point shape: (Double) -> DrawnHandle?) -> CGPoint? {
+        guard let first = shape(value), let p0 = first.point(at: place) else { return nil }
+        let radius = hypot(p0.x - first.pivot.x, p0.y - first.pivot.y)
+        guard radius > 1 else { return nil }
+        var moved = false
+        for k in 1...7 {
+            let x = reduce(value + (hi - lo) * Double(k) / 8, lo: lo, hi: hi, wrap: wrap)
+            guard let other = shape(x), let p = other.point(at: place) else { return nil }
+            guard hypot(other.pivot.x - first.pivot.x, other.pivot.y - first.pivot.y) < 0.5,
+                abs(hypot(p.x - first.pivot.x, p.y - first.pivot.y) - radius) < 0.5
+            else { return nil }
+            if hypot(p.x - p0.x, p.y - p0.y) > 1 { moved = true }
+        }
+        return moved ? first.pivot : nil
     }
 }

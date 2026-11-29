@@ -262,7 +262,7 @@ After watching, the learner carries out the method on a second problem of the sa
 - Which steps the learner does is computed from how many times the learner has done the explainer. The app keeps that count.
 - With Reduce Motion on, Show me shows the finished picture.
 
-*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes the count as `fading`. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes and taps, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3).
+*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes the count as `fading`. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes, taps and drags, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3).
 
 ## EXP-15. What if?: the learner changes the picture toward a few goals
 
