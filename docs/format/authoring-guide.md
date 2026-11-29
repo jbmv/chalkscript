@@ -850,7 +850,9 @@ reference, section 15.2; the ones an act needs are these.
 - `input` is `tap` or `stroke`; for a handle that the learner moves, `drag` (topic `drag`). `targets` is a selection of the instances a right mark may take, and
   `need` how many of them complete the step (every target for a tap, one for a stroke, and never
   more than there are targets). `many` lets one stroke take several. `order` lists selections that
-  are taken in turn.
+  are taken in turn. An instruction that names what `order` selects (tens, ones) is wrong for a
+  problem where a selection is empty: give the entry `select` and `cases`, as the subtraction example's
+  `do.count` does, so that it names only what is there.
 - `then` is what a right mark plays, and `done` what the step says or plays once `need` is reached.
   Each line is an entry of the wording, with the `do.` entries in every wording that plays do it with
   me. A `then` that names an `each` runs its next iteration on the instance taken, with `i` the number
@@ -894,7 +896,11 @@ the learner also does are done right first.
 
 A step with `act` has `check` findings too: a `touch` warning for a target too small to take or two
 tap targets that overlap, and an `eval` warning for a `need` the targets cannot meet and a `misses`
-selection that holds a target. The reader measures them before any mark is made.
+selection that holds a target. The reader measures them before any mark is made. A `wording` warning
+names an act whose `order` has a selection that is empty for one sample, where the instruction reads the same
+as for a sample where it is not: the instruction probably names pieces that are not there, so give the
+entry a `case` for the problem where the selection is empty. The reader compares the first, the last and the
+middle sample, so put such a problem first or last among the samples.
 
 ## drag: a handle the learner moves, and checking it
 
@@ -1002,7 +1008,7 @@ the problem's values, a time, then the message.
 | `unknown` | A key the format does not define (a warning); often a misspelling. |
 | `ref` | A name that does not exist: a step, action, element, run, part, shot, entry, role or `vars` value (a shot's `follow`), or a mark that an action waits for and no line of its step has in a wording (the message names the wording), or that two lines have. A shot's `follow` of a value that no step playing in the shot changes is a warning: the camera follows nothing. |
 | `expr` | A syntax error, unknown name or function, or a cycle; `@` gives the offset. |
-| `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. |
+| `wording` | A placeholder that cannot be filled, a typed numeral, or an unsayable number; a mark that is malformed, twice in a text, in a `visual` entry or a phrase, or in the shown text and not the spoken. A warning that a translation, form or case lacks a mark that an action waits for: the action waits for the line's end, so put the mark at the corresponding phrase. A warning that names an act's step and an `order` selection says that the selection is empty for the sample in braces, where the instruction is the same text as for a sample where it is not: give the instruction entry a case for that problem (topic `acts`). |
 | `eval` | An expression failed for the problem in braces; try that problem with `show`. A warning that names two actions that wait for different marks at the same moment says that both start when the voice reaches the later mark: give the second an `at` of `end(...)` of the first. One that names a value of a number that a `set` changes (`with p at 3.5`) failed at that value during the change: make the formula sound there. One that names a step and a shot that follows a value says that the value is changed twice in the step or that the shot frames no part or region (give it a part, or remove `follow`). One that names an act says that its `need` is more than its targets, or that a `misses` selection holds a target (topic `acts`). One that names a `frame` says that two `frame`s start together or overlap, that a `frame` comes before a change the camera follows, or that a `frame` runs while the camera follows. The motion a learner may not follow is the code `motion`. One that names a plane, a group, a shot or a step of a document with `drawing.planes` (topic `camera`) says that two planes cross, that a group's members are on different planes, that a shot frames parts on several planes or on a plane other than its own, that a region lies partly behind the camera or the eye is below the ground or behind the plane the shot frames (the message says the `toward` to give it), and, as a warning, that an element in shot is behind a plane, that a text is drawn too small, that a region is foreshortened to a sliver, or that a still shows the back of a plane. |
 | `camera` | A warning that an instance the camera does not dim is at the edge of the picture, or is cut by it by a sliver, in the step it names: the message gives the instance, the edge, how far it is from the edge or cut in the drawing's units, and the moment (the still, or seconds into the step). The usual causes are a shot with a `margin` of 0, a `region` that ends at the instance, or an instance placed at the edge of the drawing; give the shot a margin or a `region` that leaves room, or move the instance. An instance dimmed by the shot, or being moved by an action, is not named. |
 | `touch` | A warning that a target the learner marks is too small to take, that two targets of a tap overlap, or, for a drag, that a handle is too narrow or its places of rest are too close (topic `acts`). The message gives the size in points and, for a tap, the `pad` that is enough: raise the `pad`, draw the target larger or choose a shot that frames less. Check the act with `mark` afterwards. |
