@@ -1794,7 +1794,8 @@ The package's guided player plays a document's watched part, do it with me with 
 one, on the problems section 5.5 picks. The app that plays it says how many times the viewer has
 done the explainer, and the viewer does that many of the last steps that can be done. It does not
 yet play What if? (section 15.6) or `why` (section 15.7), and it refuses a document whose `tally`
-names a role that is not an operation's. It does not yet offer the input `drag` (section 15.9). It does not play do it with me in a wording that lacks the
+names a role that is not an operation's. It plays the input `drag` (section 15.9) for one touch or mouse at a time; the handle's `label` and `reads`, for a
+person using a screen reader, are for the app that shows the player to offer. It does not play do it with me in a wording that lacks the
 entries do it with me says (section 14.5), nor with the `skippable` playback, which plays only the
 watched part (section 17).
 
@@ -1865,7 +1866,7 @@ a mark or sound of failure. The kinds, in the order they are tried:
 | a selection | It took hold of an instance of that selection instead of the handle; the handle does not move. |
 | `tap` | A tap on the handle, where a drag is asked for. |
 | `nothing` | A touch that took hold of nothing, moved like a drag (beyond 14 units) and was made by one finger on the drawing. |
-| `short` | Let go between where it began and the right value, in the direction of increasing value. It is said as a hint: it does not count as a miss, and Show me is not offered for it. |
+| `short` | Let go between where it began and the right value, in the direction of increasing value, and at least two places of `snap` short of it. It is said as a hint: it does not count as a miss, and Show me is not offered for it. A value one place short of the right one is a `place`, which says where the handle points. |
 | `place` | Any other value. |
 
 A line is filled with the values as the viewer let go, so that `place` can say where the handle points.

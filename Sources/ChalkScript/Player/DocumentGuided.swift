@@ -750,7 +750,10 @@ public struct GuidedDocument: GuidedExplainer {
         switch drag {
         case let .began(p):
             var s = state
-            s.hold = take(p, step: step, act, spec, e, at: at)
+            let hold = take(p, step: step, act, spec, e, at: at)
+            s.hold = hold
+            // The line said for the last miss is put away once the viewer has hold of the handle again.
+            if case .handle = hold.took { return Reaction(s, note: .clear) }
             return Reaction(s)
         case let .moved(p):
             guard var hold = state.hold else { return .ignored(state) }

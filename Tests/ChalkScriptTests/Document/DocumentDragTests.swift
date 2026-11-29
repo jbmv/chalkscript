@@ -255,9 +255,9 @@ struct DocumentDragTests {
     // MARK: the long hand to the 6, with the short hand following it
 
     /// Plays on to the step where the viewer turns the long hand, the short hand being right on the 8.
-    func toTheLongHand(_ p: GuidedPlayer, _ v: RecordingVoice) {
+    func toTheLongHand(_ p: GuidedPlayer, _ v: RecordingVoice, hourAt: Double = 240) {
         reach(p, v, 3)
-        drag(p, from: 0, to: 240, radius: 110)
+        drag(p, from: 0, to: hourAt, radius: 110)
         runOn(p, v, to: .paused(3))
         reach(p, v, 5)
     }
@@ -391,5 +391,141 @@ struct DocumentDragTests {
         drag(p, from: 0, to: 90, radius: 110)
         runOn(p, v, to: .paused(3))
         #expect(close(angle(p, "hourHand"), 90))
+    }
+    // MARK: what a touch takes hold of
+
+    @Test func aTouchTakesHoldOfTheHandWithinPadOfItsDrawnShapeAndNotBeyond() throws {
+        let (p, v) = try make()
+        reach(p, v, 3)
+        // The short hand is thin at y = 290: about 2 units to a side. 20 beyond that is within its pad of 24.
+        p.touchBegan(at: CGPoint(x: 462, y: 290))
+        p.touchMoved(to: at(15, 110))
+        p.touchMoved(to: at(30, 110))
+        #expect(close(angle(p, "hourHand"), 30, by: 2), "taken from beside the hand, it follows the finger: \(angle(p, "hourHand"))")
+        p.touchEnded(at: at(30, 110))
+        settle(p, v)
+        // 30 beyond is not.
+        let (q, w) = try make()
+        reach(q, w, 3)
+        q.touchBegan(at: CGPoint(x: 472, y: 290))
+        q.touchMoved(to: at(15, 110))
+        q.touchMoved(to: at(30, 110))
+        #expect(close(angle(q, "hourHand"), 0, by: 0.01))
+        q.touchEnded(at: at(30, 110))
+        #expect(q.note?.display == "Put your finger on the short hand, and slide it round.")
+    }
+
+    @Test func whereTwoHandsAreNearTheHandleWinsEvenWhenTheOtherIsNearerTheTouch() throws {
+        // At half past 1 the hands start 30 degrees apart. A touch 60 units out, 17 degrees round, is within pad of
+        // both hands and nearer the short one, which is not the hand to turn.
+        let (p, v) = try make(problem: DocumentFixture.values(("hour", 1), ("minute", 30)))
+        toTheLongHand(p, v, hourAt: 30)
+        #expect(close(angle(p, "hourHand"), 30) && close(angle(p, "minuteHand"), 0))
+        drag(p, from: 17, to: 180, radius: 60)
+        runOn(p, v, to: .paused(5))
+        #expect(close(angle(p, "minuteHand"), 180) && close(angle(p, "hourHand"), 45), "\(angle(p, "minuteHand")), \(angle(p, "hourHand"))")
+        #expect(p.note == nil, "no miss was said")
+    }
+
+    // MARK: the ends of the range, and what is right
+
+    @Test func withoutWrapTheValueStopsAtTheEndOfTheRange() throws {
+        let doc = try #require(read(ClockFixture.json.setting("/steps/hour/act/wrap", .bool(false))).document)
+        let g = try GuidedDocument(document: doc, problem: ClockFixture.halfPastEight)
+        let voice = RecordingVoice()
+        let q = GuidedPlayer(
+            lesson: GuidedLesson(watch: g, doWithMe: g, tryOne: g), voice: voice, labels: Fixture.guidedLabels, drivesItself: false)
+        q.jump(to: .doWithMe)
+        reach(q, voice, 3)
+        // Anticlockwise from the 12 as far as the 10: the hand stays on the 12 while the finger goes on.
+        q.touchBegan(at: at(0, 110))
+        for k in 1...10 { q.touchMoved(to: at(-Double(k) * 6, 110)) }
+        #expect(close(angle(q, "hourHand"), 0, by: 0.01), "held at the 12: \(angle(q, "hourHand"))")
+        // And clockwise from the other end of the range it goes on to the 8 as before.
+        for k in 0...40 { q.touchMoved(to: at(-60 + Double(k) * 7.5, 110)) }
+        q.touchEnded(at: at(240, 110))
+        runOn(q, voice, to: .paused(3))
+        #expect(close(angle(q, "hourHand"), 240))
+    }
+
+    @Test func aRightThatAdmitsOtherValuesKeepsTheValueTheViewerLeftUntilTheStepsOwnSetTakesItOn() throws {
+        let json = ClockFixture.json.setting("/steps/hour/act/right", .string("t >= 420 and t <= 480"))
+        let doc = try #require(read(json).document)
+        let g = try GuidedDocument(document: doc, problem: ClockFixture.halfPastEight)
+        let v = RecordingVoice()
+        let p = GuidedPlayer(lesson: GuidedLesson(watch: g, doWithMe: g, tryOne: g), voice: v, labels: Fixture.guidedLabels, drivesItself: false)
+        p.jump(to: .doWithMe)
+        reach(p, v, 3)
+        // Let go at the 7: right here, and the step's own set goes on to the 8 from there.
+        drag(p, from: 0, to: 210, radius: 110)
+        #expect(p.phase == .doing(3) && p.note == nil)
+        var seen: [Double] = []
+        var frames = 0
+        while p.phase != .paused(3), frames < 20_000 {
+            v.finish()
+            p.advance(by: 1.0 / 60)
+            seen.append(angle(p, "hourHand"))
+            frames += 1
+        }
+        #expect(p.phase == .paused(3) && close(angle(p, "hourHand"), 240))
+        #expect(seen.contains { $0 > 215 && $0 < 235 }, "the hand turns on from the 7 to the 8")
+        #expect(seen.allSatisfy { $0 >= 200 }, "and does not go back to the 12 first: \(seen.prefix(30).map { Int($0) })")
+    }
+}
+
+// The rules a drag is read by, apart from any document.
+struct DragRuleTests {
+    @Test func aValueIsTakenRoundTheCycleOrHeldAtTheEnds() {
+        #expect(DragRule.reduce(725, lo: 0, hi: 720, wrap: true) == 5)
+        #expect(DragRule.reduce(-5, lo: 0, hi: 720, wrap: true) == 715)
+        #expect(DragRule.reduce(725, lo: 0, hi: 720, wrap: false) == 720)
+        #expect(DragRule.reduce(-5, lo: 0, hi: 720, wrap: false) == 0)
+        #expect(DragRule.snapped(459, lo: 0, hi: 720, snap: 60, wrap: true) == 480)
+        #expect(DragRule.snapped(719, lo: 0, hi: 720, snap: 60, wrap: true) == 0, "the 12 at the end of the cycle is the one at its start")
+        #expect(DragRule.snapped(719, lo: 0, hi: 720, snap: 60, wrap: false) == 720)
+        #expect(DragRule.snapped(-31, lo: 0, hi: 720, snap: 60, wrap: true) == 660)
+        #expect(DragRule.snapped(7, lo: 5, hi: 50, snap: 10, wrap: false) == 5, "from the range's start, not from zero")
+        #expect(DragRule.ahead(30, of: 700, lo: 0, hi: 720, wrap: true) == 50)
+        #expect(DragRule.ahead(30, of: 100, lo: 0, hi: 720, wrap: false) == -70)
+    }
+
+    @Test func aBarsEndIsFollowedAlongItsLineWithTheRangeClamped() {
+        // A bar 40 units a unit along y = 100: a handle that moves along a line and turns about nothing.
+        let end: (Double) -> CGPoint? = { CGPoint(x: 40 * $0, y: 100) }
+        #expect(abs(DragRule.follow(from: 3, to: CGPoint(x: 260, y: 180), lo: 0, hi: 10, wrap: false, point: end) - 6.5) < 0.01)
+        // A finger that goes on past the end holds the value at the end; no one move covers more than half the range.
+        var x = 3.0
+        for _ in 0..<4 { x = DragRule.follow(from: x, to: CGPoint(x: 900, y: 100), lo: 0, hi: 10, wrap: false, point: end) }
+        #expect(x == 10)
+        for _ in 0..<4 { x = DragRule.follow(from: x, to: CGPoint(x: -50, y: 100), lo: 0, hi: 10, wrap: false, point: end) }
+        #expect(x == 0)
+        let shape: (Double) -> DrawnHandle? = { x in
+            DrawnHandle(parts: [DrawnHandle.Part(points: [CGPoint(x: 0, y: 100), CGPoint(x: 40 * x, y: 100)], closed: false, filled: false)], pivot: .zero)
+        }
+        let grabbed = DrawnHandle.Place(part: 0, edge: 0, along: 1)
+        #expect(DragRule.turnedAbout(grabbed, lo: 0, hi: 10, wrap: false, at: 3, point: shape) == nil, "a bar's end does not turn about a point")
+    }
+
+    @Test func aHandThatTurnsAboutAFixedPointIsFoundToTurnAboutIt() {
+        let pivot = CGPoint(x: 440, y: 400)
+        let hand: (Double) -> DrawnHandle? = { t in
+            let a = t / 2 * .pi / 180
+            let tip = CGPoint(x: pivot.x + 250 * sin(a), y: pivot.y - 250 * cos(a))
+            return DrawnHandle(parts: [DrawnHandle.Part(points: [pivot, tip], closed: false, filled: false)], pivot: pivot)
+        }
+        let grabbed = DrawnHandle.Place(part: 0, edge: 0, along: 0.8)
+        #expect(DragRule.turnedAbout(grabbed, lo: 0, hi: 720, wrap: true, at: 100, point: hand) == pivot)
+    }
+
+    @Test func aShapeIsTakenWithinItsFillAndOtherwiseByItsOutline() {
+        let box = DrawnHandle(
+            parts: [DrawnHandle.Part(points: [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0), CGPoint(x: 100, y: 20), CGPoint(x: 0, y: 20)], closed: true, filled: true)],
+            pivot: .zero)
+        #expect(box.nearest(to: CGPoint(x: 50, y: 10))?.distance == 0)
+        #expect(box.nearest(to: CGPoint(x: 50, y: 50))?.distance == 30)
+        let line = DrawnHandle(parts: [DrawnHandle.Part(points: [CGPoint(x: 0, y: 0), CGPoint(x: 100, y: 0)], closed: false, filled: false)], pivot: .zero)
+        let hit = line.nearest(to: CGPoint(x: 25, y: -7))
+        #expect(hit?.distance == 7 && hit?.place == DrawnHandle.Place(part: 0, edge: 0, along: 0.25))
+        #expect(line.point(at: DrawnHandle.Place(part: 0, edge: 0, along: 0.5)) == CGPoint(x: 50, y: 0))
     }
 }
