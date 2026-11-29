@@ -328,6 +328,14 @@ struct DocumentGuidedTests {
         }
     }
 
+    @Test func aTallyInARoleThatIsNotAnOperationsIsRefusedAndNotApproximated() throws {
+        let pencil = try #require(read(DocumentFixture.subtraction.json.setting("/steps/takeOnes/act/tally", .string("pencil"))).document)
+        let refusal = #expect(throws: DocumentRefusal.self) { try GuidedDocument(document: pencil, problem: Self.subtraction) }
+        #expect(refusal?.findings.first?.code == .capability && refusal?.findings.first?.path == "/steps/takeOnes/act/tally")
+        // The watched part does not read `act`, and plays as before.
+        #expect(throws: Never.self) { try DocumentExplainer(document: pencil, problem: Self.subtraction) }
+    }
+
     // MARK: a printout
 
     /// Prints, for the subtraction document on its do-it-with-me problem, the steps the viewer does

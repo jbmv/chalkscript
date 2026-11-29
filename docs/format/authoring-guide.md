@@ -233,8 +233,10 @@ and elements share one namespace. Reserved: `and`, `or`, `not`, `true`, `false`,
 and `i`, `n`, `x0`, `y0`, `left`, `areaW`, `areaH`. Steps and elements are maps; order comes from
 `sequence` and from `z`. Colour values are written only under `colours` (topic `colour`); elsewhere name a role (topic `elements`).
 
-Only the watched part plays from a document today: the steps of `sequence`. `try`, `whatIf` and a
-step's `act` and `why` are kept but not played; write none unless the person asks.
+The studio plays only the watched part of a document: the steps of `sequence`. A step's `act` and
+the document's `try` are played by the package's child version (do it with me and try one), which
+the studio does not show yet; `whatIf` and a step's `why` are kept but not played. Write none of
+them unless the person asks.
 
 ## problem: parameters, computed values and samples
 
@@ -455,7 +457,7 @@ A document is made for both appearances, light and dark, unless `appearances` sa
 A step is one change to the picture with one line. Keys: `say` (the step's line, an entry name),
 `actions` (name to action), `when`, `shot`, `camera` (`"cut"`, topic `camera`), `duration` (replaces the end of the last action),
 `hold` (seconds after), `counts` (the step counts aloud), `like` (copy another step's keys,
-replacing those given), and `act` and `why` (not played; see `document`).
+replacing those given), `act` (do it with me, which the studio does not play yet) and `why` (not played; see `document`).
 
 An action has `do` (the verb), `target`, `at` (start, seconds or an expression such as
 `"end(arrow) + 0.2"`), `dur` (per instance), `each` (stagger between instances), `reverse`,

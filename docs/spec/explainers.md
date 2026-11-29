@@ -262,7 +262,7 @@ After watching, the learner carries out the method on a second problem of the sa
 - Which steps the learner does is computed from how many times the learner has done the explainer. The app keeps that count.
 - With Reduce Motion on, Show me shows the finished picture.
 
-*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`.
+*In the package:* `GuidedPlayer` and `GuidedView` run the parts for any explainer that conforms to `GuidedExplainer`, and the app passes the count as `fading`. `GuidedDocument` conforms an explainer document to it: do it with me plays the steps that have `act` from the learner's strokes and taps, as section 15 of the format's reference states, on the problem of the same kind that its `kind` picks (EXP-3).
 
 ## EXP-15. What if?: the learner changes the picture toward a few goals
 
@@ -375,7 +375,7 @@ A document is read strictly. An unknown key is listed with its path and ignored.
 
 A refusal of what the player does not draw names every place it finds, not the first. What the document alone shows, such as a role the player has no ink for, is a finding of the reader and is listed with the others; what only a problem's values show is listed together for that problem, and the studio's check lists it for each sample.
 
-The package reads a document, resolves it for a problem's values, applies a patch to it and plays its watched steps; it does not yet play the parts a viewer takes part in. It also reads two kinds of JSON file that predate documents: the style file, which is also the format's standard style, and a motion file for one explainer. In these two files every value is optional. A missing value takes its default, an unknown key is ignored, and an unreadable value takes its default. Each such case is listed with its path, and none stops the file from being read.
+The package reads a document, resolves it for a problem's values, applies a patch to it, plays its watched steps, and plays do it with me and try one in the child version's player; it does not yet play a document's `whatIf` or `why`. It also reads two kinds of JSON file that predate documents: the style file, which is also the format's standard style, and a motion file for one explainer. In these two files every value is optional. A missing value takes its default, an unknown key is ignored, and an unreadable value takes its default. Each such case is listed with its path, and none stops the file from being read.
 
 The style file (`style.json`):
 
@@ -407,7 +407,7 @@ A document holds what a motion file holds, so motion files are not part of the f
 - A missing, unknown or unreadable value is listed with its path.
 - The bundled files name nothing unknown and nothing unreadable.
 
-*In the package:* `ExplainerStyle`, `ExplainerMotion`, `FormatReader` and `FormatIssue` read the style and motion files. `ExplainerMotion.bundled` reads a motion file from the bundle of the target that holds the explainer. `ChalkScript` bundles `style.json`, and `ChalkScriptExplainers` bundles `subtraction-motion.json`, the only motion file; the other explainers hold their timings in code. `ExplainerDocument` reads and resolves a document and applies a patch to it, `DocumentExplainer` plays its watched steps in the existing players, and `chalkscript-render` writes a document's still pictures to PNG files.
+*In the package:* `ExplainerStyle`, `ExplainerMotion`, `FormatReader` and `FormatIssue` read the style and motion files. `ExplainerMotion.bundled` reads a motion file from the bundle of the target that holds the explainer. `ChalkScript` bundles `style.json`, and `ChalkScriptExplainers` bundles `subtraction-motion.json`, the only motion file; the other explainers hold their timings in code. `ExplainerDocument` reads and resolves a document and applies a patch to it, `DocumentExplainer` plays its watched steps in the existing players, `GuidedDocument` plays its child version in `GuidedPlayer`, and `chalkscript-render` writes a document's still pictures to PNG files.
 
 ## EXP-1. An explainer has a revision, which changes when what it shows changes
 

@@ -162,6 +162,11 @@ extension Resolver {
             case .object?: .object
             default: .nothing
             }
+        // The player's tally is drawn in an operation's colour (`Tally.op`), and it draws no other.
+        if let role = o["tally"]?.string, ExplainerOperation(rawValue: role) == nil {
+            throw EvalFailure(
+                path: ap + "/tally", message: "this player shows a tally in an operation's role only, and '\(role)' is not one", code: .capability)
+        }
         var done = ResolvedAct.Done.nothing
         if let line = o["done"]?.string {
             done = .line(line)
@@ -811,7 +816,7 @@ public struct GuidedDocument: GuidedExplainer {
     }
 
     func tally(_ act: ResolvedAct, _ done: Int) -> Tally? {
-        act.tally.map { Tally(done, of: act.need, op: ExplainerOperation(rawValue: $0) ?? .result) }
+        act.tally.flatMap(ExplainerOperation.init(rawValue:)).map { Tally(done, of: act.need, op: $0) }
     }
 
     // MARK: try one
