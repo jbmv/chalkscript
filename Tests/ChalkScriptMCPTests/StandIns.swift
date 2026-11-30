@@ -82,6 +82,15 @@ final class CannedStudio: StudioHandler, @unchecked Sendable {
             }
             return .result(.object(result))
         case Studio.Method.mark:
+            // A step named opening* has two opening lines, as the studio's account does, and says what they are a function of.
+            if let step = params["step"]?.string, step.hasPrefix("opening") {
+                let hash = doc == "many" ? "9ab1c2d3e4f5" : Self.hash
+                let key = [doc ?? "", hash, step, params["problem"]?.serialized ?? "", params["fading"]?.serialized ?? "every"].joined(separator: "|")
+                return .result(.object([
+                    "text": .string("step \(step) of \(doc ?? ""), on a = 1\nasks for a tap\nmark 1: tap\n  the step is not done"),
+                    "done": .bool(false), "headerLines": .int(2), "headerKey": .string(key),
+                ]))
+            }
             return .result(.object(["text": .string("mark 1: tap\n  the step is not done"), "done": .bool(false)]))
         case Studio.Method.guide:
             return .result(.object(["text": .string("Topics: format, verbs, editing.")]))

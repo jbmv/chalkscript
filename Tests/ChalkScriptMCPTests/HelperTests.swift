@@ -241,9 +241,71 @@ struct ToolCallTests {
         #expect(sent.method == "step.mark" && sent.params["marks"] == marks && sent.params["fading"] == .int(2) && sent.params["step"] == .string("trade"))
     }
 
+    @Test func markTakesEarlyAndHeader() throws {
+        let schema = try #require(HelperTools.definitions.first { $0["name"]?.string == "mark" }?["inputSchema"]?["properties"]?.object)
+        #expect(schema["early"] != nil && schema["header"] != nil)
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let marks: JSONValue = .array([.object(["tap": .string("ten[0]")])])
+        let call = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": marks, "early": .bool(true)])
+        #expect(!call.isError)
+        #expect(studio.studio.requests.last?.params["early"] == .bool(true))
+        #expect(studio.studio.requests.last?.params["header"] == nil, "header is the helper's, not the studio's")
+        let refused = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": marks, "early": .string("yes")])
+        #expect(refused.isError && refused.text == "The argument early must be true or false.")
+        let header = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "marks": marks, "header": .int(1)])
+        #expect(header.isError && header.text == "The argument header must be true or false.")
+    }
+
+    static let shortHeader = "step opening of subtraction: the opening lines are unchanged from the previous mark call; header: true prints them"
+
+    @Test func aSecondMarkCallOnTheSameOpeningRepliesWithOneLineAndAChangeOrHeaderTrueRepliesInFull() throws {
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let marks: JSONValue = .array([.object(["tap": .string("ten[0]")])])
+        let full = "step opening of subtraction, on a = 1\nasks for a tap\nmark 1: tap\n  the step is not done"
+        let rest = "mark 1: tap\n  the step is not done"
+        func call(_ extra: [String: JSONValue] = [:], doc: String = "subtraction", step: String = "opening") -> String {
+            var arguments: JSONObject = ["doc": .string(doc), "step": .string(step), "marks": marks]
+            for (key, value) in extra { arguments[key] = value }
+            return helper.tool("mark", arguments).text
+        }
+        let opening = "step opening of subtraction, on a = 1\nasks for a tap"
+        #expect(call() == full)
+        #expect(call() == Self.shortHeader + "\n" + rest)
+        #expect(call() == Self.shortHeader + "\n" + rest)
+        // The problem, the visit, the step and the document each change what the opening lines are.
+        let problem: [String: JSONValue] = ["problem": .object(["a": .int(2)])]
+        #expect(call(problem).hasPrefix(opening))
+        #expect(call(problem).hasPrefix(Self.shortHeader))
+        #expect(call(["fading": .int(2)]).hasPrefix(opening))
+        #expect(call(["fading": .int(2)]).hasPrefix(Self.shortHeader))
+        #expect(call(step: "opening2").hasPrefix("step opening2 of subtraction, on a = 1\nasks for a tap"))
+        #expect(call(step: "opening2").hasPrefix("step opening2 of subtraction: the opening lines are unchanged"))
+        #expect(call(doc: "many").hasPrefix("step opening of many, on a = 1\nasks for a tap"))
+        #expect(call(doc: "many").hasPrefix("step opening of many: the opening lines are unchanged"))
+        // header: true prints them in full, and the call after it is shortened again.
+        #expect(call(["header": .bool(true)], doc: "many") == full.replacingOccurrences(of: "of subtraction", with: "of many"))
+        #expect(call(["header": .bool(true)]).hasPrefix(opening))
+        #expect(call(["header": .bool(false)]).hasPrefix(Self.shortHeader))
+        // A call that the studio refused changes nothing.
+        #expect(helper.tool("mark", ["doc": .string("nowhere"), "step": .string("opening"), "marks": marks]).isError)
+        #expect(call().hasPrefix(Self.shortHeader))
+    }
+
+    @Test func aSecondHelperProcessKeepsItsOwnMemoryOfTheOpening() throws {
+        let studio = try RunningStudio()
+        let first = try HelperProcess(socket: studio.path)
+        let second = try HelperProcess(socket: studio.path)
+        let arguments: JSONObject = ["doc": .string("subtraction"), "step": .string("opening"), "marks": .array([.object(["tap": .string("ten[0]")])])]
+        #expect(first.tool("mark", arguments).text.hasPrefix("step opening of subtraction, on a = 1"))
+        #expect(second.tool("mark", arguments).text.hasPrefix("step opening of subtraction, on a = 1"))
+        #expect(first.tool("mark", arguments).text.hasPrefix(Self.shortHeader))
+    }
+
     /// What the helper tells an agent a mark is, when the one given is not.
     static let markForms = "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; "
-        + "for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with whileSaid, {\"lineEnds\": true} ends the instruction."
+        + "for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with early, {\"lineEnds\": true} ends the instruction."
 
     @Test func markForwardsADragAndItsVoiceOverMarksToTheStudio() throws {
         let studio = try RunningStudio()

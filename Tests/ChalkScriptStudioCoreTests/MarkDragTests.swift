@@ -47,6 +47,48 @@ struct MarkDragTests {
         #expect(model.activity == "test: mark clock-oclock-half-past hour")
     }
 
+    @Test func theAccountSaysHowManyOfItsLinesAreTheOpeningAndWhatThoseDependOn() throws {
+        let (project, model) = try clock()
+        defer { withExtendedLifetime(project) {} }
+        let body = #"[{"drag":{"on":"hourHand","to":480}}]"#
+        func key(_ r: StudioReply) -> String? { r.result?["headerKey"]?.string }
+        let first = try mark(model, "hour", body)
+        let opening = try #require(first.result?["headerLines"]?.int)
+        let lines = marks(first)
+        #expect(opening > 1 && lines[opening].hasPrefix("mark 1: drag") && lines.prefix(opening).allSatisfy { !$0.hasPrefix("mark 1") }, "\(lines)")
+        // The same document, step, problem and visit give the same key, whatever the marks.
+        let again = try mark(model, "hour", #"[{"drag":{"on":"hourHand","to":240}}]"#)
+        #expect(key(again) != nil && key(again) == key(first))
+        #expect(Array(marks(again).prefix(opening)) == Array(lines.prefix(opening)))
+        // Each of the problem and the visit changes it, and so does the step.
+        #expect(key(try mark(model, "hour", body, problem: #"{"hour":9,"minute":30}"#)) != key(first))
+        #expect(key(try mark(model, "hour", body, fading: 1)) != key(first))
+        #expect(key(try mark(model, "hour", body, fading: 1)) != key(try mark(model, "hour", body, fading: 2)))
+        #expect(key(try mark(model, "half", #"[{"map":true}]"#)) != key(first))
+        // As does an edit of the document, which changes its hash.
+        let hash = try #require(model.document(named: "clock-oclock-half-past")?.hash)
+        let edit = model.respond(to: Studio.Method.patch, params: try params(
+            #"{"doc":"clock-oclock-half-past","base":"\#(hash)","ops":[{"op":"replace","path":"/title","value":"The clock, edited"}]}"#), client: nil)
+        #expect(edit.result?["applied"]?.bool == true)
+        let edited = try mark(model, "hour", body)
+        #expect(key(edited) != nil && key(edited) != key(first))
+    }
+
+    /// A call with `early` has the same opening lines, then the line that says the marks are made while it is said.
+    @Test func theOpeningLinesOfACallWithEarlyAreTheSameAndTheSayingLineIsNotAmongThem() throws {
+        let (project, model) = try earlyClock()
+        defer { withExtendedLifetime(project) {} }
+        let plain = try mark(model, "hour", #"[{"drag":{"on":"hourHand","to":480}}]"#)
+        let early = model.respond(
+            to: Studio.Method.mark,
+            params: try params(#"{"doc":"clock-oclock-half-past","step":"hour","problem":{"hour":8,"minute":30},"marks":[{"drag":{"on":"hourHand","to":480}}],"early":true}"#),
+            client: nil)
+        #expect(early.result?["headerKey"] == plain.result?["headerKey"])
+        let count = try #require(early.result?["headerLines"]?.int)
+        #expect(marks(early)[count].hasPrefix("the marks below are made while the instruction"))
+        #expect(!marks(early).prefix(count).contains { $0.hasPrefix("the marks below") })
+    }
+
     @Test func aDragAlongAPathOfPointsIsReadAsAFingerWouldReportIt() throws {
         let (project, model) = try clock()
         defer { withExtendedLifetime(project) {} }
@@ -195,7 +237,7 @@ extension MarkDragTests {
     func saying(_ model: StudioModel, _ step: String, _ marks: String) throws -> [String] {
         let r = model.respond(
             to: Studio.Method.mark,
-            params: try params(#"{"doc":"clock-oclock-half-past","step":"\#(step)","problem":{"hour":8,"minute":30},"marks":\#(marks),"whileSaid":true}"#),
+            params: try params(#"{"doc":"clock-oclock-half-past","step":"\#(step)","problem":{"hour":8,"minute":30},"marks":\#(marks),"early":true}"#),
             client: Implementation(name: "test", version: "1"))
         return self.marks(r)
     }
@@ -269,7 +311,7 @@ extension MarkDragTests {
         #expect(try mark(model, "hour", #"[{"lineEnds":true}]"#).errorCode != nil)
         let twice = model.respond(
             to: Studio.Method.mark,
-            params: try params(#"{"doc":"clock-oclock-half-past","step":"hour","marks":[{"lineEnds":true},{"lineEnds":true}],"whileSaid":true}"#),
+            params: try params(#"{"doc":"clock-oclock-half-past","step":"hour","marks":[{"lineEnds":true},{"lineEnds":true}],"early":true}"#),
             client: Implementation(name: "test", version: "1"))
         #expect(twice.errorCode != nil)
     }

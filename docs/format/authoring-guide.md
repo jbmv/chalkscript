@@ -48,8 +48,10 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
-- `mark {doc, step, marks, problem?, fading?, whileSaid?}`: makes taps, strokes and drags in a step that has an `act`, as a
-  viewer would, and says what the step did with each (topics `acts` and `drag`). It plays nothing in the window.
+- `mark {doc, step, marks, problem?, fading?, early?, header?}`: makes taps, strokes and drags in a step that has an `act`, as a
+  viewer would, and says what the step did with each (topics `acts` and `drag`). It plays nothing in the window. A call
+  on the same document hash, step, problem and visit as the last `mark` call prints one line for the opening lines that
+  it printed then; `header: true` prints them in full.
 - `guide {topic?}`: this guide.
 
 The timeline is the text that comes after `show`'s first line, for the step and problem shown. Its
@@ -831,7 +833,7 @@ To see a shape, `show` with `ratio` and `image`.
 
 A step with an `act` is one the learner does in do it with me: the learner taps or draws a line on
 the drawing, and the step reads the mark against what is drawn. The keys are in the format
-reference, section 15.2; the ones an act needs are these.
+reference, section 15.2; the ones an act needs are these. For a drag, read the topic `drag` too.
 
 ```json
 "act": {
@@ -879,6 +881,9 @@ and answers in text:
   target or did not reach far enough across. A mark that took a target says how long what it plays
   lasts, the lines it says, the elements the picture then draws differently, the tally and whether the
   step is done.
+
+The learner meets an act once its instruction has been said, so `mark` makes its marks then, and a mark made
+while the instruction is said is ignored (a drag act with `early` is the exception, topic `drag`).
 
 A mark is `{"tap": [x, y]}` or `{"tap": "ten[0]"}` (the middle of an instance), or
 `{"stroke": [[x, y], ...]}`, `{"stroke": "ten[0]"}` (a line along the instance's longer side) or
@@ -946,7 +951,8 @@ disagree.
   said and no line is said for the move; when the line ends, a handle moved from where the step began and not held is
   judged once as letting go there would be, so a right value is not acknowledged before then, and a touch still holding
   the handle is judged when it is let go. Taking hold of the handle while a miss's line or a hint is said silences it. With
-  VoiceOver on the instruction is said first, as without the key. It is a key of a drag alone.
+  VoiceOver on the instruction is said first, as without the key. It is a key of a drag alone. How to check it is
+  under "While the line is said", below.
 - `misses` has a line for each of: a selection of another instance, `tap` (a touch that did not move), `nothing`
   (a touch that took hold of nothing and moved), `short` (let go well short of the right value, in the
   direction of increasing value, said as a hint and not counted as a miss) and `place` (any other value, which can
@@ -984,13 +990,7 @@ pivot does not turn the hand), the value let go at and the place it snapped to, 
 hint or a miss of which kind and the line said, what plays when it is right and which elements the picture then draws
 differently, and whether the step is done.
 
-To check `early`, add `"whileSaid": true` to the call: the marks are then made while the instruction is said, and the
-account says, for a drag, that it was held unjudged and where the handle rests, and, when the line ends after the last
-mark, what was judged once and the line said (a hint or a miss, or that the step is done), or that the handle is where
-the step began and nothing is judged. A `{"lineEnds": true}` mark ends the line part way, so that `{"drag": {"to": 480,
-"hold": true}}`, `{"lineEnds": true}` and `{"release": true}` check a handle still held when the line ends. On an act
-without `early` the same call says the drag was ignored because the line was being said. A `tap` on a drag step is
-refused; to reach the `tap` miss make a drag that does not move, `{"drag": [[x, y], [x, y]]}` with both points on the
+A `tap` on a drag step is refused; to reach the `tap` miss make a drag that does not move, `{"drag": [[x, y], [x, y]]}` with both points on the
 handle (`map` gives where the handle is).
 
 To check an act: turn the handle to the right value and read what plays; for each key of `misses` make the touch
@@ -1000,6 +1000,20 @@ that `reads` is said for each place and `done` is true at the right one; and che
 starts from the value the learner left (with `fading`, a step can be opened with the steps before it watched). A
 line that names the wrong place, a `short` that never appears, or a `nothing` that says "took" means the act or
 the drag is wrong: change `snap`, `pad`, `right` or the `misses` lines, or the drag, and ask again.
+
+### While the line is said
+
+`early: true` frees the handle only once the camera of the step's approach has landed, since no mark is read before
+then. A step that moves the camera as it opens keeps its handle unfree for the length of that move, though the
+instruction is being said. `show` plays the watched step, in which the learner does nothing, so it looks the same
+with and without `early`; check the key with `mark`.
+
+To check `early`, add `"early": true` to the call: the marks are then made while the instruction is said, and the
+account says, for a drag, that it was held unjudged and where the handle rests, and, when the line ends after the last
+mark, what was judged once and the line said (a hint or a miss, or that the step is done), or that the handle is where
+the step began and nothing is judged. A `{"lineEnds": true}` mark ends the line part way, so that `{"drag": {"to": 480,
+"hold": true}}`, `{"lineEnds": true}` and `{"release": true}` check a handle still held when the line ends. On an act
+without `early` the same call says the drag was ignored because the line was being said.
 
 ## taps: the size of what a learner marks
 
