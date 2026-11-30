@@ -1,0 +1,158 @@
+#!/bin/zsh
+# The VoiceOver walk: with VoiceOver on, it sets the clock's short hand to the hour in do it with
+# me, twice, by the keys a person presses, and reads what VoiceOver says at each stop from
+# VoiceOver's AppleScript dictionary. It turns VoiceOver on, so it runs only in a virtual machine
+# (scripts/ui-tests-in-vm.sh), where nothing is heard, and refuses to run anywhere else.
+#
+#   Studio/UITests/voiceover.sh RUN    RUN is run.sh's folder, with the clock's project folder in it
+#
+# The first walk moves VoiceOver's cursor to the hand (VO-Right), interacts with it
+# (VO-Shift-Down), moves it with VO-Right and VO-Left and checks it with VO-Space. The second
+# reaches the hand with Tab and moves and checks it with the arrow keys and Return. Each ends when
+# the step after the hand's has begun. What VoiceOver said is written to RUN/out/voiceover.txt.
+#
+# VoiceOver is first allowed to be controlled by AppleScript, as VoiceOver Utility's General pane
+# allows it: a user default and a file in /private/var/db/Accessibility, which needs sudo without
+# a password, as the guest's account has. The first time a script controls VoiceOver, macOS asks
+# whether it may; the walk answers Allow through the accessibility API.
+set -u
+run="${1:?usage: voiceover.sh RUN}"
+if [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" != 1 ]; then
+    echo "voiceover.sh: this turns VoiceOver on, so it runs only in a virtual machine (scripts/ui-tests-in-vm.sh)" >&2
+    exit 75
+fi
+cd "$(dirname "$0")/.."
+app="build/UITestData/Build/Products/Debug/ChalkScript Studio.app"
+[ -d "$app" ] || { echo "voiceover.sh: $app is not built; run.sh builds it" >&2; exit 65; }
+mkdir -p "$run/out"
+log="$run/out/voiceover.txt"
+: > "$log"
+hands="$run/voiceover-hands"
+swiftc -O -parse-as-library -D VOICEOVER_HANDS UITests/voiceover-hands.swift -o "$hands" > "$run/voiceover-build.txt" 2>&1 \
+    || { cat "$run/voiceover-build.txt" >&2; echo "voiceover.sh: the helper did not build" >&2; exit 65; }
+
+defaults write com.apple.VoiceOver4/default SCREnableAppleScript -bool YES
+defaults write com.apple.VoiceOverTraining doNotShowSplashScreen -bool YES
+sudo -n sh -c 'printf a > /private/var/db/Accessibility/.VoiceOverAppleScriptEnabled' \
+    || { echo "voiceover.sh: sudo without a password is needed to let VoiceOver be scripted" >&2; exit 69; }
+
+failures=0
+say() { echo "$*" | tee -a "$log"; }
+fail() { say "FAIL: $*"; failures=$((failures + 1)); }
+
+# Asks VoiceOver; a script's first request is answered by macOS's question, which is allowed.
+vo() {
+    local i out
+    for i in 1 2 3; do
+        "$hands" allow > /dev/null 2>&1 &
+        out=$(timeout 20 osascript -e "tell application \"VoiceOver\"
+            $1
+        end tell" 2>&1) && { echo "$out"; return 0; }
+        "$hands" allow > /dev/null 2>&1
+        sleep 1
+    done
+    echo "(VoiceOver did not answer: $out)"
+    return 1
+}
+under() { vo 'return text under cursor of vo cursor'; }
+phrase() { vo 'return content of last phrase'; }
+# Records what VoiceOver's cursor is on and what it last said, after the action named.
+stop() { sleep 0.8; say "$1 | $(under) | $(phrase)"; }
+
+# Keys, as a person presses them. VO is Control-Option.
+key() { "$hands" key "$@"; }
+vo_right() { key 124 ctrl opt; }
+vo_left() { key 123 ctrl opt; }
+vo_in() { key 125 ctrl opt shift; }
+vo_out() { key 126 ctrl opt shift; }
+vo_space() { key 49 ctrl opt; }
+
+# Moves VoiceOver's cursor right, VO-Right at a time, until it is on an item whose text holds
+# $1, for at most 80 items.
+to() {
+    local i
+    for i in {1..80}; do
+        [[ "$(under)" == *"$1"* ]] && { stop "reached \"$1\""; return 0; }
+        vo_right
+        sleep 0.3
+    done
+    fail "VoiceOver's cursor did not reach \"$1\""
+    return 1
+}
+
+# Opens the Studio's test copy on the clock in do it with me and plays the hour step from its
+# dot, with VoiceOver's cursor, and leaves the cursor on the dot.
+open_the_hour_step() {
+    pkill -x "ChalkScript Studio" 2> /dev/null
+    sleep 1
+    defaults delete org.chalkscript.studio.uitest > /dev/null 2>&1
+    open -n "$app" --args -StudioProjectFolder "$run/clock" -StudioSocketPath "$run/voiceover.sock" \
+        -StudioSpeakLines NO -ApplePersistenceIgnoreState YES -StudioPart doWithMe
+    sleep 6
+    vo 'tell vo cursor to move to first item' > /dev/null
+    to "Step 4 of 7" || return 1
+    vo_space
+    sleep 4
+}
+
+# The hour the line asks for, read by VoiceOver from the item after the hand.
+hour_asked() {
+    local line
+    vo_right; sleep 0.8; line=$(under)
+    vo_left; sleep 0.8
+    say "the line: $line" >&2
+    echo "$line" | sed -n 's/.*to the \([0-9]*\)\..*/\1/p'
+}
+
+words=(twelve one two three four five six seven eight nine ten eleven)
+
+# The hand's step has ended: its dot is no longer the selected one, as it stays after a miss.
+# The watched steps after it play on meanwhile.
+expect_the_step_ended() {
+    sleep 2
+    vo 'tell vo cursor to move to first item' > /dev/null
+    to "Step 4 of 7" || return
+    [[ "$(under)" != *selected* ]] || fail "the hand's step did not end"
+}
+
+if ! pgrep -x VoiceOver > /dev/null; then
+    launchctl kickstart "gui/$(id -u)/com.apple.VoiceOver"
+fi
+sleep 3
+say "VoiceOver: $(phrase)"
+
+say "== VoiceOver's cursor"
+if open_the_hour_step && to "the short hand"; then
+    [[ "$(under)" == "pointing to the twelve the short hand slider" ]] || fail "the hand was not spoken as a slider pointing to the twelve"
+    hour=$(hour_asked)
+    vo_in; stop "VO-Shift-Down"
+    for i in $(seq 1 $((hour + 1))); do vo_right; stop "VO-Right"; done
+    vo_left; stop "VO-Left"
+    [[ "$(phrase)" == "pointing to the ${words[$((hour % 12 + 1))]}" ]] || fail "VO-Left did not bring the hand back to the $hour"
+    vo_out; stop "VO-Shift-Up"
+    vo_space; stop "VO-Space"
+    expect_the_step_ended
+fi
+
+say "== Tab"
+if open_the_hour_step; then
+    reached=""
+    for i in {1..8}; do
+        key 48; stop "Tab"
+        [[ "$(under)" == *"the short hand slider"* ]] && { reached=1; break; }
+    done
+    if [ -n "$reached" ]; then
+        hour=$(hour_asked)
+        for i in $(seq 1 "$hour"); do key 126; stop "Up Arrow"; done
+        [[ "$(phrase)" == "pointing to the ${words[$((hour % 12 + 1))]}" ]] || fail "the Up Arrow did not bring the hand to the $hour"
+        key 36; stop "Return"
+        expect_the_step_ended
+    else
+        fail "Tab did not reach the hand"
+    fi
+fi
+
+vo 'quit' > /dev/null
+pkill -x "ChalkScript Studio" 2> /dev/null
+if [ "$failures" -eq 0 ]; then say "voiceover.sh: passed"; else say "voiceover.sh: $failures failed"; fi
+[ "$failures" -eq 0 ]

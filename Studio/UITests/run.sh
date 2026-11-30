@@ -6,7 +6,11 @@
 #
 #   Studio/UITests/run.sh                         every test
 #   Studio/UITests/run.sh StudioUITests/testX     one test (several may be given)
+#   Studio/UITests/run.sh VoiceOver               the VoiceOver walk alone (voiceover.sh)
 #   Studio/UITests/run.sh --build-only            builds them, which takes nothing from the screen
+#
+# The VoiceOver walk turns VoiceOver on, so it runs only in a virtual machine: there every test
+# includes it, and on a Mac of its own it is left out, and refused when it is named.
 #
 # It refuses to start when the Mac's keyboard or pointer has been used in the last minute, or the
 # screen is locked, unless `STUDIO_UITEST_FORCE` is set, and prints how long the tests held the
@@ -45,7 +49,17 @@ cp ../Tests/ChalkScriptStudioCoreTests/Fixtures/clock-oclock-half-past.explainer
 cp ../docs/format/examples/subtraction.explainer "$run/subtraction/"
 
 only=""
-for t in "$@"; do only="$only -only-testing:ChalkScriptStudioUITests/$t"; done
+xctests=""
+voiceover=""
+for t in "$@"; do
+    if [ "$t" = VoiceOver ]; then voiceover=1; else only="$only -only-testing:ChalkScriptStudioUITests/$t"; xctests=1; fi
+done
+# Every test is every XCUITest test and, in a virtual machine, the VoiceOver walk (voiceover.sh),
+# which turns VoiceOver on and so is never run on a Mac of its own.
+if [ $# -eq 0 ]; then
+    xctests=1
+    [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" != 1 ] || voiceover=1
+fi
 
 xcodegen generate --quiet
 xcode() {
@@ -65,14 +79,20 @@ fi
 defaults delete "$identifier" > /dev/null 2>&1 || true
 start=$(date +%s)
 status=0
-# TEST_RUNNER_ variables reach the test runner without the prefix.
-# shellcheck disable=SC2086
-TEST_RUNNER_STUDIO_UITEST_RUN="$run" \
-    xcode -resultBundlePath "$run/result.xcresult" $only test-without-building > "$run/log.txt" 2>&1 || status=$?
+if [ -n "$xctests" ]; then
+    # TEST_RUNNER_ variables reach the test runner without the prefix.
+    # shellcheck disable=SC2086
+    TEST_RUNNER_STUDIO_UITEST_RUN="$run" \
+        xcode -resultBundlePath "$run/result.xcresult" $only test-without-building > "$run/log.txt" 2>&1 || status=$?
+    grep -E "^Test Case .*(passed|failed)|error:" "$run/log.txt" || true
+    grep "STUDIO-MEASURE" "$run/log.txt" > "$run/out/measure.txt" || true
+    xcrun xcresulttool export attachments --path "$run/result.xcresult" --output-path "$run/out" > /dev/null 2>&1 || true
+fi
+if [ -n "$voiceover" ]; then
+    UITests/voiceover.sh "$run" > "$run/voiceover-log.txt" 2>&1 || status=$?
+    grep -E "^(FAIL|voiceover.sh:)" "$run/voiceover-log.txt" || true
+fi
 end=$(date +%s)
-grep -E "^Test Case .*(passed|failed)|error:" "$run/log.txt" || true
 echo "run.sh: exit $status; the tests held the screen for $((end - start)) s"
-grep "STUDIO-MEASURE" "$run/log.txt" > "$run/out/measure.txt" || true
-xcrun xcresulttool export attachments --path "$run/result.xcresult" --output-path "$run/out" > /dev/null 2>&1 || true
 if [ -n "${STUDIO_UITEST_KEEP:-}" ]; then echo "run.sh: kept $run"; else rm -rf "$run"; fi
 exit $status

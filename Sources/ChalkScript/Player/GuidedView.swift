@@ -48,6 +48,8 @@ public struct GuidedView: View {
     /// True while the drawing's gesture is live; SwiftUI resets it when the gesture is cancelled
     /// as well as when it ends, which `onEnded` is not called for.
     @GestureState private var gestureLive = false
+    /// True while the handle of a step that waits for a drag has the keyboard's focus, on the Mac.
+    @FocusState private var handleFocused: Bool
 
     /// - Parameters:
     ///   - hand: the hand the learner writes with.
@@ -191,13 +193,30 @@ public struct GuidedView: View {
     /// The handle's element and its name. On the Mac it is a slider: an element with a default
     /// action is otherwise given the role of a button, which VoiceOver presses and does not offer
     /// to adjust, though the element takes the actions that adjust it. The slider's own value is
-    /// not read, because the step's value is given as its description.
+    /// not read, because the step's value is given as its description; it stands in the middle of
+    /// its range, since VoiceOver does not decrement a slider at its least value or increment one
+    /// at its greatest.
+    ///
+    /// On the Mac the handle also takes the keyboard's focus, so that Tab reaches it and VoiceOver,
+    /// whose cursor follows the focus, speaks it: the arrow keys move it, right and up on and left
+    /// and down back, and Return or Space checks it. A press on the drawing gives it the focus
+    /// too, as a click in a text field does.
     @ViewBuilder private func handleBase(_ handle: GuidedHandle) -> some View {
         #if os(macOS)
         Color.clear
             .allowsHitTesting(false)
             .accessibilityRepresentation {
-                Slider(value: .constant(0), in: 0...1) { Text(verbatim: handle.label) }
+                Slider(value: .constant(0.5), in: 0...1) { Text(verbatim: handle.label) }
+            }
+            .focusable()
+            .focused($handleFocused)
+            .onKeyPress(keys: [.rightArrow, .upArrow, .leftArrow, .downArrow, .return, .space]) { press in
+                switch press.key {
+                case .rightArrow, .upArrow: player.moveHandle(by: 1)
+                case .leftArrow, .downArrow: player.moveHandle(by: -1)
+                default: player.checkHandle()
+                }
+                return .handled
             }
         #else
         Color.clear
@@ -246,6 +265,8 @@ public struct GuidedView: View {
                     player.touchMoved(to: p)
                 } else {
                     touching = true
+                    // A press on the drawing gives the handle the focus, where there is one.
+                    if player.handle != nil { handleFocused = true }
                     player.touchBegan(at: start)
                     if p != start { player.touchMoved(to: p) }
                 }

@@ -137,6 +137,21 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   document is first shown in Watch, and an agent's `show` returns the window to Watch. The
   choice is the window's: it changes nothing in the document and is not one of Edit > Undo's
   steps. The code is `StudioModel.setPart(_:)` and `StudioModel.guided`.
+- **A drag's handle without the mouse.** While a step waits for a drag that names a handle, such
+  as the clock's short hand, the handle is an element over the drawing that takes the
+  keyboard's focus (EXP-14, `GuidedView`). Tab reaches it after the progress dots, and a click
+  on the drawing gives it the focus as well. The Right and Up Arrows move it one place of rest
+  on, the Left and Down Arrows one back, and Return or Space checks it where it is, which stands
+  in for letting go; a focus ring is drawn round the drawing meanwhile. With VoiceOver on, the
+  same keys serve, and VoiceOver speaks the handle as a slider named and valued by the step,
+  such as "pointing to the twelve, the short hand, slider", and each place it is moved to.
+  VoiceOver's own keys reach it too: VO-Right (Control-Option-Right Arrow) moves VoiceOver's
+  cursor through the window to the handle, VO-Shift-Down starts interacting with it, VO-Right
+  and VO-Left move it, VO-Shift-Up stops interacting, and VO-Space checks it. Under VoiceOver's
+  default settings the pointer resting on the handle says nothing (VoiceOver Utility,
+  Navigation, Mouse pointer); a click on it is spoken because the click gives it the focus. A
+  miss's line is shown under the caption, and VoiceOver reads it only when its cursor is moved
+  there.
 - **Learner does.** Which steps the learner does is the choice of the app that plays the
   explainer, from the steps the document allows (EXP-14). The menu labelled "Learner does",
   beside Part, stands in for that choice. "Every step", the default, has the learner do each
@@ -385,6 +400,7 @@ unlocked Mac.
 ```
 Studio/UITests/run.sh                        every test
 Studio/UITests/run.sh StudioUITests/testX    one test
+Studio/UITests/run.sh VoiceOver              the VoiceOver walk, in a virtual machine only
 Studio/UITests/run.sh --build-only           builds them, which takes nothing from the screen
 ```
 
@@ -426,6 +442,17 @@ says which command holds it, by which process and since when, and exits with 75,
 for `UITEST_VM_WAIT` seconds. The lock is a link in the work folder naming the process, so a run
 that was killed does not hold it. When `TART_HOME` or `UITEST_VM_WORK` is on a volume that is
 not attached, the script says so in one line and exits with 69 before it touches anything.
+
+In the guest, `run` with no test named also runs the VoiceOver walk, `Studio/UITests/voiceover.sh`,
+and `scripts/ui-tests-in-vm.sh run VoiceOver` runs it alone. It turns VoiceOver on, so it refuses
+to run anywhere but a virtual machine, and `run.sh` on the Mac itself leaves it out. It lets
+VoiceOver be controlled by AppleScript (a user default and a file in
+`/private/var/db/Accessibility`, written with the guest account's password-free `sudo`), answers
+the system's question whether a script may control VoiceOver, and sets the clock's short hand
+to the hour in do it with me twice: once with VoiceOver's cursor and its own keys, and once with
+Tab and the arrow keys. It presses keys as a person does, through a small helper,
+`voiceover-hands.swift`, and reads what VoiceOver says at each stop from VoiceOver's AppleScript
+dictionary, writing it to `voiceover.txt` beside `measure.txt`. It takes about four minutes.
 
 The guest has this Mac's languages because the image lists some thirty preferred languages, among
 them Thai and Vietnamese, which make each line of text taller (18.5 points for 16) and so move
