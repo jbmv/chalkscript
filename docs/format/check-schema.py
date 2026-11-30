@@ -1,6 +1,6 @@
 """Checks the explainer format's JSON Schema against the example documents.
 
-The schema must accept both examples and refuse a document with an unknown verb, a missing
+The schema must accept the three examples and refuse a document with an unknown verb, a missing
 required key, a value of the wrong type, or an `areas` entry that lacks `layout` or `ratio`, whose
 `ratio` is not two numbers above 0, an empty `areas`, an element's `let` that is not an object of
 named values, a `turn` or `pivot` on a text element, an outline or a piece, or a `turn` verb whose `to` is not a
@@ -25,7 +25,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 SCHEMA = HERE / "explainer-1.0.schema.json"
 HAND = {"kind": "shape", "closed": True, "fill": "text", "pivot": [200, 300],
         "points": [[210, 300], [200, 200], [190, 300], [200, 320]]}
-EXAMPLES = [HERE / "examples" / "subtraction.explainer", HERE / "examples" / "equal-groups.explainer"]
+EXAMPLES = [HERE / "examples" / name for name in ("subtraction.explainer", "equal-groups.explainer", "oclock-and-half-past.explainer")]
 # The clock, the one document with drag acts, kept with the studio's test fixtures.
 CLOCK = HERE.parent.parent / "Tests" / "ChalkScriptStudioCoreTests" / "Fixtures" / "clock-oclock-half-past.explainer"
 
