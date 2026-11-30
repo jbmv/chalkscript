@@ -28,6 +28,9 @@
 //    offers Show me. `MarkGeometry` reads strokes and touches against the pieces.
 //    `doneLines(_:_:)` lists what the step says when the learner's marks are right, in order
 //    (by default what the watched step says), so a voice that makes lines ahead makes those first.
+//    A step that drags may free its handle while the instruction is said (`GuidedStep.early`): the player
+//    then calls `openEarly(_:_:)` and `read(early:step:_:)`, which move the handle and judge nothing, and
+//    `begin(_:afterEarly:)` and `movedEarly(_:_:)` when the instruction ends; the defaults do nothing.
 // 5. Optional: `why(_:_:)` returns a motion played over the drawing (EXP-16); `whatIf` and its
 //    functions run What if? goals on a dragged picture (EXP-15), each settled when the learner
 //    lets go, snapping and Show me included; `tryOne` is the problem and line the learner tries.

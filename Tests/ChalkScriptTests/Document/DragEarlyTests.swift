@@ -413,4 +413,40 @@ extension DragEarlyTests {
         quiet(p, v)
         #expect(p.phase == .doing(3) && p.note?.display == "That points to the 7. Turn it to the 8.")
     }
+
+    // MARK: a step that opens with a motion of its own
+
+    /// The clock, with an action that `begin` names, which the step plays as it opens, once the instruction is said.
+    static func openingClock() -> JSONValue {
+        clock(early: true)
+            .setting("/steps/hour/actions/nudge", (try? JSONValue.parse(Data(#"{"do": "pulse", "target": "hourHand", "dur": 0.5}"#.utf8))) ?? .null)
+            .setting("/steps/hour/act/begin", .string("nudge"))
+    }
+
+    @Test func whatTheStepOpensWithPlaysWhenTheLineEndsAndTheValueIsJudgedAfterIt() throws {
+        let (p, v) = try make(json: Self.openingClock())
+        listen(p, v, to: 3)
+        turn(p, from: 0, to: 210)
+        glide(p)
+        #expect(p.note == nil)
+        // The line ends; the opening plays, the marks wait for it, and then the resting value is a miss.
+        v.finish()
+        p.advance(by: 1.0 / 60)
+        #expect(!p.listening && p.moving && !p.readsMarks, "the opening plays first")
+        quiet(p, v)
+        #expect(p.phase == .doing(3) && p.note?.display == "That points to the 7. Turn it to the 8.")
+        #expect(close(angle(p), 210), "the handle stayed where the learner left it: \(angle(p))")
+    }
+
+    @Test func aTouchThatTookTheHandleEarlyIsReadThroughTheOpeningToItsEnd() throws {
+        let (p, v) = try make(json: Self.openingClock())
+        listen(p, v, to: 3)
+        turn(p, from: 0, to: 240, lift: false)
+        v.finish()
+        p.advance(by: 1.0 / 60)
+        #expect(!p.listening && !p.readsMarks, "the opening plays")
+        p.touchEnded(at: at(240))
+        finish(p, v, step: 3)
+        #expect(close(angle(p), 240))
+    }
 }
