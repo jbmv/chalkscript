@@ -253,14 +253,14 @@ extension StudioModel {
             }
             var aims: [MarkRequest] = []
             for m in list { aims.append(try Self.request(m)) }
-            var whileSaid = false
-            if let v = params["whileSaid"] {
-                guard let b = v.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "whileSaid is true or false.") }
-                whileSaid = b
+            var early = false
+            if let v = params["early"] {
+                guard let b = v.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "early is true or false.") }
+                early = b
             }
             let ends = aims.filter { if case .lineEnds = $0 { true } else { false } }.count
-            guard ends == 0 || (whileSaid && ends == 1) else {
-                throw MethodError(code: Studio.RPCError.invalidParams, "{\"lineEnds\": true} ends the instruction that the marks of a call with whileSaid are made during, once; without whileSaid there is none to end.")
+            guard ends == 0 || (early && ends == 1) else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "{\"lineEnds\": true} ends the instruction that the marks of a call with early are made during, once; without early there is none to end.")
             }
             var learnerSteps = LearnerSteps.every
             if let v = params["fading"] {
@@ -282,12 +282,14 @@ extension StudioModel {
                 problem = doc.problemsOfKind(self.problem(for: name)).doWithMe
             }
             var lines: [String] = []
+            var headerLines = 0
             var done = false
             do throws(GuidedTrial.Refusal) {
-                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, learnerSteps: learnerSteps, whileSaid: whileSaid)
+                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, learnerSteps: learnerSteps, whileSaying: early)
                 lines = MarkAccount.opening(trial.opening, in: name)
+                headerLines = lines.count
                 let drag = trial.opening.drag
-                if whileSaid { lines.append(MarkAccount.saying(trial.opening)) }
+                if early { lines.append(MarkAccount.saying(trial.opening)) }
                 for (k, request) in aims.enumerated() {
                     switch request {
                     case let .mark(aim):
@@ -313,7 +315,11 @@ extension StudioModel {
                 throw MethodError(code: error.noStep ? Studio.ErrorCode.noStep : Studio.ErrorCode.failed, error.message)
             }
             note("mark \(name) \(step)", client: client)
-            return .object(["text": .string(lines.joined(separator: "\n")), "done": .bool(done)])
+            return .object([
+                "text": .string(lines.joined(separator: "\n")), "done": .bool(done),
+                "headerLines": .int(headerLines),
+                "headerKey": .string(MarkAccount.headerKey(document: name, hash: d.hash, step: step, problem: problem, learnerSteps: learnerSteps)),
+            ])
 
         case Studio.Method.create:
             let title = try Self.string(params, "title")
@@ -374,7 +380,7 @@ extension StudioModel {
     static let markForms =
         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; "
         + "for a drag, {\"drag\": [[x, y], ...]} or {\"drag\": {\"on\": \"hourHand\", \"to\": 480}} or {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, "
-        + "{\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with whileSaid, {\"lineEnds\": true} ends the instruction."
+        + "{\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with early, {\"lineEnds\": true} ends the instruction."
 
     /// A mark of the `mark` call: `{"tap": [x, y]}`, `{"tap": "ten[0]"}`, `{"stroke": [[x, y], ...]}`,
     /// `{"stroke": "ten[0]"}` or `{"stroke": ["one[1]", "one[2]"]}`; or, for a drag, `{"drag": [[x, y], ...]}`,

@@ -21,6 +21,18 @@ enum MarkAccount {
         values.sorted { $0.key < $1.key }.map { "\($0.key) = \($0.value)" }.joined(separator: ", ")
     }
 
+    /// What the opening lines are a function of: the document and its hash, the step, the problem and the visit.
+    /// The helper prints them once while this is the same from one mark call to the next.
+    static func headerKey(document: String, hash: String, step: String, problem values: [String: DocumentValue],
+                          learnerSteps: LearnerSteps) -> String {
+        let visit: String
+        switch learnerSteps {
+        case .every: visit = "every"
+        case let .fading(n): visit = "fading \(n)"
+        }
+        return [document, hash, step, problem(values), visit].joined(separator: "\u{1F}")
+    }
+
     static func line(_ line: Line) -> String { "\"" + line.display + "\"" }
 
     static func opening(_ o: GuidedTrial.Opening, in document: String) -> [String] {
@@ -217,7 +229,7 @@ enum MarkAccount {
 
     static func attempt(_ n: Int, _ a: GuidedTrial.Attempt, of need: Int) -> [String] {
         var out = ["mark \(n): " + mark(a.mark)]
-        if a.whileSaid {
+        if a.whileSaying {
             out.append("  ignored: the instruction is being said, and a mark made while it is said is not read")
             return out
         }

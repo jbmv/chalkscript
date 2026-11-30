@@ -90,7 +90,7 @@ public struct GuidedTrial: Sendable {
         public var takenInAll: Int
         public var finished: Bool
         /// Made while the instruction is said, when a mark is not read.
-        public var whileSaid = false
+        public var whileSaying = false
     }
 
     let document: GuidedDocument
@@ -105,11 +105,11 @@ public struct GuidedTrial: Sendable {
 
     /// Opens step `name` for the viewer on `problem`, with the steps the viewer does before it done
     /// right. `learnerSteps` chooses the steps the viewer does from those that have an `act`, and a
-    /// choice that leaves `name` to be watched is refused. With `whileSaid` the step is opened as it is while its
+    /// choice that leaves `name` to be watched is refused. With `whileSaying` the step is opened as it is while its
     /// instruction is said: the marks are made then, and `endLine` ends the line.
     public static func open(
         document: ExplainerDocument, problem: [String: DocumentValue], step name: String, learnerSteps: LearnerSteps = .every,
-        wording: String? = nil, locale: String? = nil, whileSaid: Bool = false
+        wording: String? = nil, locale: String? = nil, whileSaying: Bool = false
     ) throws(Refusal) -> GuidedTrial {
         let g: GuidedDocument
         do {
@@ -163,7 +163,7 @@ public struct GuidedTrial: Sendable {
             misses: act.misses.map { Miss(key: $0.key, line: $0.line, instances: $0.instances?.map(\.description)) })
         var trial = GuidedTrial(document: g, index: k, state: begun.state, opening: opening, finished: begun.finished)
         if act.input == .drag { trial.opening.drag = trial.openingOfDrag(act) }
-        if whileSaid {
+        if whileSaying {
             trial.saying = true
             // A step that frees its handle early is open for the viewer's drag while the instruction is said, and what it
             // opens with (which `begun` has) is played when the line ends.
@@ -187,7 +187,7 @@ public struct GuidedTrial: Sendable {
         if saying {
             return Attempt(
                 mark: mark, outcome: .ignored, because: [], said: [], plays: 0, changed: [], tally: nil,
-                takenInAll: state.record.steps[key]?.taken.count ?? 0, finished: false, whileSaid: true)
+                takenInAll: state.record.steps[key]?.taken.count ?? 0, finished: false, whileSaying: true)
         }
         let tallied = { (s: GuidedDocument.State) in s.record.steps[key]?.taken.count ?? 0 }
         if record.done || finished {

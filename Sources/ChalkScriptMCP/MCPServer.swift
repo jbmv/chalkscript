@@ -32,6 +32,8 @@ public final class MCPServer: @unchecked Sendable {
     private var legacyClient: Implementation?
     /// Calls waiting on the studio, by their request id's JSON text.
     private var inFlight: [String: StudioCancellation] = [:]
+    /// The opening lines the last `mark` call printed, which a call that repeats them shortens.
+    private let markHeaders = HelperTools.MarkHeaders()
 
     /// - Parameter send: writes one message; called from several threads, so it serialises itself.
     public init(studio: StudioClient, send: @escaping @Sendable (String) -> Void) {
@@ -194,7 +196,7 @@ public final class MCPServer: @unchecked Sendable {
         lock.withLock { inFlight[key] = cancellation }
         DispatchQueue.global().async { [self] in
             let result = HelperTools.call(name, arguments: arguments, studio: studio, client: client,
-                                          cancellation: cancellation)
+                                          cancellation: cancellation, marks: markHeaders)
             lock.withLock { inFlight[key] = nil }
             // A cancelled call is not answered.
             guard let result, !cancellation.isCancelled else { return }

@@ -1,4 +1,5 @@
 #if os(macOS)
+import Foundation
 
 /// A tool's result as MCP carries it: content blocks, and whether the call failed in a way the
 /// agent can correct.
@@ -55,8 +56,8 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
     {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"mark","description":"Make taps, strokes and drags in a step of a document's do it with me; see what each did. A mark is {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}. fading: a visit. whileSaid: during the instruction.",
-     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"fading":{"type":"integer","minimum":1},"whileSaid":{"type":"boolean"}},"required":["doc","step","marks"],"additionalProperties":false}},
+    {"name":"mark","description":"Make taps, strokes and drags in a do it with me step. Marks: {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}. fading: a visit. early: during the instruction. header: reprint opening.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"fading":{"type":"integer","minimum":1},"early":{"type":"boolean"},"header":{"type":"boolean"}},"required":["doc","step","marks"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. name names it, from copies one. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
     {"name":"guide","description":"Read the authoring guide to the explainer format and how to edit it. Without a topic, its list of topics.",
@@ -70,7 +71,8 @@ public enum HelperTools {
     /// Runs one tool. Returns nil for a name that is not a tool, and for a call that was cancelled,
     /// to which nothing is sent.
     public static func call(_ name: String, arguments: JSONObject, studio: StudioClient,
-                            client: Implementation? = nil, cancellation: StudioCancellation? = nil) -> ToolResult? {
+                            client: Implementation? = nil, cancellation: StudioCancellation? = nil,
+                            marks: MarkHeaders = MarkHeaders()) -> ToolResult? {
         guard names.contains(name) else { return nil }
         let request: (method: String, params: JSONObject)
         switch prepare(name, arguments) {
@@ -80,12 +82,46 @@ public enum HelperTools {
         let outcome = studio.call(request.method, params: request.params, client: client, cancellation: cancellation)
         switch outcome {
         case .cancelled: return nil
-        case .result(let result):
+        case .result(var result):
+            if name == "mark" { result = marks.shorten(result, arguments: arguments) }
             return render(name, result) ?? .text(
                 "ChalkScript Studio sent a reply the helper cannot read (the result of \(request.method) "
                 + "lacks a field it needs).", isError: true)
         default:
             return .text(describe(outcome, studio: studio), isError: true)
+        }
+    }
+
+    /// What the helper remembers of the `mark` calls it has answered: which opening the last one printed.
+    /// A mark call whose document hash, step, problem and visit are those of the previous one repeats the
+    /// opening lines it printed then, so the helper prints one line for them (section 6.9 of
+    /// `docs/studio/helper-protocol.md`). The state is the helper process's, so that two agents'
+    /// helpers do not shorten each other's replies.
+    public final class MarkHeaders: @unchecked Sendable {
+        private let lock = NSLock()
+        private var last: String?
+
+        public init() {}
+
+        /// `result` as the agent is to read it: the opening lines replaced by one line when the studio's
+        /// `headerKey` is the previous answered call's and the call did not ask for `header`.
+        func shorten(_ result: JSONValue, arguments: JSONObject) -> JSONValue {
+            guard var object = result.object, let key = result["headerKey"]?.string, let count = result["headerLines"]?.int,
+                  count > 0, let text = result["text"]?.string else { return result }
+            let asked = arguments["header"]?.bool == true
+            let unchanged = lock.withLock { () -> Bool in
+                let same = last == key
+                last = key
+                return same
+            }
+            guard unchanged, !asked else { return result }
+            var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            guard lines.count >= count else { return result }
+            let step = arguments["step"]?.string ?? "the step"
+            let doc = arguments["doc"]?.string ?? "the document"
+            lines.replaceSubrange(0..<count, with: ["step \(step) of \(doc): the opening lines are unchanged from the previous mark call; header: true prints them"])
+            object["text"] = .string(lines.joined(separator: "\n"))
+            return .object(object)
         }
     }
 
@@ -141,7 +177,7 @@ public enum HelperTools {
                     throw ArgumentProblem(message: "The argument marks is required and must list from one to 24 marks, each a tap, stroke, drag, adjust, activate, release or map.")
                 }
                 guard marks.allSatisfy(Self.isMark) else {
-                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with whileSaid, {\"lineEnds\": true} ends the instruction.")
+                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with early, {\"lineEnds\": true} ends the instruction.")
                 }
                 params["marks"] = .array(marks)
                 if let problem = arguments["problem"] {
@@ -152,9 +188,13 @@ public enum HelperTools {
                     guard let n = fading.int, n >= 1 else { throw ArgumentProblem(message: "The argument fading must be a visit, a whole number from 1.") }
                     params["fading"] = fading
                 }
-                if let whileSaid = arguments["whileSaid"] {
-                    guard whileSaid.bool != nil else { throw ArgumentProblem(message: "The argument whileSaid must be true or false.") }
-                    params["whileSaid"] = whileSaid
+                if let early = arguments["early"] {
+                    guard early.bool != nil else { throw ArgumentProblem(message: "The argument early must be true or false.") }
+                    params["early"] = early
+                }
+                // Asked of the helper, not the studio: whether the opening lines are printed in full.
+                if let header = arguments["header"] {
+                    guard header.bool != nil else { throw ArgumentProblem(message: "The argument header must be true or false.") }
                 }
                 return .success((Studio.Method.mark, params))
             case "create":
