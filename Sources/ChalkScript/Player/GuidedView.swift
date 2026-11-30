@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+#endif
 
 /// The child version on screen (EXP-8, EXP-14, EXP-17): the parts strip and progress dots, the
 /// problem's question where the explainer gives it apart from the drawing, the drawing, which
@@ -199,8 +202,8 @@ public struct GuidedView: View {
     ///
     /// On the Mac the handle also takes the keyboard's focus, so that Tab reaches it and VoiceOver,
     /// whose cursor follows the focus, speaks it: the arrow keys move it, right and up on and left
-    /// and down back, and Return or Space checks it. A press on the drawing gives it the focus
-    /// too, as a click in a text field does.
+    /// and down back, and Return or Space checks it. With VoiceOver on, a press on the drawing
+    /// gives it the focus too, so that the press is spoken.
     @ViewBuilder private func handleBase(_ handle: GuidedHandle) -> some View {
         #if os(macOS)
         Color.clear
@@ -265,8 +268,12 @@ public struct GuidedView: View {
                     player.touchMoved(to: p)
                 } else {
                     touching = true
-                    // A press on the drawing gives the handle the focus, where there is one.
-                    if player.handle != nil { handleFocused = true }
+                    // With VoiceOver on, a press on the drawing gives the handle the focus, where
+                    // there is one, so that the press is spoken. Without it a press leaves the focus
+                    // alone, and the focus ring is drawn only for someone who came by the keyboard.
+                    #if os(macOS)
+                    if player.handle != nil, NSWorkspace.shared.isVoiceOverEnabled { handleFocused = true }
+                    #endif
                     player.touchBegan(at: start)
                     if p != start { player.touchMoved(to: p) }
                 }

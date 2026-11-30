@@ -139,10 +139,11 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   steps. The code is `StudioModel.setPart(_:)` and `StudioModel.guided`.
 - **A drag's handle without the mouse.** While a step waits for a drag that names a handle, such
   as the clock's short hand, the handle is an element over the drawing that takes the
-  keyboard's focus (EXP-14, `GuidedView`). Tab reaches it after the progress dots, and a click
-  on the drawing gives it the focus as well. The Right and Up Arrows move it one place of rest
+  keyboard's focus (EXP-14, `GuidedView`). Tab reaches it after the progress dots; with
+  VoiceOver on, a click on the drawing gives it the focus as well, so that the click is spoken. The Right and Up Arrows move it one place of rest
   on, the Left and Down Arrows one back, and Return or Space checks it where it is, which stands
-  in for letting go; a focus ring is drawn round the drawing meanwhile. With VoiceOver on, the
+  in for letting go; a focus ring is drawn round the drawing while it has the focus, and a mouse alone does not
+  give it. With VoiceOver on, the
   same keys serve, and VoiceOver speaks the handle as a slider named and valued by the step,
   such as "pointing to the twelve, the short hand, slider", and each place it is moved to.
   VoiceOver's own keys reach it too: VO-Right (Control-Option-Right Arrow) moves VoiceOver's
