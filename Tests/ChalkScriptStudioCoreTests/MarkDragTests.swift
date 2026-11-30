@@ -169,3 +169,108 @@ struct MarkDragTests {
         }
     }
 }
+
+// MARK: marks made while the instruction is said (a drag act with `early`)
+
+extension MarkDragTests {
+    /// The clock with `early: true` on the drag of the hour step, in a folder of its own.
+    func earlyClock(_ early: Bool = true) throws -> (TemporaryProject, StudioModel) {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("early-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: Self.clock)) as? [String: Any])
+        var steps = try #require(json["steps"] as? [String: Any])
+        var hour = try #require(steps["hour"] as? [String: Any])
+        var act = try #require(hour["act"] as? [String: Any])
+        act["early"] = early
+        hour["act"] = act
+        steps["hour"] = hour
+        json["steps"] = steps
+        let file = folder.appendingPathComponent("clock-oclock-half-past.explainer")
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+        let project = try TemporaryProject(examples: [file])
+        try? FileManager.default.removeItem(at: folder)
+        return (project, try openModel(project))
+    }
+
+    func saying(_ model: StudioModel, _ step: String, _ marks: String) throws -> [String] {
+        let r = model.respond(
+            to: Studio.Method.mark,
+            params: try params(#"{"doc":"clock-oclock-half-past","step":"\#(step)","problem":{"hour":8,"minute":30},"marks":\#(marks),"whileSaid":true}"#),
+            client: Implementation(name: "test", version: "1"))
+        return self.marks(r)
+    }
+
+    @Test func aDragMadeWhileTheLineIsSaidIsHeldUnjudgedAndTheRightValueIsJudgedWhenTheLineEnds() throws {
+        let (project, model) = try earlyClock()
+        defer { withExtendedLifetime(project) {} }
+        let lines = try saying(model, "hour", #"[{"drag":{"on":"hourHand","to":480}}]"#)
+        #expect(lines.contains { $0.hasPrefix("early: the handle may be taken hold of and moved while the instruction is said") }, "\(lines)")
+        #expect(lines.contains { $0.hasPrefix("the marks below are made while the instruction \"Turn the short hand round to the 8.\" is being said: a drag moves the handle and is held unjudged") })
+        #expect(lines.contains("  let go at t 480: the handle rests there, held unjudged while the instruction is said; nothing is checked and no line is said"), "\(lines)")
+        let end = try #require(lines.firstIndex(of: "the instruction ends"))
+        #expect(lines[(end + 1)...].contains { $0.contains("t 480, is judged once, as letting go there would be") })
+        #expect(lines[(end + 1)...].contains("    let go at t 480: right") && lines.last == "  the step is done", "\(lines)")
+    }
+
+    @Test func aWrongValueSetWhileTheLineIsSaidIsAMissWhenTheLineEnds() throws {
+        let (project, model) = try earlyClock()
+        defer { withExtendedLifetime(project) {} }
+        let lines = try saying(model, "hour", #"[{"drag":{"on":"hourHand","to":420}}]"#)
+        let end = try #require(lines.firstIndex(of: "the instruction ends"))
+        #expect(!lines[..<end].contains { $0.contains("missed") || $0.contains("right") && $0.hasPrefix("  let go") }, "nothing is judged before the line ends: \(lines)")
+        #expect(lines[(end + 1)...].contains { $0.contains("missed as 'place'; the note says \"That points to the 7. Turn it to the 8.\"") }, "\(lines)")
+        #expect(lines.last == "  the step is not done")
+    }
+
+    @Test func aHandleNeverMovedIsNotJudgedWhenTheLineEnds() throws {
+        let (project, model) = try earlyClock()
+        defer { withExtendedLifetime(project) {} }
+        let lines = try saying(model, "hour", #"[{"map":true}]"#)
+        let end = try #require(lines.firstIndex(of: "the instruction ends"))
+        #expect(lines[end + 1].hasPrefix("  the handle is where the step began (t 0), so nothing is judged"), "\(lines)")
+        #expect(lines.last == "  the step is not done")
+    }
+
+    @Test func aHandleHeldWhenTheLineEndsIsJudgedWhenItIsLetGo() throws {
+        let (project, model) = try earlyClock()
+        defer { withExtendedLifetime(project) {} }
+        let lines = try saying(model, "hour", #"[{"drag":{"on":"hourHand","to":480,"hold":true}},{"lineEnds":true},{"release":true}]"#)
+        #expect(lines.contains("  the finger stays down at (320.5, 469), the handle at t 480; nothing is checked until it lets go") || lines.contains { $0.hasPrefix("  the finger stays down") }, "\(lines)")
+        let end = try #require(lines.firstIndex(of: "the instruction ends"))
+        #expect(lines[end + 1].hasPrefix("  a touch still holds the handle, so nothing is judged now"), "\(lines)")
+        #expect(lines[(end + 2)...].contains("  let go at t 480: right") && lines.last == "  the step is done", "\(lines)")
+    }
+
+    @Test func aDragOnAnActWithoutEarlyIsIgnoredWhileTheLineIsSaid() throws {
+        let (project, model) = try clock()
+        defer { withExtendedLifetime(project) {} }
+        let lines = try saying(model, "hour", #"[{"drag":{"on":"hourHand","to":480}},{"adjust":1},{"activate":true}]"#)
+        #expect(lines.contains { $0.hasPrefix("the marks below are made while the instruction") && $0.contains("this drag act does not free its handle for (it has no `early`)") }, "\(lines)")
+        #expect(lines.filter { $0.hasPrefix("  ignored: the instruction is being said and this act has no `early`") }.count == 1, "\(lines)")
+        #expect(lines.contains { $0.hasPrefix("  ignored: the handle is offered to a screen reader once the instruction has been said") })
+        let end = try #require(lines.firstIndex(of: "the instruction ends"))
+        #expect(lines[end + 1].contains("nothing made while the line was said was read, so nothing is judged"), "\(lines)")
+        #expect(lines.last?.contains("nothing is judged") == true || lines.last == lines[end + 1])
+    }
+
+    @Test func aTapOnADragStepIsRefusedWithTheDragThatReachesTheTapMiss() throws {
+        let (project, model) = try clock()
+        defer { withExtendedLifetime(project) {} }
+        let tap = try mark(model, "hour", #"[{"tap":[1,2]}]"#)
+        #expect(tap.errorMessage?.contains("To reach the `tap` miss, make a drag that does not move: {\"drag\": [[x, y], [x, y]]}") == true, "\(tap.errorMessage ?? "")")
+        // The drag it names is the miss.
+        let lines = marks(try mark(model, "hour", #"[{"drag":[[440,262],[440,262]]}]"#))
+        #expect(lines.contains { $0.contains("missed as 'tap'") }, "\(lines)")
+    }
+
+    @Test func theEndOfTheLineIsMarkedOnlyInACallThatMakesTheMarksWhileItIsSaid() throws {
+        let (project, model) = try earlyClock()
+        defer { withExtendedLifetime(project) {} }
+        #expect(try mark(model, "hour", #"[{"lineEnds":true}]"#).errorCode != nil)
+        let twice = model.respond(
+            to: Studio.Method.mark,
+            params: try params(#"{"doc":"clock-oclock-half-past","step":"hour","marks":[{"lineEnds":true},{"lineEnds":true}],"whileSaid":true}"#),
+            client: Implementation(name: "test", version: "1"))
+        #expect(twice.errorCode != nil)
+    }
+}

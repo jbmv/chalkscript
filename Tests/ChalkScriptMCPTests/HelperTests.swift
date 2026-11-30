@@ -243,7 +243,7 @@ struct ToolCallTests {
 
     /// What the helper tells an agent a mark is, when the one given is not.
     static let markForms = "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; "
-        + "for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}."
+        + "for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with whileSaid, {\"lineEnds\": true} ends the instruction."
 
     @Test func markForwardsADragAndItsVoiceOverMarksToTheStudio() throws {
         let studio = try RunningStudio()

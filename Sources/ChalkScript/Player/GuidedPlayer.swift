@@ -91,8 +91,9 @@ public enum LearnerSteps: Sendable, Hashable {
 ///   (EXP-14) and watches the rest. It runs on by itself, with no Next: a step
 ///   the learner watches plays straight into the next after a short beat (`beat`), and so does a
 ///   step the learner has done, once its line has been said. A step the learner does says its
-///   instruction first, and marks made while it is said are ignored; then each mark is read by
-///   the explainer. Show me plays the step as watched, and the step counts as watched. A miss is
+///   instruction first, and marks made while it is said are ignored, except that a drag act with
+///   `early` lets the learner move the handle while it is said, the resting value being judged when
+///   it ends (EXP-14); then each mark is read by the explainer. Show me plays the step as watched, and the step counts as watched. A miss is
 ///   a kind line; from the second on a step, it adds that Show me is there.
 /// - What if? sets goals in turn on a picture the learner drags, checked when the learner lets go;
 ///   once one is met the picture holds while its line is said, and after a beat the next goal
@@ -158,7 +159,8 @@ public final class GuidedPlayer {
     /// The line under it while the learner does a step: a hint, or a miss.
     public private(set) var note: Line?
     public private(set) var tally: Tally?
-    /// A step the learner does is saying its instruction: marks are ignored (EXP-14).
+    /// A step the learner does is saying its instruction: marks are ignored (EXP-14), except a drag
+    /// on a step that frees its handle early (`GuidedStep.early`).
     public private(set) var listening = false
     /// Show me is offered after two misses on a step, and pulses.
     public private(set) var showMeUrged = false
@@ -185,6 +187,10 @@ public final class GuidedPlayer {
         get { runner.pace }
         set { runner.pace = newValue }
     }
+    /// Whether a screen reader is on, which the app answers when asked. With one on, a step that frees
+    /// its handle early (`GuidedStep.early`) waits for its instruction as any other does, so that the
+    /// handle's announcements do not talk over it (EXP-14).
+    @ObservationIgnored public var screenReaderOn: @MainActor () -> Bool = { false }
 
     private let lesson: any LessonEngine
     private let runner: MotionRunner
@@ -194,7 +200,7 @@ public final class GuidedPlayer {
     /// Whether the runner's motion is the drawing's (not a Why?'s).
     private var mainMotion = false
     @ObservationIgnored private var token = 0
-    @ObservationIgnored private var misses = 0
+    @ObservationIgnored private(set) var misses = 0
     @ObservationIgnored private var blocked = false
     @ObservationIgnored private var touch: (points: [CGPoint], began: Double)?
     @ObservationIgnored private var lastMarkAt = -Double.infinity
@@ -206,6 +212,16 @@ public final class GuidedPlayer {
     /// The motion a step the learner does opens with (gathering pieces, framing them) is playing:
     /// the learner's marks wait for it, so the camera has landed before the learner acts (EXP-18).
     private var settling = false
+    /// The learner moved the handle while the instruction was said: the step is open in the lesson, and
+    /// `openAfterEarly` plays what its opening plays once the instruction ends.
+    @ObservationIgnored private var earlyOpened = false
+    /// The touch that is on the drawing took hold of the handle, or went down, while the instruction was said.
+    @ObservationIgnored private var earlyTouch = false
+    /// The moment of the step's approach when its camera has landed, and whether the end of the
+    /// instruction rides on the approach motion (which a drag made early replaces).
+    @ObservationIgnored private var approachCameraEnd: Double?
+    @ObservationIgnored private var openRidesOnMotion = false
+    @ObservationIgnored private var endsInstruction: (@MainActor () -> Void)?
 
     public init<E: GuidedExplainer>(
         lesson: GuidedLesson<E>, voice: any ExplainerVoice, labels: GuidedLabels, learnerSteps: LearnerSteps = .every,
@@ -395,6 +411,16 @@ public final class GuidedPlayer {
         return true
     }
 
+    /// Whether the handle of the step being said may be taken hold of now: the step frees it early
+    /// (`GuidedStep.early`), no screen reader is on, and the camera of its approach has landed (EXP-18).
+    var handleFreeEarly: Bool {
+        guard part == .doWithMe, case let .doing(k) = phase, listening, !blocked else { return false }
+        let step = lesson.steps(part)[k]
+        guard step.early, step.input == .drag, !screenReaderOn() else { return false }
+        if let end = approachCameraEnd, mainMotion, runner.running { return runner.time >= end }
+        return true
+    }
+
     // MARK: controls
 
     /// A control beside the drawing is pressed: it does what it does, unless the palm rule holds
@@ -531,6 +557,10 @@ public final class GuidedPlayer {
         touch = (points: [p], began: clock())
         palm.penDown()
         runner.holdsCamera = true
+        if handleFreeEarly {
+            earlyTouch = true
+            return dragged(.began(p))
+        }
         guard readsMarks || openGoalTakesDrags else { return }
         if takesDrags {
             dragged(.began(p))
@@ -544,7 +574,7 @@ public final class GuidedPlayer {
         guard touch != nil else { return }
         palm.penDown()
         touch?.points.append(p)
-        guard readsMarks || openGoalTakesDrags else { return }
+        guard readsMarks || openGoalTakesDrags || earlyTouch else { return }
         if takesDrags {
             dragged(.moved(p))
         } else if let i = ink.lastIndex(where: { $0.fadingSince == nil }) {
@@ -563,8 +593,11 @@ public final class GuidedPlayer {
         if points.last != p { points.append(p) }
         let tap = MarkGeometry.isTap(points, duration: clock() - t.began)
         let live = ink.lastIndex(where: { $0.fadingSince == nil })
-        if readsMarks || openGoalTakesDrags {
-            if takesDrags { return dragged(.ended(p)) }
+        if readsMarks || openGoalTakesDrags || earlyTouch {
+            if takesDrags {
+                defer { earlyTouch = false }
+                return dragged(.ended(p))
+            }
             if let live { ink.remove(at: live) }
             mark(tap ? .tap(points[0]) : .stroke(points))
             return
@@ -578,6 +611,7 @@ public final class GuidedPlayer {
     public func touchCancelled() {
         runner.holdsCamera = false
         palm.penUp()
+        earlyTouch = false
         guard touch != nil else { return }
         touch = nil
         ink.removeAll { $0.fadingSince == nil }
@@ -603,10 +637,55 @@ public final class GuidedPlayer {
             if case .ended = drag { settle(g, showMe: false) }
             return
         }
-        guard readsMarks, case let .doing(k) = phase, lesson.steps(part)[k].input == .drag else { return }
+        guard case let .doing(k) = phase, lesson.steps(part)[k].input == .drag else { return }
+        if listening {
+            // The instruction is said to its end, and a drag made meanwhile, on a step that frees its handle, moves it.
+            guard handleFreeEarly || earlyTouch else { return }
+            readEarly(drag, step: k)
+            if listening { return }
+        }
+        // A touch that took hold while the instruction was said is read to its end, whatever the step is playing.
+        guard readsMarks || (earlyTouch && !blocked) else { return }
         if case .ended = drag { lastMarkAt = clock() }
         if runner.running && mainMotion { runner.finishNow(sayingRest: true) }
-        apply(lesson.read(drag, step: k), step: k)
+        var r = lesson.read(drag, step: k)
+        // Taking hold of the handle cuts short a line being said, where the step frees its handle early.
+        if case .began = drag, !lesson.steps(part)[k].early || screenReaderOn() { r.interrupts = false }
+        apply(r, step: k)
+    }
+
+    /// A drag made while the instruction is said, on a step that frees its handle early (`GuidedStep.early`): the
+    /// handle follows the touch and goes to a place of rest when it is let go, nothing is judged and no line is said.
+    /// The first of them opens the step in the lesson, and what the opening plays waits for the instruction's end.
+    private func readEarly(_ drag: Drag, step k: Int) {
+        if !earlyOpened {
+            earlyOpened = true
+            lesson.openEarly(k)
+            if openRidesOnMotion, runner.running {
+                // The approach's camera has landed, and what is left of its motion is the line being said: the picture
+                // is now the learner's, and the end of the line opens the step.
+                runner.cancelMotion()
+                if let end = endsInstruction { runner.whenQuiet(end) }
+            }
+            if !listening { return }
+        }
+        if runner.running && mainMotion { runner.cancelMotion() }
+        let r = lesson.readEarly(drag, step: k)
+        if let motion = r.motion {
+            mainMotion = true
+            runner.play(motion)
+        }
+        still = lesson.working(marking: k)
+    }
+
+    /// The instruction of a step the learner moved the handle of meanwhile has ended: the step opens as it does,
+    /// and the resting value is judged once when the learner moved the handle and has no touch on it.
+    private func openAfterEarly(_ k: Int) {
+        let my = token
+        apply(lesson.begin(afterEarly: k), step: k, opening: true) { [weak self] in
+            guard let self, self.token == my, self.phase == .doing(k), self.lesson.movedEarly(k) else { return }
+            self.apply(self.lesson.checkHandle(k), step: k)
+        }
     }
 
     /// What the step the learner is doing moves by a drag, for a person who does not drag: an app
@@ -715,6 +794,11 @@ public final class GuidedPlayer {
         misses = 0
         ink = []
         touch = nil
+        earlyOpened = false
+        earlyTouch = false
+        approachCameraEnd = nil
+        openRidesOnMotion = false
+        endsInstruction = nil
     }
 
     private func run(_ k: Int) {
@@ -756,13 +840,21 @@ public final class GuidedPlayer {
         caption = line
         let my = token
         let open: @MainActor () -> Void = { [weak self] in
-            guard let self, self.token == my else { return }
+            // Once: a step that frees its handle early is opened by whichever of the motion and the voice ends last.
+            guard let self, self.token == my, self.listening else { return }
             self.listening = false
-            self.apply(self.lesson.begin(k), step: k, opening: true)
+            if self.earlyOpened {
+                self.openAfterEarly(k)
+            } else {
+                self.apply(self.lesson.begin(k), step: k, opening: true)
+            }
         }
+        endsInstruction = open
         // The instruction is heard before the learner can act (EXP-14); the camera frames the step
         // while it is said, and has landed by then (EXP-18).
         if let approach {
+            approachCameraEnd = approach.cameraMoves.map(\.upperBound).max()
+            openRidesOnMotion = true
             runner.play(approach.saying(line), then: open)
         } else {
             runner.say(line, then: open)
@@ -772,7 +864,7 @@ public final class GuidedPlayer {
     /// Applies a reaction to step `k`. The one a step opens with (`opening`), and any whose motion
     /// moves the camera, holds the learner's marks until its motion has played, so nothing the
     /// learner draws lands while the pieces gather or the camera moves (EXP-18).
-    private func apply(_ r: AnyReaction, step k: Int, opening: Bool = false) {
+    private func apply(_ r: AnyReaction, step k: Int, opening: Bool = false, then after: (@MainActor () -> Void)? = nil) {
         let my = token
         if r.interrupts { runner.silence() }
         switch r.note {
@@ -802,7 +894,7 @@ public final class GuidedPlayer {
                 guard let self, self.token == my else { return }
                 self.settling = false
                 self.still = self.lesson.working(marking: k)
-                if r.finished { self.complete(k) }
+                if r.finished { self.complete(k) } else { after?() }
             }
             return
         }
@@ -812,6 +904,8 @@ public final class GuidedPlayer {
                 guard let self, self.token == my else { return }
                 self.complete(k)
             }
+        } else {
+            after?()
         }
     }
 
@@ -957,6 +1051,12 @@ protocol LessonEngine: AnyObject {
     func read(_ mark: Mark, step: Int) -> AnyReaction
     func read(_ drag: Drag, step: Int) -> AnyReaction
     func handle(_ step: Int) -> GuidedHandle?
+    /// Opens step `step` for a drag made while its instruction is said, and reads such a drag.
+    func openEarly(_ step: Int)
+    func readEarly(_ drag: Drag, step: Int) -> AnyReaction
+    /// The step's opening after a drag made early, which keeps what the learner did.
+    func begin(afterEarly step: Int) -> AnyReaction
+    func movedEarly(_ step: Int) -> Bool
     func moveHandle(by places: Int, step: Int) -> AnyReaction
     func checkHandle(_ step: Int) -> AnyReaction
     func working(marking: Int) -> Scene
@@ -1093,6 +1193,27 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
     }
 
     func handle(_ step: Int) -> GuidedHandle? { e.handle(step, workingStep == step ? workingState ?? state(before: step) : state(before: step)) }
+
+    func openEarly(_ step: Int) {
+        let s0 = state(before: step)
+        states = Array(states.prefix(step + 1))
+        workingStep = step
+        workingState = e.openEarly(step, s0)
+    }
+
+    func readEarly(_ drag: Drag, step: Int) -> AnyReaction {
+        workingStep = step
+        return erase(e.read(early: drag, step: step, workingState ?? state(before: step)))
+    }
+
+    func begin(afterEarly step: Int) -> AnyReaction {
+        let s = workingState ?? state(before: step)
+        states = Array(states.prefix(step + 1))
+        workingStep = step
+        return erase(e.begin(step, afterEarly: s))
+    }
+
+    func movedEarly(_ step: Int) -> Bool { e.movedEarly(step, workingState ?? state(before: step)) }
 
     func moveHandle(by places: Int, step: Int) -> AnyReaction {
         workingStep = step

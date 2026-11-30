@@ -48,7 +48,7 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
   Reduce Motion on gets the step (below); the window is not changed by it.
-- `mark {doc, step, marks, problem?, fading?}`: makes taps, strokes and drags in a step that has an `act`, as a
+- `mark {doc, step, marks, problem?, fading?, whileSaid?}`: makes taps, strokes and drags in a step that has an `act`, as a
   viewer would, and says what the step did with each (topics `acts` and `drag`). It plays nothing in the window.
 - `guide {topic?}`: this guide.
 
@@ -939,6 +939,14 @@ disagree.
   person who uses VoiceOver. Both are required. `reads` should say something different at each place of rest.
 - `pad` (24 by default) is how far round the drawn handle a touch still takes hold of it. A thin hand needs it;
   check the size with the `touch` warnings (topic `findings`).
+- `early: true` lets the learner take hold of the handle and move it while the instruction is said; by default marks
+  made then are ignored. Set it where the learner would hold the handle while being told, such as a clock's hand or a
+  marker on a number line, where the instruction names the place to go. Do not set it where the line gives the method to
+  follow before acting, since a learner who moves the handle first has not heard it. Nothing is judged while the line is
+  said and no line is said for the move; when the line ends, a handle moved from where the step began and not held is
+  judged once as letting go there would be, so a right value is not acknowledged before then, and a touch still holding
+  the handle is judged when it is let go. Taking hold of the handle while a miss's line or a hint is said silences it. With
+  VoiceOver on the instruction is said first, as without the key. It is a key of a drag alone.
 - `misses` has a line for each of: a selection of another instance, `tap` (a touch that did not move), `nothing`
   (a touch that took hold of nothing and moved), `short` (let go well short of the right value, in the
   direction of increasing value, said as a hint and not counted as a miss) and `place` (any other value, which can
@@ -975,6 +983,15 @@ the grabbed point was from the finger, the moves that the dead radius held (a fi
 pivot does not turn the hand), the value let go at and the place it snapped to, whether it was right, a `short`
 hint or a miss of which kind and the line said, what plays when it is right and which elements the picture then draws
 differently, and whether the step is done.
+
+To check `early`, add `"whileSaid": true` to the call: the marks are then made while the instruction is said, and the
+account says, for a drag, that it was held unjudged and where the handle rests, and, when the line ends after the last
+mark, what was judged once and the line said (a hint or a miss, or that the step is done), or that the handle is where
+the step began and nothing is judged. A `{"lineEnds": true}` mark ends the line part way, so that `{"drag": {"to": 480,
+"hold": true}}`, `{"lineEnds": true}` and `{"release": true}` check a handle still held when the line ends. On an act
+without `early` the same call says the drag was ignored because the line was being said. A `tap` on a drag step is
+refused; to reach the `tap` miss make a drag that does not move, `{"drag": [[x, y], [x, y]]}` with both points on the
+handle (`map` gives where the handle is).
 
 To check an act: turn the handle to the right value and read what plays; for each key of `misses` make the touch
 that is that miss and read the line it says (a `place` miss at a place next to the right one, a `short` hint

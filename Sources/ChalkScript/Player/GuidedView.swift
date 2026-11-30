@@ -1,6 +1,8 @@
 import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
 #endif
 
 /// The child version on screen (EXP-8, EXP-14, EXP-17): the parts strip and progress dots, the
@@ -91,10 +93,25 @@ public struct GuidedView: View {
             controls: { inColumn in controls(inColumn: inColumn) }
         )
         .overlay(alignment: .bottomLeading) { stateElement }
-        .onAppear { player.reduceMotion = still }
+        .onAppear {
+            player.reduceMotion = still
+            player.screenReaderOn = Self.screenReaderRunning
+        }
         .onChange(of: still) { player.reduceMotion = still }
         .onDisappear { player.stop() }
         .sensoryFeedback(.impact(weight: .light), trigger: player.haptics)
+    }
+
+    /// Whether VoiceOver is on, asked each time the player needs to know, since it can be turned on or off while the
+    /// explainer is open.
+    private static let screenReaderRunning: @MainActor () -> Bool = {
+        #if os(macOS)
+        NSWorkspace.shared.isVoiceOverEnabled
+        #elseif os(iOS)
+        UIAccessibility.isVoiceOverRunning
+        #else
+        false
+        #endif
     }
 
     /// The parts' names and the dots: in a row above the drawing, or one above the other at the

@@ -89,6 +89,8 @@ struct ResolvedAct: Sendable {
         /// nil where the entry cannot be filled.
         var label: Line?
         var reads: Line?
+        /// Whether the viewer may move the handle while the instruction is said (section 15.9).
+        var early = false
     }
 
     struct Miss: Sendable {
@@ -258,7 +260,7 @@ extension Resolver {
         }
         return ResolvedAct.Dragging(
             value: name, lo: lo, hi: hi, wrap: wrap, snap: snap, handles: handles, to: to, began: began ?? now, now: now, right: right,
-            label: entry("label"), reads: entry("reads"))
+            label: entry("label"), reads: entry("reads"), early: o["early"] == .bool(true))
     }
 
     /// The step the viewer does, as far as `record` holds (section 15.3): its opening, what each right
@@ -637,7 +639,9 @@ public struct GuidedDocument: GuidedExplainer {
 
     public var guidedSteps: [GuidedStep] {
         // A step marked `counts` holds for its line by itself (section 17), so the player need not.
-        explainer.resolved.steps.map { GuidedStep($0.name, doable: $0.act != nil, input: $0.act?.input == .drag ? .drag : .marks) }
+        explainer.resolved.steps.map {
+            GuidedStep($0.name, doable: $0.act != nil, input: $0.act?.input == .drag ? .drag : .marks, early: $0.act?.drag?.early ?? false)
+        }
     }
 
     public var start: State { State() }
@@ -701,8 +705,18 @@ public struct GuidedDocument: GuidedExplainer {
         return (framed, segment(e, step, from: 0, to: act.lead, said: .none, strokes: s.strokes))
     }
 
-    public func begin(_ step: Int, _ state: State) -> Reaction<State> {
-        var s = opened(state, at: step)
+    public func begin(_ step: Int, _ state: State) -> Reaction<State> { opening(step, opened(state, at: step)) }
+
+    /// The step's opening, as `begin` plays it, for a step the viewer moved the handle of while the instruction was
+    /// said (section 15.9): the record is kept as the viewer left it.
+    public func begin(_ step: Int, afterEarly state: State) -> Reaction<State> {
+        guard state.step == step, state.played != nil, state.record.steps[name(step)] != nil else { return begin(step, state) }
+        return opening(step, state)
+    }
+
+    /// `s`, which has step `step` open, begins: what the step plays as it opens, the viewer's marks waiting for it.
+    private func opening(_ step: Int, _ opened: State) -> Reaction<State> {
+        var s = opened
         var e = played(s.record)
         guard let act0 = e.resolved.steps[step].act else { return .ignored(s) }
         let from = s.played.map { time(e, step, $0) } ?? 0
@@ -752,7 +766,13 @@ public struct GuidedDocument: GuidedExplainer {
         }
     }
 
-    public func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State> {
+    public func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State> { read(drag, step: step, state, early: false) }
+
+    public func read(early drag: Drag, step: Int, _ state: State) -> Reaction<State> { read(drag, step: step, state, early: true) }
+
+    /// A drag, read as the viewer makes it. With `early`, while the instruction is said: only a touch that takes
+    /// hold of the handle is followed, and letting go moves the handle and judges nothing (section 15.9).
+    private func read(_ drag: Drag, step: Int, _ state: State, early: Bool) -> Reaction<State> {
         let key = name(step)
         guard state.step == step, let n = state.played, let record = state.record.steps[key], !record.done else { return .ignored(state) }
         let e = played(state.record)
@@ -762,9 +782,13 @@ public struct GuidedDocument: GuidedExplainer {
         case let .began(p):
             var s = state
             let hold = take(p, step: step, act, spec, e, at: at)
+            if early {
+                guard case .handle = hold.took else { return .ignored(state) }
+            }
             s.hold = hold
-            // The line said for the last miss is put away once the viewer has hold of the handle again.
-            if case .handle = hold.took { return Reaction(s, note: .clear) }
+            // The line said for the last miss is put away once the viewer has hold of the handle again; where the
+            // handle is free early, it also cuts short a line that is being said.
+            if case .handle = hold.took { return Reaction(s, interrupts: spec.early, note: .clear) }
             return Reaction(s)
         case let .moved(p):
             guard var hold = state.hold else { return .ignored(state) }
@@ -777,6 +801,7 @@ public struct GuidedDocument: GuidedExplainer {
             follow(&hold, to: p, step: step, spec, e, at: at)
             var s = state
             s.hold = nil
+            if early { return restAtEnd(hold, state: s, step: step, e, spec, at: at) }
             return release(hold, state: s, step: step, e, act, spec, at: at, played: n)
         }
     }
@@ -810,6 +835,37 @@ public struct GuidedDocument: GuidedExplainer {
         guard state.hold == nil, let (e, _, spec, n) = open(step, state) else { return .ignored(state) }
         let stay = glide(e, step, at: time(e, step, n), spec.value, from: spec.now, to: spec.now)
         return judge(spec.now, after: stay, state: state, step: step, e, spec, played: n)
+    }
+
+    // MARK: a drag while the instruction is said (section 15.9)
+
+    /// Step `step` opened for a drag while its instruction is said: the camera has framed it, the viewer has done nothing
+    /// yet, and what the step plays as it opens is not played.
+    public func openEarly(_ step: Int, _ state: State) -> State {
+        var s = opened(state, at: step)
+        if s.played == nil { s.played = 0 }
+        return s
+    }
+
+    /// Whether the handle is not where the step began.
+    public func movedEarly(_ step: Int, _ state: State) -> Bool {
+        guard let (_, _, spec, _) = open(step, state) else { return false }
+        return !DragRule.same(spec.now, spec.began, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
+    }
+
+    /// The viewer lets go of the handle while the instruction is said: the value is snapped and the handle glides there,
+    /// and nothing is checked, so that no line is said. A touch that did not move is ignored.
+    func restAtEnd(
+        _ hold: Hold, state s: State, step: Int, _ e: DocumentExplainer, _ spec: ResolvedAct.Dragging, at: Double
+    ) -> Reaction<State> {
+        guard case .handle = hold.took, hold.travelled >= DragRule.tapExtent else { return Reaction(s) }
+        let raw = DragRule.reduce(hold.value, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
+        let value = DragRule.snapped(hold.value, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap)
+        let glide = glide(e, step, at: at, spec.value, from: raw, to: value)
+        guard !DragRule.same(value, hold.from, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) else { return Reaction(s, motion: glide) }
+        var r = s
+        r.record.steps[name(step)]?.value = value
+        return Reaction(r, motion: glide)
     }
 
     // MARK: a drag (section 15.9)

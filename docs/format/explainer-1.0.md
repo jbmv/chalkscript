@@ -1676,7 +1676,7 @@ the instances the viewer took, not those the watched part names.
 | Key | Holds |
 |---|---|
 | `input` | `stroke`, `tap` or `drag` (the capability `input.drag`, section 15.9). Required. |
-| `say` | The instruction, said before the viewer can act; marks made while it is said are ignored. By default the step's line. The step's line is not said while the viewer does the step. |
+| `say` | The instruction, said before the viewer can act; marks made while it is said are ignored, except a drag on an act with `early` (section 15.9). By default the step's line. The step's line is not said while the viewer does the step. |
 | `targets` | The selection a right mark may take, evaluated as the step opens. Required for `stroke` and `tap`; a drag has none. |
 | `need` | How many targets the viewer's right marks take to complete the step. By default 1 for `stroke` and every target for `tap`, and never more than there are targets. A step with no targets is done as it opens. |
 | `many` | `true` if one stroke may take several targets. By default `false`. |
@@ -1823,6 +1823,7 @@ moves with it (section 9.7). A document that uses a drag lists `input.drag` and 
 | `range` | `[min, max]`, the values it may take. Required. |
 | `wrap` | `true` if the range is a cycle: past `max` the value goes on from `min`, and below `min` from `max`. It may be `true` only where the drawing is the same at both ends, which is an `eval` error where it is not. By default `false`: the value stops at the ends. |
 | `snap` | When the viewer lets go, the value is rounded to `min` plus a multiple of this. By default 1. It must be above 0. |
+| `early` | `true` if the viewer may take hold of the handle and move it while the instruction is said (below). By default `false`: marks made while the instruction is said are ignored. |
 | `right` | A truth value of the `vars`, checked when the viewer lets go. By default the value is right when it equals the `to` of the step's one `set` of `value`. |
 | `pad` | How far round the handle as drawn a touch still takes hold of it, in drawing units. By default 24. |
 | `label` | An entry: the handle's name, for a person who hears it ("the short hand"). Required. |
@@ -1831,7 +1832,7 @@ moves with it (section 9.7). A document that uses a drag lists `input.drag` and 
 
 `targets`, `need`, `many`, `order`, `bind`, `keep`, `ink`, `tally` and `interrupts` do not apply to a
 drag; each is a `schema` error on one. Conversely, `handle`, `value`, `range`, `wrap`, `snap`, `right`,
-`label` and `reads` are keys of a drag alone, and are a `schema` error on a stroke or a tap. A drag
+`label`, `reads` and `early` are keys of a drag alone, and are a `schema` error on a stroke or a tap. A drag
 needs exactly one `set` of `value` in its step, whose `to` is the value that is right, or a `right`
 that says which values are; with neither, or with more than one `set`, the act is a `schema` error.
 `then: "watch"` plays the step's own actions from the current state, and the `set` has nothing left
@@ -1888,6 +1889,22 @@ handle (an `eval` error). After a second miss, a player offers to show the step,
 runs from the value the viewer left to its `to`, so the handle turns on, or back, from where it is
 rather than jumping to the step's start first. With motion reduced it shows the finished picture. The
 step then counts as shown, as for a stroke or a tap.
+
+*Early.* Where the viewer would hold the handle while being told what to do with it, as a child holds the hands
+of a toy clock while a teacher speaks, an act may set `early: true`. The viewer may then take hold of the handle
+and move it while the instruction (`say`) is said, once any move of the camera to the step's shot (section 12.5)
+has ended. Letting go snaps the value and the handle glides there as above; nothing is checked, no miss or hint is
+said, and the instruction is said to its end. A tap on the handle, and a touch that takes hold of nothing, are
+ignored while the instruction is said, as without `early`. When the instruction ends: a touch that still holds the
+handle is checked when it is let go, as above; otherwise, where the viewer has not changed the value since the step
+began, nothing is checked and the step waits; and otherwise the value the handle rests at is checked once, exactly as
+letting go there would be, so that a right value ends the step (`then` and `done` play) and any other is the miss or
+the hint of section 15.9. A right value set early is therefore not acknowledged until the instruction ends. With
+`early`, taking hold of the handle while a miss's line or a hint is being said silences that line and puts the
+note away, and the release is checked at once. A player that offers the handle to a screen reader (below) does not
+free it early: the instruction is said first, so that the handle's announcements do not talk over it. Show me,
+`then` and `done`, and every other input, are as without `early`. A player that does not read `early` waits for
+the instruction, as it does without the key.
 
 *Touch and speech.* A drag is a one-finger gesture. A player follows one touch at a time, by identity,
 and ignores a second one. The handle is also reachable without a touch: for a person using a screen

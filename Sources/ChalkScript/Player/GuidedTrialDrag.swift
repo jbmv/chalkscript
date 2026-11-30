@@ -31,6 +31,8 @@ extension GuidedTrial {
         public var grab: CGPoint?
         /// How many places of rest there are.
         public var places: Int
+        /// Whether the handle may be moved while the instruction is said (`early`).
+        public var early: Bool
     }
 
     /// Where a drag is made: along a path, or from a start to an end.
@@ -93,6 +95,10 @@ extension GuidedTrial {
                 case unchanged
                 /// A touch that took nothing and hardly moved.
                 case ignored
+                /// Let go of the handle while the instruction is said, where it rests until the line ends and is judged.
+                case unjudged
+                /// A touch made while the instruction is said that moved no handle: not read until the line ends.
+                case ignoredWhileSaid
             }
 
             /// The value as the finger left it, taken into the range, and the place of rest it went to.
@@ -167,6 +173,22 @@ extension GuidedTrial {
         public var map: Map?
         /// The step was done before it.
         public var closed = false
+        /// Made while the instruction is said, on a step without `early`: not read.
+        public var ignoredWhileSaid = false
+        public var finished: Bool
+    }
+
+    /// What the end of the instruction did, for marks made while it was said.
+    public struct LineEnd: Sendable {
+        /// The step's act has `early`.
+        public var early: Bool
+        /// The handle is not where the step began.
+        public var moved: Bool
+        /// A touch still holds the handle, which is judged when it is let go.
+        public var held: Bool
+        /// The resting value as judged: the check that letting go would have made.
+        public var letting: DragAttempt.Letting?
+        public var value: Double?
         public var finished: Bool
     }
 
@@ -185,7 +207,8 @@ extension GuidedTrial {
         let places = Int((span / spec.snap + 1e-9).rounded(.down)) + (spec.wrap ? 0 : 1)
         return DragOpening(
             value: spec.value, lo: spec.lo, hi: spec.hi, wrap: spec.wrap, snap: spec.snap, handles: spec.handles.map(\.description),
-            to: spec.to, began: spec.began, rightAtStart: spec.right, label: spec.label, reads: spec.reads, grab: grab, places: max(1, places))
+            to: spec.to, began: spec.began, rightAtStart: spec.right, label: spec.label, reads: spec.reads, grab: grab, places: max(1, places),
+            early: spec.early)
     }
 
     struct DragContext {
@@ -349,6 +372,12 @@ extension GuidedTrial {
             return DragAttempt(kind: .drag, what: "drag", closed: true, finished: true)
         }
         if let f = aim.lift, !(f > 0 && f < 1) { throw Refusal(message: "lift is a fraction of the path, above 0 and below 1.") }
+        if saying && !first.spec.early {
+            // The step does not free its handle early, so the drag is not read until the line has ended.
+            var ignored = DragAttempt(kind: .drag, what: Self.describe(aim), finished: false)
+            ignored.ignoredWhileSaid = true
+            return ignored
+        }
         let continuing = state.hold != nil
         if aim.lift != nil && aim.hold { throw Refusal(message: "A drag that lifts lets go, so it cannot also hold.") }
 
@@ -446,13 +475,39 @@ extension GuidedTrial {
         return attempt
     }
 
+    /// What a drag is, in a line, before it is made.
+    static func describe(_ aim: DragAim) -> String {
+        switch aim.route {
+        case let .path(path):
+            return "drag along a path of \(path.count) points from \(at(path[0])) to \(at(path[path.count - 1]))"
+        case let .between(start, end):
+            var what = "drag"
+            switch start {
+            case let .point(p): what += " from \(at(p))"
+            case let .handle(name): what += " on \(name ?? "the handle")"
+            }
+            switch end {
+            case let .point(p): what += " to \(at(p))"
+            case let .value(x): what += " to value \(number(x))"
+            }
+            return what
+        }
+    }
+
+    /// A drag's reading of a touch, which while the instruction is said is the one that moves the handle and judges nothing.
+    private func read(_ drag: Drag) -> Reaction<GuidedDocument.State> {
+        saying ? document.read(early: drag, step: index, state) : document.read(drag, step: index, state)
+    }
+
     /// A touch goes down at `p`.
     private mutating func touchDown(at p: CGPoint) -> DragAttempt.Took {
         guard let c = context() else { return .nothing(nearest: nil, away: nil, outsidePad: nil) }
-        let r = document.read(.began(p), step: index, state)
+        let r = read(.began(p))
         state = r.state
         finger = p
-        return Self.took(p, state.hold, c, step: index)
+        // A touch that took no handle is not kept while the line is said; what it would have taken is still said.
+        let hold = state.hold ?? (saying ? document.take(p, step: index, c.act, c.spec, c.e, at: c.at) : nil)
+        return Self.took(p, hold, c, step: index)
     }
 
     /// The finger moves through `through` and, with `letGo`, lets go at the last of them.
@@ -474,7 +529,7 @@ extension GuidedTrial {
         let moving = letGo ? Array(through.dropLast()) : through
         for p in moving {
             let before = state.hold?.value
-            let r = document.read(.moved(p), step: index, state)
+            let r = read(.moved(p))
             state = r.state
             finger = p
             moves += 1
@@ -506,17 +561,53 @@ extension GuidedTrial {
     /// The finger leaves the drawing at `p`.
     private mutating func lift(at p: CGPoint) -> DragAttempt.Letting {
         guard let c = context(), var hold = state.hold else {
-            return DragAttempt.Letting(raw: nil, snapped: nil, outcome: .ignored, line: nil, said: [], plays: 0, changed: [])
+            let outcome: DragAttempt.Letting.Outcome = saying ? .ignoredWhileSaid : .ignored
+            return DragAttempt.Letting(raw: nil, snapped: nil, outcome: outcome, line: nil, said: [], plays: 0, changed: [])
         }
         document.follow(&hold, to: p, step: index, c.spec, c.e, at: c.at)
         let raw = DragRule.reduce(hold.value, lo: c.spec.lo, hi: c.spec.hi, wrap: c.spec.wrap)
         let snapped = DragRule.snapped(hold.value, lo: c.spec.lo, hi: c.spec.hi, snap: c.spec.snap, wrap: c.spec.wrap)
         let before = state
-        let r = document.read(.ended(p), step: index, state)
+        let r = read(.ended(p))
         state = r.state
         finger = nil
         if r.finished { finished = true }
+        if saying {
+            // Let go while the instruction is said: the handle rests where it was snapped to, and nothing is judged.
+            let moved = hold.travelled >= DragRule.tapExtent
+            return DragAttempt.Letting(
+                raw: raw, snapped: snapped, outcome: moved ? .unjudged : .ignoredWhileSaid, line: nil, said: [],
+                plays: r.motion?.script.duration ?? 0, changed: [])
+        }
         return letting(r, hold: hold, raw: raw, snapped: snapped, before: before)
+    }
+
+    // MARK: the end of the instruction
+
+    /// The instruction has been said: the step opens as it does, and a handle the viewer moved meanwhile, and does not
+    /// hold, is checked once where it rests, as letting go of it would have checked it (section 15.9).
+    public mutating func endLine() -> LineEnd {
+        guard saying else { return LineEnd(early: false, moved: false, held: false, letting: nil, value: nil, finished: finished) }
+        saying = false
+        guard opening.drag?.early == true else {
+            return LineEnd(early: false, moved: false, held: false, letting: nil, value: nil, finished: finished)
+        }
+        let g = document
+        let moved = g.movedEarly(index, state)
+        let begun = g.begin(index, afterEarly: state)
+        state = begun.state
+        if begun.finished { finished = true }
+        let held = state.hold != nil
+        let value = context()?.spec.now
+        var letting: DragAttempt.Letting?
+        if moved, !held, let c = context() {
+            let before = state
+            let r = g.checkHandle(index, state)
+            state = r.state
+            if r.finished { finished = true }
+            letting = self.letting(r, hold: nil, raw: c.spec.now, snapped: c.spec.now, before: before)
+        }
+        return LineEnd(early: true, moved: moved, held: held, letting: letting, value: value, finished: finished)
     }
 
     /// What a reaction to letting go, or to checking a handle, was.
@@ -584,6 +675,10 @@ extension GuidedTrial {
     public mutating func adjust(by places: Int) throws(Refusal) -> DragAttempt {
         guard opening.input == "drag" else { throw Refusal(message: "The step \(opening.step) asks for a \(opening.input), which a screen reader does not adjust.") }
         var attempt = DragAttempt(kind: .adjust(places), what: "adjust by \(places) place\(abs(places) == 1 ? "" : "s")", finished: finished)
+        if saying {
+            attempt.ignoredWhileSaid = true
+            return attempt
+        }
         if finished || state.record.steps[opening.step]?.done == true {
             attempt.closed = true
             return attempt
@@ -600,6 +695,10 @@ extension GuidedTrial {
     public mutating func activate() throws(Refusal) -> DragAttempt {
         guard opening.input == "drag" else { throw Refusal(message: "The step \(opening.step) asks for a \(opening.input), which a screen reader does not activate.") }
         var attempt = DragAttempt(kind: .activate, what: "activate the handle", finished: finished)
+        if saying {
+            attempt.ignoredWhileSaid = true
+            return attempt
+        }
         if finished || state.record.steps[opening.step]?.done == true {
             attempt.closed = true
             return attempt

@@ -3235,6 +3235,9 @@
         "wrap": {
           "type": "boolean"
         },
+        "early": {
+          "type": "boolean"
+        },
         "snap": {
           "$ref": "#/$defs/number"
         },
@@ -3354,6 +3357,7 @@
               "value": false,
               "range": false,
               "wrap": false,
+              "early": false,
               "snap": false,
               "right": false,
               "label": false,

@@ -55,8 +55,8 @@ public enum HelperTools {
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
     {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"mark","description":"Make taps, strokes and drags in a step of a document's do it with me; see what each did: taken or the miss, line said, done. A mark is {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}. fading: a visit.",
-     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"fading":{"type":"integer","minimum":1}},"required":["doc","step","marks"],"additionalProperties":false}},
+    {"name":"mark","description":"Make taps, strokes and drags in a step of a document's do it with me; see what each did. A mark is {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}. fading: a visit. whileSaid: during the instruction.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"fading":{"type":"integer","minimum":1},"whileSaid":{"type":"boolean"}},"required":["doc","step","marks"],"additionalProperties":false}},
     {"name":"create","description":"Make a new explainer from a title and show it in the window. name names it, from copies one. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
     {"name":"guide","description":"Read the authoring guide to the explainer format and how to edit it. Without a topic, its list of topics.",
@@ -141,7 +141,7 @@ public enum HelperTools {
                     throw ArgumentProblem(message: "The argument marks is required and must list from one to 24 marks, each a tap, stroke, drag, adjust, activate, release or map.")
                 }
                 guard marks.allSatisfy(Self.isMark) else {
-                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}.")
+                    throw ArgumentProblem(message: "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; for a drag, {\"drag\": [[x, y], ...]}, {\"drag\": {\"on\": \"hourHand\", \"to\": 480}}, {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, {\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with whileSaid, {\"lineEnds\": true} ends the instruction.")
                 }
                 params["marks"] = .array(marks)
                 if let problem = arguments["problem"] {
@@ -151,6 +151,10 @@ public enum HelperTools {
                 if let fading = arguments["fading"] {
                     guard let n = fading.int, n >= 1 else { throw ArgumentProblem(message: "The argument fading must be a visit, a whole number from 1.") }
                     params["fading"] = fading
+                }
+                if let whileSaid = arguments["whileSaid"] {
+                    guard whileSaid.bool != nil else { throw ArgumentProblem(message: "The argument whileSaid must be true or false.") }
+                    params["whileSaid"] = whileSaid
                 }
                 return .success((Studio.Method.mark, params))
             case "create":
@@ -226,7 +230,7 @@ public enum HelperTools {
             if let list = member.value.array { return list.count >= 2 && list.allSatisfy(point) }
             return member.value.object.map { !$0.members.isEmpty } ?? false
         case "adjust": return (member.value.int ?? 0) != 0
-        case "activate", "release": return member.value.bool == true
+        case "activate", "release", "lineEnds": return member.value.bool == true
         case "map":
             if member.value.bool == true || member.value.object != nil { return true }
             return member.value.array.map { !$0.isEmpty && $0.allSatisfy { $0.double?.isFinite == true } } ?? false
