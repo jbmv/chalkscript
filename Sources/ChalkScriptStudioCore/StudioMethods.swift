@@ -253,6 +253,15 @@ extension StudioModel {
             }
             var aims: [MarkRequest] = []
             for m in list { aims.append(try Self.request(m)) }
+            var whileSaid = false
+            if let v = params["whileSaid"] {
+                guard let b = v.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "whileSaid is true or false.") }
+                whileSaid = b
+            }
+            let ends = aims.filter { if case .lineEnds = $0 { true } else { false } }.count
+            guard ends == 0 || (whileSaid && ends == 1) else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "{\"lineEnds\": true} ends the instruction that the marks of a call with whileSaid are made during, once; without whileSaid there is none to end.")
+            }
             var learnerSteps = LearnerSteps.every
             if let v = params["fading"] {
                 guard let n = v.int, n >= 1 else { throw MethodError(code: Studio.RPCError.invalidParams, "fading must be a visit, a whole number from 1.") }
@@ -275,9 +284,10 @@ extension StudioModel {
             var lines: [String] = []
             var done = false
             do throws(GuidedTrial.Refusal) {
-                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, learnerSteps: learnerSteps)
+                var trial = try GuidedTrial.open(document: doc, problem: problem, step: step, learnerSteps: learnerSteps, whileSaid: whileSaid)
                 lines = MarkAccount.opening(trial.opening, in: name)
                 let drag = trial.opening.drag
+                if whileSaid { lines.append(MarkAccount.saying(trial.opening)) }
                 for (k, request) in aims.enumerated() {
                     switch request {
                     case let .mark(aim):
@@ -293,8 +303,11 @@ extension StudioModel {
                         lines += MarkAccount.voiceOver(k + 1, try trial.activate(), value: drag?.value ?? "value")
                     case let .map(name, values):
                         lines += MarkAccount.drag(k + 1, try trial.mapping(on: name, at: values), value: drag?.value ?? "value", lo: drag?.lo ?? 0, hi: drag?.hi ?? 0)
+                    case .lineEnds:
+                        lines += MarkAccount.lineEnd(trial.endLine(), value: drag?.value ?? "value", began: drag?.began)
                     }
                 }
+                if trial.saying { lines += MarkAccount.lineEnd(trial.endLine(), value: drag?.value ?? "value", began: drag?.began) }
                 done = trial.finished
             } catch {
                 throw MethodError(code: error.noStep ? Studio.ErrorCode.noStep : Studio.ErrorCode.failed, error.message)
@@ -354,12 +367,14 @@ extension StudioModel {
         case adjust(Int)
         case activate
         case map(on: String?, at: [Double]?)
+        /// The instruction that the marks are being made during ends here.
+        case lineEnds
     }
 
     static let markForms =
         "A mark is {\"tap\": [x, y]} or {\"tap\": \"ten[0]\"}, or {\"stroke\": [[x, y], ...]} or {\"stroke\": \"ten[0]\"} or {\"stroke\": [\"one[1]\", \"one[2]\"]}, in the drawing's units; "
         + "for a drag, {\"drag\": [[x, y], ...]} or {\"drag\": {\"on\": \"hourHand\", \"to\": 480}} or {\"drag\": {\"from\": [x, y], \"to\": [x, y]}}, "
-        + "{\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}."
+        + "{\"release\": true}, {\"adjust\": 2}, {\"activate\": true} or {\"map\": true}; with whileSaid, {\"lineEnds\": true} ends the instruction."
 
     /// A mark of the `mark` call: `{"tap": [x, y]}`, `{"tap": "ten[0]"}`, `{"stroke": [[x, y], ...]}`,
     /// `{"stroke": "ten[0]"}` or `{"stroke": ["one[1]", "one[2]"]}`; or, for a drag, `{"drag": [[x, y], ...]}`,
@@ -430,6 +445,10 @@ extension StudioModel {
         if let activate = o["activate"] {
             guard activate.bool == true else { throw bad }
             return .activate
+        }
+        if let ends = o["lineEnds"] {
+            guard ends.bool == true else { throw bad }
+            return .lineEnds
         }
         if let release = o["release"] {
             guard release.bool == true else { throw bad }

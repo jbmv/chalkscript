@@ -472,6 +472,7 @@ change the document.
 | `marks` | yes | One to 24 marks, made in order on one opening of the step. A mark is an object with one key. `tap`: a point `[x, y]` in the drawing's units, or the name of an instance such as `ten[0]`, whose middle is tapped. `stroke`: a path `[[x, y], ...]` of two points or more, or the name of one instance, which is crossed along its longer side, or an array of names, which a line through their middles crosses. An instance named must be a target of the step or one a `misses` selection holds. For a step with a drag the marks are those below. |
 | `problem` | no | The problem do it with me is played on, as `step.show` takes one. Without it, the problem the format reference's section 5.5 picks for the problem the window plays. |
 | `fading` | no | Which steps the viewer does, as an app that fades support backward chooses them: a visit, a whole number from 1, at which the viewer does that many of the last steps that have an `act`. Without it, the viewer does every step that has an `act`. |
+| `whileSaid` | no | `true` to make the marks while the step's instruction is being said, as a viewer may on a drag act with `early` (section 15.9 of the format reference). The instruction ends after the last mark, or at a `lineEnds` mark. Without it, or `false`, the marks are made after the instruction, as the viewer meets the step once it has been said. |
 
 | Result | Required | Holds |
 |---|---|---|
@@ -497,6 +498,7 @@ The marks of a step with a drag (section 15.9 of the format reference) are objec
 | `adjust` | A whole number of places of rest, not 0, negative for back: moves the handle by `snap` that many times as a screen reader's swipe does, and checks nothing. |
 | `activate` | `true`: checks the handle where it is, as a screen reader's activation does. |
 | `map` | `true`, an array of values, or `{"on": <handle>, "at": [<value>, ...]}`: describes the handle without moving it. |
+| `lineEnds` | `true`, in a call with `whileSaid`, once: the instruction ends here. The marks before it are made while it is said and those after it once it has been said, so that a touch held at the line's end can be let go after it. |
 
 For a step with a drag, the opening lines say what the step asks for and its instruction; the handle, the
 value it changes, the range, whether it wraps and `snap`, and `pad`; the right value (the `to` of the step's
@@ -513,6 +515,16 @@ what it says as it opens; where a drag on the handle takes hold; and each `misse
   as let go, or nothing, when the touch was let go where it took hold. A right drag says how long what it
   plays lasts and the lines said; any that changed the picture says the elements it then draws differently.
   A touch that is held says where the finger is and the value of the handle, and nothing is checked.
+- With `whileSaid`, the opening lines add that the marks are made while the instruction is said. On a drag act with
+  `early` the opening lines also say so. A drag then takes hold of the handle, moves it and lets go as above, and
+  the account says that it was held unjudged: where the handle rests, with nothing checked and no line said; a touch
+  that took no handle, or did not move, is said to be ignored. A drag, an `adjust` or an `activate` on an act without
+  `early` is said to be ignored because the instruction was being said, and a tap or a stroke is, whatever the step.
+  When the instruction ends (at `lineEnds`, or after the last mark) the account says what became of the step: on an act
+  with `early`, either that a touch still holds the handle, which is judged when it is let go; or that the handle is
+  where the step began, so nothing is judged and the step waits; or the value the handle rests at, and what judging
+  it once was, as a drag that let go is told (right, a hint, or a miss of a kind, with the line said); on any other
+  act, that nothing made meanwhile was read and nothing is judged.
 - For `adjust`: the handle's label and what it reads, as a screen reader says them, and the value.
 - For `activate`: the same, then what became of the check, as for a drag that let go.
 - For `map`: the handle, its value, range and `snap`, the pivot, and for each place listed (up to 24, evenly
@@ -521,12 +533,13 @@ what it says as it opens; where a drag on the handle takes hold; and each `misse
 - Whether the step is done.
 
 A step that the problem does not have is error `5`; a step with no act, a tap or a stroke made on a step with a
-drag (and the reverse), a handle that is not one of the step's, a value outside the range, an `adjust` or an
+drag (and the reverse; the message for a tap on a drag step tells the agent to make a drag that does not move, `{"drag": [[x, y], [x, y]]}` on the handle, to reach the `tap` miss), a handle that is not one of the step's, a value outside the range, an `adjust` or an
 `activate` while a touch is held, a `release` with none held, a
 `fading` visit before the step is done by the viewer, an instance whose place is not known, a problem outside
 the parameters' ranges, and a document that do it with me cannot be played on are error `6`, each with
-a message that says what to change. Errors: `2`, `3`, `5`, `6`, `-32602`. Adding the marks of a drag does not
-change the method or the protocol's version (section 4).
+a message that says what to change. A `lineEnds` mark in a call without `whileSaid`, or a second one, and a `whileSaid` that
+is not a truth value, are `-32602`. Errors: `2`, `3`, `5`, `6`, `-32602`. Adding the marks of a drag, `whileSaid` and `lineEnds` does
+not change the method or the protocol's version (section 4).
 
 ## 7. Findings
 

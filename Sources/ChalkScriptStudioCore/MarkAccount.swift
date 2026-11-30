@@ -67,6 +67,10 @@ enum MarkAccount {
         var right = d.to.map { "right is \(d.value) \(number($0)), where the step's set goes" } ?? "right is what the act's `right` says"
         right += "; the step opens at \(d.value) \(number(d.began))" + (d.rightAtStart ? ", which is already right" : "")
         out.append(right)
+        if d.early {
+            out.append("early: the handle may be taken hold of and moved while the instruction is said (once the camera has landed), "
+                + "nothing is judged then and no line is said, and when the line ends the value it rests at is judged once, as letting go there would be")
+        }
         if let label = d.label { out.append("the handle is named \(line(label))" + (d.reads.map { ", and reads \(line($0)) as the step opens" } ?? "")) }
         if !o.opens.isEmpty { out.append("as it opens it says " + o.opens.map(line).joined(separator: ", ")) }
         if let grab = d.grab { out.append("a drag on the handle takes hold of it at its farthest point from its pivot, \(at(grab)) as the step opens (a map lists the handle's places of rest)") }
@@ -78,6 +82,17 @@ enum MarkAccount {
             }.joined(separator: "; "))
         }
         return out
+    }
+
+    /// How the marks of a call that makes them while the instruction is said meet the step.
+    static func saying(_ o: GuidedTrial.Opening) -> String {
+        let early = o.drag?.early == true
+        if early {
+            return "the marks below are made while the instruction \(line(o.instruction)) is being said: a drag moves the handle and is held unjudged, "
+                + "and the line ends after the last mark (or at a {\"lineEnds\": true} mark)"
+        }
+        return "the marks below are made while the instruction \(line(o.instruction)) is being said, which \(o.input == "drag" ? "this drag act does not free its handle for (it has no `early`)" : "a mark is ignored in")"
+            + ", so each is ignored; the line ends after the last mark (or at a {\"lineEnds\": true} mark)"
     }
 
     static func letting(_ l: GuidedTrial.DragAttempt.Letting, value name: String) -> [String] {
@@ -97,6 +112,10 @@ enum MarkAccount {
             out.append("  \(said): where the touch took hold, so nothing changes")
         case .ignored:
             out.append("  the touch took nothing and barely moved, so it is ignored")
+        case .unjudged:
+            out.append("  \(said): the handle rests there, held unjudged while the instruction is said; nothing is checked and no line is said")
+        case .ignoredWhileSaid:
+            out.append("  the touch took no handle or did not move, so it is ignored while the instruction is said")
         }
         if case .right = l.outcome {
             var plays = "  plays \(number(l.plays)) s"
@@ -115,6 +134,10 @@ enum MarkAccount {
         var out = ["mark \(n): " + a.what]
         if a.closed {
             out.append("  not read: the step is done already")
+            return out
+        }
+        if a.ignoredWhileSaid {
+            out.append("  ignored: the instruction is being said and this act has no `early`, so a drag made now is not read")
             return out
         }
         if let m = a.map { return out + map(m) }
@@ -161,6 +184,10 @@ enum MarkAccount {
             out.append("  not read: the step is done already")
             return out
         }
+        if a.ignoredWhileSaid {
+            out.append("  ignored: the handle is offered to a screen reader once the instruction has been said, so it is not adjusted or activated now")
+            return out
+        }
         if let h = a.handle { out.append("  the handle is \"\(h.label)\" and reads \"\(h.reads)\"") }
         if let v = a.value { out.append("  \(name) is \(number(v))") }
         if let l = a.letting { out += letting(l, value: name) } else { out.append("  nothing is checked until the handle is activated") }
@@ -190,6 +217,10 @@ enum MarkAccount {
 
     static func attempt(_ n: Int, _ a: GuidedTrial.Attempt, of need: Int) -> [String] {
         var out = ["mark \(n): " + mark(a.mark)]
+        if a.whileSaid {
+            out.append("  ignored: the instruction is being said, and a mark made while it is said is not read")
+            return out
+        }
         switch a.outcome {
         case let .took(ids):
             out.append("  took \(ids.joined(separator: ", ")); \(a.takenInAll) of \(need) taken")
@@ -213,6 +244,25 @@ enum MarkAccount {
         }
         if let tally = a.tally { out.append("  tally \(tally.done) of \(tally.of)") }
         if case .closed = a.outcome {} else { out.append(a.finished ? "  the step is done" : "  the step is not done") }
+        return out
+    }
+
+    /// What the end of the instruction did, for marks made while it was said.
+    static func lineEnd(_ e: GuidedTrial.LineEnd, value name: String, began: Double?) -> [String] {
+        var out = ["the instruction ends"]
+        guard e.early else {
+            out.append("  the step opens as described above; nothing made while the line was said was read, so nothing is judged and the step waits for the viewer")
+            return out
+        }
+        if e.held {
+            out.append("  a touch still holds the handle, so nothing is judged now; it is judged when it is let go (make {\"release\": true})")
+        } else if !e.moved {
+            out.append("  the handle is where the step began" + (began.map { " (\(name) \(number($0)))" } ?? "") + ", so nothing is judged and the step waits for the viewer")
+        } else if let l = e.letting {
+            out.append("  the value the handle rests at, \(name) \(e.value.map(number) ?? "?"), is judged once, as letting go there would be:")
+            out += letting(l, value: name).map { "  " + $0 }
+        }
+        out.append(e.finished ? "  the step is done" : "  the step is not done")
         return out
     }
 }
