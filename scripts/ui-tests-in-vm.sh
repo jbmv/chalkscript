@@ -169,7 +169,7 @@ run)
     start
     set_languages "${UITEST_VM_LANGUAGES:-host}"
     began=$(date +%s)
-    guest /bin/zsh -lc "mkdir -p ~/chalkscript && rsync -a --delete --exclude Studio/build \"$share/tree/\" ~/chalkscript/"
+    guest /bin/zsh -lc "mkdir -p ~/chalkscript && rsync -a --checksum --delete --exclude Studio/build \"$share/tree/\" ~/chalkscript/"
     status=0
     # In the guest nobody is at the keyboard, so run.sh's wait for a minute without use is passed over.
     guest /bin/zsh -lc "cd ~/chalkscript && STUDIO_UITEST_KEEP=1 STUDIO_UITEST_FORCE=1 Studio/UITests/run.sh $*" \
