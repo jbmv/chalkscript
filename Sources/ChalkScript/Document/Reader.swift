@@ -1665,7 +1665,7 @@ final class DocumentChecker {
     }
 
     /// The keys of an act that belong to `input: "drag"` alone (section 15.2).
-    static let dragOnlyKeys = ["handle", "value", "range", "wrap", "snap", "right", "label", "reads"]
+    static let dragOnlyKeys = ["handle", "value", "range", "wrap", "snap", "right", "label", "reads", "early"]
     /// The keys of an act that a drag does not have, with why.
     static let notDragKeys: [(String, String)] = [
         ("targets", "it takes no instance, it moves a handle"), ("need", "a drag is done when it is right, once"),
@@ -1748,6 +1748,7 @@ final class DocumentChecker {
         slot(act["snap"], ap + "/snap", .number, scope)
         slot(act["right"], ap + "/right", .truth, scope)
         bool(act, "wrap", ap)
+        bool(act, "early", ap)
         if let r = act["range"] {
             if case let .array(a) = r, a.count == 2 {
                 slot(a[0], ap + "/range/0", .number, scope)

@@ -130,12 +130,16 @@ public struct GuidedStep: Equatable, Sendable {
     /// Whether the step counts aloud: the player says its first line before it moves (EXP-10).
     public var countsAloud: Bool
     public var input: GuidedInput
+    /// For a step the learner does by dragging: the learner may take hold of the handle and move it while
+    /// the instruction is said, and the resting value is judged when the instruction ends (EXP-14).
+    public var early: Bool
 
-    public init(_ id: String, doable: Bool = false, countsAloud: Bool = false, input: GuidedInput = .marks) {
+    public init(_ id: String, doable: Bool = false, countsAloud: Bool = false, input: GuidedInput = .marks, early: Bool = false) {
         self.id = id
         self.doable = doable
         self.countsAloud = countsAloud
         self.input = input
+        self.early = early
     }
 }
 
@@ -252,6 +256,16 @@ public protocol GuidedExplainer: Sendable {
     /// What step `step`'s drag moves, named for a person who does not drag; nil where the step
     /// names none.
     func handle(_ step: Int, _ state: State) -> GuidedHandle?
+    /// Opens step `step` for a drag made while its instruction is said (`GuidedStep.early`), once the camera has
+    /// framed it: the state with the step open and no marks on it, as `begin` leaves it but without playing what
+    /// `begin` plays. By default the state, unchanged.
+    func openEarly(_ step: Int, _ state: State) -> State
+    /// A drag made while the instruction is said: it moves the handle, and nothing is judged and no line is said.
+    func read(early drag: Drag, step: Int, _ state: State) -> Reaction<State>
+    /// What `begin` does for a step opened early, which keeps what the learner did meanwhile.
+    func begin(_ step: Int, afterEarly state: State) -> Reaction<State>
+    /// Whether the learner has moved the handle of step `step` from where the step began.
+    func movedEarly(_ step: Int, _ state: State) -> Bool
     /// Moves the handle `places` places of rest on, or back when negative, without checking it.
     func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State>
     /// Checks the handle where it is, as letting go of it does.
@@ -301,6 +315,10 @@ extension GuidedExplainer {
     public func read(_ mark: Mark, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func read(_ drag: Drag, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func handle(_ step: Int, _ state: State) -> GuidedHandle? { nil }
+    public func openEarly(_ step: Int, _ state: State) -> State { state }
+    public func read(early drag: Drag, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
+    public func begin(_ step: Int, afterEarly state: State) -> Reaction<State> { begin(step, state) }
+    public func movedEarly(_ step: Int, _ state: State) -> Bool { false }
     public func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func checkHandle(_ step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func why(_ step: Int, _ state: State) -> Motion? { nil }
