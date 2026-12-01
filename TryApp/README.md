@@ -6,7 +6,7 @@ own views in a second host. It is not a product and keeps no record of a learner
 
 ## What it does
 
-- It lists the documents built into it: the two examples of `docs/format/examples` and the clock
+- It lists the documents built into it: the examples of `docs/format/examples` and the clock
   of the studio's test fixtures.
 - It opens a `.explainer` file from the Files app, either from its own list or when the file is
   opened with it from Files.
