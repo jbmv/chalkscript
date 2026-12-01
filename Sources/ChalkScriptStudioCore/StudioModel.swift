@@ -41,11 +41,16 @@ public final class StudioModel {
     /// an app makes (EXP-14). It is the window's, kept from one document to the next and saved to
     /// none.
     public private(set) var learnerSteps = LearnerSteps.every
-    /// The player of the shown document's do it with me, while that part is chosen and the
-    /// document can play it; the window then shows it in place of `player`'s view.
+    /// The learner's player of the shown document, while do it with me or What if? is chosen and
+    /// the document can play it; the window then shows it in place of `player`'s view.
     public private(set) var guided: GuidedPlayer?
     /// Why the shown document's do it with me cannot be played, or nil when it can.
     public private(set) var guidedUnavailable: PartUnavailable?
+    /// Whether the shown document has a What if? that can be played on the problem shown (EXP-15).
+    public private(set) var hasWhatIf = false
+    /// Why the shown document's `whatIf` cannot be played, or nil when it can or the document has
+    /// none.
+    public private(set) var whatIfUnavailable: PartUnavailable?
     /// The names of the steps of the shown problem that a learner can do, in order.
     public private(set) var doableSteps: [String] = []
     /// Why the shown document cannot be played for its problem.
@@ -171,15 +176,40 @@ public final class StudioModel {
         rebuild(keepStep: false)
     }
 
-    // MARK: do it with me
+    // MARK: do it with me and What if?
 
     /// Previews `part` of the shown document from its start. Do it with me is played by
     /// `guided` on the problem shown, paced, whatever the playback chosen; when the document
     /// cannot play it, the choice is kept and the watched part is shown (`guidedUnavailable`).
+    /// What if? is played by `guided` too, on the same problem with its steps done as watched
+    /// (EXP-15); for a document that has none to play, the watched part is chosen instead.
     public func setPart(_ part: PreviewPart) {
         guard part != self.part else { return }
         self.part = part
         rebuild(keepStep: false)
+    }
+
+    /// The part the window shows: the watched part while the learner's player is not shown, or
+    /// else the part that player is in, or the one chosen while it is in try one.
+    public var shownPart: PreviewPart {
+        switch guided?.part {
+        case nil: .watch
+        case .doWithMe: .doWithMe
+        case .whatIf: .whatIf
+        case .watch, .tryOne: part
+        }
+    }
+
+    /// The learner's player has gone on to `reached` by itself, as it does from do it with me to
+    /// What if?: the part chosen follows it, so that the control shows the part played. Try one is
+    /// not a part of the control, and leaves the choice as it was.
+    public func learnerReached(_ reached: GuidedPart) {
+        guard guided != nil else { return }
+        switch reached {
+        case .doWithMe: part = .doWithMe
+        case .whatIf: part = .whatIf
+        case .watch, .tryOne: break
+        }
     }
 
     /// Previews do it with me with the learner doing the steps `steps` chooses, and starts the
@@ -453,8 +483,12 @@ public final class StudioModel {
         oldGuided?.stop()
         guided = nil
         guidedUnavailable = nil
+        hasWhatIf = false
+        whatIfUnavailable = nil
         doableSteps = []
         defer { playerSerial += 1 }
+        // What if? is chosen only while there is one to play.
+        defer { if part == .whatIf, guided == nil { part = .watch } }
         guard let shown = selected else { return }
         guard let doc = shown.document else {
             refusal = shown.findings.errors
@@ -471,13 +505,15 @@ public final class StudioModel {
             if let area { p.layOut(for: area) }
             player = p
             let lesson = guidedDocument(doc, problem: e.problem)
-            if part == .doWithMe, let lesson {
+            hasWhatIf = lesson?.whatIf != nil
+            if doc.json["whatIf"] != nil, !hasWhatIf { whatIfUnavailable = whatIfReason(doc, wording: e.resolved.wording, playsDoWithMe: lesson != nil) }
+            if part == .doWithMe || (part == .whatIf && hasWhatIf), let lesson {
                 let shaped = ShapedGuided(lesson, ratio: ratio)
                 let g = GuidedPlayer(
                     lesson: GuidedLesson(watch: shaped, doWithMe: shaped, tryOne: shaped), voice: makeVoice(locale: e.resolved.locale),
                     labels: .studio, learnerSteps: learnerSteps, reduceMotion: reduceMotion, drivesItself: drivesPlayer)
                 if let guidedArea { g.layOut(for: guidedArea) }
-                g.jump(to: .doWithMe)
+                g.jump(to: part == .whatIf ? .whatIf : .doWithMe)
                 if let guidedStep, let k = g.steps.firstIndex(where: { $0.id == guidedStep }) { g.jump(toStep: k) }
                 guided = g
             } else if let stepName, let k = e.resolved.stepNames.firstIndex(of: stepName) {
@@ -958,16 +994,34 @@ public final class StudioModel {
         listening = nil
     }
 
+    /// Why a document that has `whatIf` cannot play it here.
+    private func whatIfReason(_ doc: ExplainerDocument, wording: String, playsDoWithMe: Bool) -> PartUnavailable {
+        guard playsDoWithMe else {
+            return PartUnavailable(
+                reason: "No What if?",
+                detail: "What if? begins from do it with me's problem with its steps done, and do it with me cannot be played here.")
+        }
+        let missing = doc.coverage.first { $0.locale == doc.sourceLocale && $0.wording == wording }?.missing[.whatIf] ?? []
+        guard missing.isEmpty else {
+            return PartUnavailable(
+                reason: "No What if?",
+                detail: "This wording lacks \(missing.count == 1 ? "an entry" : "entries") that What if? says (\(missing.prefix(3).joined(separator: ", "))), so the part is not played in it.")
+        }
+        return PartUnavailable(reason: "No What if?", detail: "The document's whatIf cannot be played for this problem.")
+    }
+
     func note(_ text: String, client: Implementation?) {
         activity = (client.map { $0.name + ": " } ?? "") + text
     }
 }
 
 /// A part of the learner's version that the window previews: the watched part, which the
-/// studio's own player plays, or do it with me, which the learner's player plays (EXP-14).
+/// studio's own player plays, or do it with me (EXP-14) or What if? (EXP-15), which the
+/// learner's player plays.
 public enum PreviewPart: String, Sendable {
     case watch
     case doWithMe
+    case whatIf
 }
 
 /// Why a part cannot be previewed: in two or three words, to show beside its control in a

@@ -44,9 +44,10 @@ if [ -z "$build_only" ] && [ -z "${STUDIO_UITEST_FORCE:-}" ]; then
 fi
 
 run="$(mktemp -d /tmp/chalkscript-uitest.XXXXXX)"
-mkdir -p "$run/clock" "$run/subtraction" "$run/out"
+mkdir -p "$run/clock" "$run/subtraction" "$run/tape" "$run/out"
 cp ../Tests/ChalkScriptStudioCoreTests/Fixtures/clock-oclock-half-past.explainer "$run/clock/"
 cp ../docs/format/examples/subtraction.explainer "$run/subtraction/"
+cp ../Tests/ChalkScriptTests/Document/Fixtures/compare-tape.explainer "$run/tape/"
 
 only=""
 xctests=""
