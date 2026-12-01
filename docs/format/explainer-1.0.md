@@ -1907,13 +1907,17 @@ value moves along that curve. A player reads it from the drawing:
    shape fills, the stroke of a line), not of its bounds. Where it lies within `pad` of the handle and
    of another instance that a `misses` key selects, the handle wins; otherwise the nearer drawn shape
    does. The *grabbed point* is the point of the handle's outline nearest the touch, kept as a place on
-   the outline so that it moves with the handle however the document draws it. The *offset* is the
-   vector from the touch to the grabbed point, as the handle was taken, and it is kept for as long as the
-   touch holds the handle.
+   the outline so that it moves with the handle however the document draws it. The *kept place* is
+   where the touch lies relative to the grabbed point, as the handle was taken: the vector from the grabbed
+   point to the touch. It is kept for as long as the touch holds the handle, and it moves with the handle as
+   the grabbed point does. Where the grabbed point turns about a fixed point (item 3), the vector turns with
+   it, by the angle the grabbed point has turned, so that a hand keeps its angle to the finger; for any other
+   handle, which slides or moves along a curve or changes shape, the vector is kept unturned.
 2. As the finger moves, the value becomes the one nearest the current value at which the grabbed point
-   is nearest the finger moved by the offset, so that the grabbed point is where the finger holds it and
-   not under the finger: a handle taken inside its shape, or from within `pad` of it, does not jump when it
-   is taken, as the first move brings the point to where it already is. Choosing the nearest to the current value, and not the best anywhere,
+   is where the kept place puts it for the finger: the finger is at the grabbed point plus the vector as
+   it is then carried. The grabbed point is therefore held by the finger and not brought under it, so a
+   handle taken inside its shape, or from within `pad` of it, does not jump when it is taken, and a handle
+   that turns does not drift from the finger as it goes round. Choosing the nearest to the current value, and not the best anywhere,
    keeps the reading continuous: a hand that looks the same at two values is followed from the one it
    is at. Everything that follows the value is drawn with it at once.
 3. Where the grabbed point turns about a fixed point (the handle's `pivot`, where only its `turn`

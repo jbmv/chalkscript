@@ -294,17 +294,17 @@ struct HandleOffsetTests {
     @Test func theGrabbedPointIsBroughtToWhereTheFingerHoldsItNotToTheFinger() {
         // The point at x = 5 units a grip moves with: at m, its right edge is at 100 + 80 m + 10.
         func edge(_ m: Double) -> CGPoint { CGPoint(x: 110 + perUnit * m, y: 120) }
-        func value(offset: CGVector, finger: CGPoint, from m: Double = 3) -> Double {
-            DragRule.follow(from: m, to: finger, holding: offset, lo: 1, hi: 9, wrap: false) { CGPoint(x: edge($0).x, y: 120) }
+        func value(kept: DragRule.Kept?, finger: CGPoint, from m: Double = 3) -> Double {
+            DragRule.follow(from: m, to: finger, holding: kept, lo: 1, hi: 9, wrap: false) { CGPoint(x: edge($0).x, y: 120) }
         }
         let touch = CGPoint(x: 345, y: 120)
-        let offset = CGVector(dx: edge(3).x - touch.x, dy: 0)
+        let offset = DragRule.Kept(touch: touch, grabbed: edge(3), pivot: nil)
         // The finger has not moved: the value stays.
-        #expect(abs(value(offset: offset, finger: touch) - 3) < 1e-3)
+        #expect(abs(value(kept: offset, finger: touch) - 3) < 1e-3)
         // Without the offset, the first move brings the edge to the finger, which is 5 units behind where it was.
-        #expect(abs(value(offset: .zero, finger: touch) - (touch.x - 110) / perUnit) < 1e-3)
+        #expect(abs(value(kept: nil, finger: touch) - (touch.x - 110) / perUnit) < 1e-3)
         // The finger moves 6: the grabbed point moves 6.
-        #expect(abs(value(offset: offset, finger: CGPoint(x: touch.x + 6, y: 120)) - (3 + 6 / perUnit)) < 1e-3)
+        #expect(abs(value(kept: offset, finger: CGPoint(x: touch.x + 6, y: 120)) - (3 + 6 / perUnit)) < 1e-3)
     }
 
     var perUnit: Double { Self.perUnit }

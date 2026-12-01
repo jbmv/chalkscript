@@ -119,7 +119,7 @@ extension GuidedTrial {
             public var to: CGPoint
             /// The value at some of the moves: the finger and the value the handle was taken to.
             public var along: [(at: CGPoint, value: Double)]
-            /// The most the grabbed point was from where the finger holds it (the finger moved by the offset), in drawing units.
+            /// The most the grabbed point was from where the finger holds it (the place the finger holds the handle by), in drawing units.
             public var largestGap: Double?
             /// The moves at which the finger was within the dead radius of the pivot, which holds the value.
             public var held: [Int]
@@ -304,10 +304,10 @@ extension GuidedTrial {
     }
 
     /// The places the finger is at as the value goes from `from` to `x`, in steps small enough that a finger would
-    /// move as they say; the first place, at `from`, is not included. The grabbed point (`place` of `probe`'s handle)
-    /// is `offset` from the finger (section 15.9, 1).
+    /// move as they say; the first place, at `from`, is not included. The finger holds the grabbed point (`place` of
+    /// `probe`'s handle) as `kept` says (section 15.9, 1).
     static func valuePath(
-        _ probe: HandleProbe, place: DrawnHandle.Place, offset: CGVector = .zero, from: Double, to x: Double, _ spec: ResolvedAct.Dragging, back: Bool
+        _ probe: HandleProbe, place: DrawnHandle.Place, kept: DragRule.Kept? = nil, from: Double, to x: Double, _ spec: ResolvedAct.Dragging, back: Bool
     ) -> [CGPoint]? {
         let span = spec.hi - spec.lo
         let delta: Double
@@ -325,12 +325,12 @@ extension GuidedTrial {
             for k in 1...n {
                 let v = DragRule.reduce(from + delta * Double(k) / Double(n), lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
                 guard let p = probe.shape(at: v)?.point(at: place) else { return nil }
-                out.append(CGPoint(x: p.x - offset.dx, y: p.y - offset.dy))
+                out.append(kept?.finger(at: p) ?? p)
             }
             return out
         }
         guard let grabbedAtStart = probe.shape(at: DragRule.reduce(from, lo: spec.lo, hi: spec.hi, wrap: spec.wrap))?.point(at: place) else { return nil }
-        let start = CGPoint(x: grabbedAtStart.x - offset.dx, y: grabbedAtStart.y - offset.dy)
+        let start = kept?.finger(at: grabbedAtStart) ?? grabbedAtStart
         var n = max(4, min(120, Int((abs(delta) / span * 96).rounded(.up))))
         guard var fine = sample(n) else { return nil }
         func widest(_ pts: [CGPoint]) -> CGFloat {
@@ -442,7 +442,7 @@ extension GuidedTrial {
             if let hold = state.hold, case let .handle(instance, place) = hold.took, let c = context(),
                 let probe = c.e.probe(instance, step: index, at: c.at, value: c.spec.value)
             {
-                guard let way = Self.valuePath(probe, place: place, offset: hold.offset, from: hold.value, to: x, c.spec, back: aim.back) else {
+                guard let way = Self.valuePath(probe, place: place, kept: hold.kept, from: hold.value, to: x, c.spec, back: aim.back) else {
                     throw Refusal(message: "The handle cannot be drawn at every value from \(Self.number(hold.value)) to \(Self.number(x)).")
                 }
                 through = way
@@ -522,11 +522,11 @@ extension GuidedTrial {
         var gap: Double?
         var held: [Int] = []
         var moves = 0
-        var grabbed: (probe: HandleProbe, place: DrawnHandle.Place, offset: CGVector)?
+        var grabbed: (probe: HandleProbe, place: DrawnHandle.Place, kept: DragRule.Kept?)?
         if let hold = state.hold, case let .handle(instance, place) = hold.took,
             let probe = c.e.probe(instance, step: index, at: c.at, value: c.spec.value)
         {
-            grabbed = (probe, place, hold.offset)
+            grabbed = (probe, place, hold.kept)
         }
         let moving = letGo ? Array(through.dropLast()) : through
         for p in moving {
@@ -537,7 +537,10 @@ extension GuidedTrial {
             moves += 1
             guard let hold = state.hold else { continue }
             let value = DragRule.reduce(hold.value, lo: c.spec.lo, hi: c.spec.hi, wrap: c.spec.wrap)
-            if let g = grabbed, let at = g.probe.shape(at: value)?.point(at: g.place) { gap = max(gap ?? 0, hypot(at.x - (p.x + g.offset.dx), at.y - (p.y + g.offset.dy))) }
+            if let g = grabbed, let at = g.probe.shape(at: value)?.point(at: g.place) {
+                let holds = g.kept?.finger(at: at) ?? at
+                gap = max(gap ?? 0, hypot(holds.x - p.x, holds.y - p.y))
+            }
             if let pivot = hold.pivot, hypot(p.x - pivot.x, p.y - pivot.y) < DragRule.deadRadius, before == hold.value { held.append(moves) }
             along.append((p, value))
         }
