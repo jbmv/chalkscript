@@ -172,7 +172,8 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   Navigation, Mouse pointer); a click on it is spoken because the click gives it the focus. A
   miss's line, or a hint, is shown under the caption and takes no focus, so with VoiceOver on
   and the window's voice not saying lines, the player has VoiceOver announce it as it appears
-  (EXP-14, `GuidedPlayer.announce`). When the voice says the line, VoiceOver does not repeat it.
+  (EXP-14, `GuidedPlayer.announce`). So are the lines said once a step is done right, and the line
+  said when a What if? goal is met (EXP-15). When the voice says a line, VoiceOver does not repeat it.
 - **Learner does.** Which steps the learner does is the choice of the app that plays the
   explainer, from the steps the document allows (EXP-14). The menu labelled "Learner does",
   beside Part, stands in for that choice. "Every step", the default, has the learner do each
@@ -474,7 +475,8 @@ the system's question whether a script may control VoiceOver, and sets the clock
 to the hour in do it with me twice: once with VoiceOver's cursor and its own keys, and once with
 Tab and the arrow keys, and then sets it to an hour past the one asked and to one short of it,
 with the window's voice not saying lines, and reads what VoiceOver says of the miss and of the
-hint. It presses keys as a person does, through a small helper,
+hint. Each time it sets the hand to the right hour it waits for VoiceOver to say the line that
+follows. It presses keys as a person does, through a small helper,
 `voiceover-hands.swift`, and reads what VoiceOver says at each stop from VoiceOver's AppleScript
 dictionary, writing it to `voiceover.txt` beside `measure.txt`. It takes about four minutes.
 
