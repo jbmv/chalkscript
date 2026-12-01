@@ -157,6 +157,53 @@ struct GuidedTrialTests {
         #expect(two.outcome == .took(Array(all.prefix(2))) && two.finished)
     }
 
+    // MARK: a slip of the hand (section 15.3)
+
+    /// A stroke through two tens that runs on 12 units into a third, where the step needs two: the third is a
+    /// slip, the two are taken, and the stroke is kept as drawn up to the third's bounds grown by 4.
+    @Test func aStrokeThatSlipsIntoOneMoreTakesTheOnesItNeedsAndIsTrimmed() throws {
+        var t = try open("takeTens", learnerSteps: .fading(visit: 2))
+        let ten = t.opening.targets.map(\.box)
+        let y = ten[0].midY
+        let made = try t.make(.stroke([CGPoint(x: ten[0].minX - 10, y: y), CGPoint(x: ten[2].minX + 12, y: y)]))
+        guard case let .took(ids) = made.outcome else { Issue.record("\(made.outcome)"); return }
+        #expect(Set(ids) == ["ten[0]", "ten[1]"] && made.finished)
+        #expect(made.said.first?.display == "It looks like you meant to cross out 2. Good.", "\(made.said)")
+        #expect(made.because.contains { $0.contains("inside ten[2]") && $0.contains("is a slip of the hand") }, "\(made.because)")
+        let kept = try #require(t.state.strokes.last?.points)
+        #expect(abs((kept.last?.x ?? 0) - (ten[2].minX - 4)) < 0.01 && kept.first == CGPoint(x: ten[0].minX - 10, y: y))
+    }
+
+    /// The same at the start of the stroke: it begins inside the first ten.
+    @Test func aStrokeThatBeginsInsideOneMoreIsASlipAtItsStart() throws {
+        var t = try open("takeTens", learnerSteps: .fading(visit: 2))
+        let ten = t.opening.targets.map(\.box)
+        let y = ten[0].midY
+        let made = try t.make(.stroke([CGPoint(x: ten[0].maxX - 10, y: y), CGPoint(x: ten[2].maxX + 10, y: y)]))
+        guard case let .took(ids) = made.outcome else { Issue.record("\(made.outcome)"); return }
+        #expect(Set(ids) == ["ten[1]", "ten[2]"])
+        let kept = try #require(t.state.strokes.last?.points)
+        #expect(abs((kept.first?.x ?? 0) - (ten[0].maxX + 4)) < 0.01)
+    }
+
+    /// A stroke that runs right through one ten more than the step needs, one that runs into two more, and one
+    /// that stops just short of the far side of the extra ten, are not slips: the `tooMany` hint.
+    @Test func aMiscountIsNotASlip() throws {
+        var t = try open("takeTens", learnerSteps: .fading(visit: 2))
+        let ten = t.opening.targets.map(\.box)
+        let y = ten[0].midY
+        let through = try t.make(.stroke([CGPoint(x: ten[0].minX - 10, y: y), CGPoint(x: ten[2].maxX + 10, y: y)]))
+        #expect(name(through.outcome) == "hint tooMany" && through.takenInAll == 0)
+        #expect(through.because.contains { $0.contains("not under 0.75 as far, so it is not a slip") }, "\(through.because)")
+        let edge = try t.make(.stroke([CGPoint(x: ten[0].minX - 10, y: y), CGPoint(x: ten[2].maxX - 1, y: y)]))
+        #expect(name(edge.outcome) == "hint tooMany")
+        let two = try t.make(.stroke([CGPoint(x: ten[0].minX - 10, y: y), CGPoint(x: ten[3].minX + 12, y: y)]))
+        #expect(name(two.outcome) == "hint tooMany" && two.takenInAll == 0)
+        // A stroke through three that merely starts inside the first and ends inside the last is not one slip.
+        let both = try t.make(.stroke([CGPoint(x: ten[0].maxX - 10, y: y), CGPoint(x: ten[2].minX + 10, y: y)]))
+        #expect(name(both.outcome) == "hint tooMany")
+    }
+
     @Test func aMarkOnATargetAlreadyTakenIsIgnored() throws {
         var t = try open("takeTens", learnerSteps: .fading(visit: 2))
         _ = try t.make(.strokeOn(["ten[0]"]))

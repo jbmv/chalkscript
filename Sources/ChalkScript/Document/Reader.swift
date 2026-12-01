@@ -1678,7 +1678,7 @@ final class DocumentChecker {
     /// The keys of an act that say what happens once the viewer has done it: `begin`, `then`, `done` and
     /// `misses` (sections 15.3 and 15.4).
     func checkActOutcome(_ act: JSONObject, _ ap: String, actionNames: Set<String>, scope: SlotScope, drag: Bool) {
-        let missKinds: Set<String> = drag ? ["tap", "nothing", "short", "place"] : ["tap", "stroke", "nothing", "tooMany", "order"]
+        let missKinds: Set<String> = drag ? ["tap", "nothing", "short", "place"] : ["tap", "stroke", "nothing", "tooMany", "order", "slip"]
         nameRef(act, "begin", ap, in: actionNames, what: "action in this step")
         if let then = act["then"] {
             switch then {
@@ -1706,7 +1706,7 @@ final class DocumentChecker {
             }
         }
         for (key, x, mp) in map(act["misses"], ap + "/misses", keys: { !$0.isEmpty }, what: "miss") {
-            if drag, ["stroke", "tooMany", "order"].contains(key) {
+            if drag, ["stroke", "tooMany", "order", "slip"].contains(key) {
                 error(.schema, mp, "a drag has no \(key) miss: that is a miss of a stroke or a tap")
             } else if !missKinds.contains(key) {
                 // Any other key is a selection.
@@ -1722,7 +1722,7 @@ final class DocumentChecker {
                 error(.schema, mp, "a miss's line is \(x.typeName), not an entry's name")
                 continue
             }
-            entryUses.append(EntryUse(name: line, path: mp, locals: key == "tooMany" ? ["left"] : [], part: .guided))
+            entryUses.append(EntryUse(name: line, path: mp, locals: key == "tooMany" ? ["left"] : key == "slip" ? ["taken"] : [], part: .guided))
         }
     }
 

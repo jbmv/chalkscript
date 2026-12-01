@@ -283,6 +283,38 @@ struct DocumentGuidedTests {
         #expect(said(v).last == "The tens are crossed out.")
     }
 
+    /// A stroke across the four tens the step needs that runs on into a fifth is a slip of the hand: the four
+    /// are crossed out, the `slip` line says how many, and the stroke kept on the drawing stops short of the
+    /// fifth. A stroke right through the fifth is the `tooMany` hint (section 15.3).
+    @Test func aStrokeThatSlipsIntoOneTenMoreCrossesOutTheFourAndIsTrimmed() throws {
+        let (p, v, g) = try make(learnerSteps: .fading(visit: 2))
+        reach(p, v, 4)
+        let ten = (0..<5).map { box(g, "ten", $0) }
+        let y = ten[0].midY
+        p.mark(.stroke([CGPoint(x: ten[0].minX - 10, y: y), CGPoint(x: ten[4].maxX + 10, y: y)]))
+        #expect(p.note?.display == "That's more than we need. Cross out 4 more, one at a time." && p.tally?.done == 0)
+        p.mark(.stroke([CGPoint(x: ten[0].minX - 10, y: y), CGPoint(x: ten[4].minX + 12, y: y)]))
+        #expect(p.note?.display == "It looks like you meant to cross out 4. Good." && p.misses == 0 && p.tally?.done == 4)
+        runOn(p, v, to: .paused(4))
+        #expect(said(v).suffix(2) == ["It looks like you meant to cross out 4. Good.", "The tens are crossed out."])
+        #expect(p.scene.element("ten.4")?.opacity == 1 && p.scene.element("ten.3")?.opacity == Components.ghostOpacity)
+        guard case let .ink(points, _)? = p.scene.element("act.ink.0")?.kind else { Issue.record("the stroke is not kept"); return }
+        #expect(points.map(\.x).max().map { abs($0 - (ten[4].minX - 4)) < 0.01 } == true, "\(points)")
+    }
+
+    /// A document whose act gives no `slip` line says nothing for the slip, and the stroke is still read as right.
+    @Test func aSlipWithNoLineSaysNothing() throws {
+        let doc = try #require(read(DocumentFixture.subtraction.json.setting("/steps/takeTens/act/misses/slip", nil)).document)
+        let (p, v, g) = try make(doc, learnerSteps: .fading(visit: 2))
+        reach(p, v, 4)
+        let ten = (0..<5).map { box(g, "ten", $0) }
+        let heard = v.said.count
+        p.mark(.stroke([CGPoint(x: ten[0].minX - 10, y: ten[0].midY), CGPoint(x: ten[4].minX + 12, y: ten[0].midY)]))
+        #expect(p.note == nil && p.tally?.done == 4)
+        runOn(p, v, to: .paused(4))
+        #expect(said(v).dropFirst(heard) == ["The tens are crossed out."])
+    }
+
     // MARK: equal groups: taps, in any order
 
     /// A voice that keeps time by the player's clock (`EstimatedVoice`) finishes an instruction

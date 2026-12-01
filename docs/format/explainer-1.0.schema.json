@@ -3328,7 +3328,7 @@
               "misses": {
                 "propertyNames": {
                   "type": "string",
-                  "pattern": "^(?!(stroke|tooMany|order)$)."
+                  "pattern": "^(?!(stroke|tooMany|order|slip)$)."
                 }
               }
             }

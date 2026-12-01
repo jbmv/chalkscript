@@ -234,7 +234,7 @@ the others are optional, and a document without them is complete.
 Names of elements, steps, actions, parts, shots, layouts, parameters, `let` and `vars` match
 `^[a-z][A-Za-z0-9]{0,47}$`; entry names may have dots, as `do.trade`. Parameters, `let`, `vars`
 and elements share one namespace. Reserved: `and`, `or`, `not`, `true`, `false`, function names,
-and `i`, `index`, `n`, `x0`, `y0`, `left`, `areaW`, `areaH`. Steps and elements are maps; order comes from
+and `i`, `index`, `n`, `x0`, `y0`, `left`, `taken`, `areaW`, `areaH`. Steps and elements are maps; order comes from
 `sequence` and from `z`. Colour values are written only under `colours` (topic `colour`); elsewhere name a role (topic `elements`).
 
 The studio plays the watched part of a document, the steps of `sequence`, and, for a document
@@ -869,6 +869,12 @@ reference, section 15.2; the ones an act needs are these. For a drag, read the t
   line is shown and not said, it does not count toward offering Show me, and with no line the mark is
   ignored and the instruction is not repeated. Write a hint's line as a pointer to what to do ("Touch a
   group to count it."), not as a correction; leave it out where nothing should be shown.
+- A stroke that runs through the pieces it needs and slips a little way into one more is read as right: the
+  extra piece is not taken, and the kept stroke stops short of it (format reference, section 15.3). One that
+  goes right through one piece too many, or through two more, is still `tooMany`. `slip` is the line said
+  then, filled with `taken`, the number of pieces taken ("It looks like you meant to cross out {taken}.
+  Good."); without it nothing is said for the slip. The `mark` account says when a stroke is read as a slip,
+  and when it is not, with the lengths that decided it.
 - A target, with its `pad` for a tap, is at least 44 points across (topic `taps`), and the targets of
   a tap do not overlap. The reader says when they are not (topic `findings`, code `touch`).
 
@@ -962,7 +968,7 @@ disagree.
 - `misses` has a line for each of: a selection of another instance, `tap` (a touch that did not move), `nothing`
   (a touch that took hold of nothing and moved), `short` (let go well short of the right value, in the
   direction of increasing value, said as a hint and not counted as a miss) and `place` (any other value, which can
-  say where the handle points). `stroke`, `tooMany` and `order` are not misses of a drag.
+  say where the handle points). `stroke`, `tooMany`, `order` and `slip` are not misses of a drag.
 - Turn one hand at a time. Where one value moves two hands, give the learner the one that moves the other alone:
   the short hand while the long hand is not drawn, then the long hand while the short hand follows. A long hand
   is drawn the same at every multiple of 60 of `t`, so the places of rest of such a step that are 60 apart look

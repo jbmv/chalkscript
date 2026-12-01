@@ -138,7 +138,7 @@
       "act": {
         "input": "stroke", "targets": "whole(one + boxed)", "need": "bO", "many": true, "tally": "subtract", "keep": true, "ink": "subtract",
         "then": { "do": "cross", "dur": 0, "fade": 0.35 }, "done": "do.crossedOnes",
-        "misses": { "tap": "do.crossTappedOnes", "tooMany": "do.crossedTooMany", "whole(ten)": "do.crossedTen", "nothing": "do.crossMissedOnes" }
+        "misses": { "tap": "do.crossTappedOnes", "tooMany": "do.crossedTooMany", "slip": "do.crossedSlip", "whole(ten)": "do.crossedTen", "nothing": "do.crossMissedOnes" }
       }
     },
     "takeTens": {
@@ -150,7 +150,7 @@
       "act": {
         "input": "stroke", "targets": "whole(ten)", "need": "bT", "many": true, "tally": "subtract", "keep": true, "ink": "subtract",
         "then": { "do": "cross", "dur": 0, "fade": 0.35 }, "done": "do.crossedTens",
-        "misses": { "tap": "do.crossTappedTens", "tooMany": "do.crossedTooMany", "whole(one + boxed)": "do.crossedOne", "nothing": "do.crossMissedTens" }
+        "misses": { "tap": "do.crossTappedTens", "tooMany": "do.crossedTooMany", "slip": "do.crossedSlip", "whole(one + boxed)": "do.crossedOne", "nothing": "do.crossMissedTens" }
       }
     },
     "count": {
@@ -220,6 +220,7 @@
         "do.crossTappedOnes": "Draw a line across a one to cross it out.",
         "do.crossTappedTens": "Draw a line across a ten to cross it out.",
         "do.crossedTooMany": "That's more than we need. Cross out {left} more, one at a time.",
+        "do.crossedSlip": "It looks like you meant to cross out {taken}. Good.",
         "do.crossedTen": "We're crossing out ones now. Cross out a one.",
         "do.crossedOne": "We're crossing out tens now. Cross out a ten.",
         "do.crossMissedOnes": "Draw a line right across a one.",

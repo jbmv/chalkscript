@@ -165,7 +165,7 @@ The following are reserved and must not name a parameter, a `let`, a `vars` valu
 local: `and`, `or`, `not`, `true`, `false`, the function names of section 6.4 that the first draft
 of this version defined (`div`, `mod`, `min`, `max`, `abs`, `floor`, `round`, `str`, `first`,
 `last`, `slice`, `whole`, `start`, `end` and `split`) and `sqrt`, `atan2`, `asin` and `acos`, and
-the locals `i`, `index`, `x0`, `y0`, `left`, `areaW` and `areaH`. The local `n` is reserved in the first
+the locals `i`, `index`, `x0`, `y0`, `left`, `taken`, `areaW` and `areaH`. The local `n` is reserved in the first
 namespace; an `each` may define it (section 13.13). `sin` and `cos`, which were added after the
 first draft, are not reserved: a call always names a function and a bare name never does, so an
 element or a value may be named `sin`.
@@ -410,6 +410,7 @@ table below); then the parameters, `let` values (with the layout's replacements,
 | `x0`, `y0` | In a `move`'s `via`: the instance's position as the move begins (section 13.6). |
 | `n` | In a `forms` entry and in a phrase entry: the value it is filled with (section 14.3). |
 | `left` | In a `tooMany` miss line: how many right marks the step still needs. |
+| `taken` | In a `slip` line: how many targets the stroke takes, its slip left out (section 15.3). |
 | `areaW`, `areaH` | In a layout's `suits` and `size`: the width and height of the area the layout is chosen for (section 8.2). |
 
 ### 6.6 Evaluation and errors
@@ -1737,6 +1738,19 @@ least 0.6 times the target's shorter side, and the stroke reaches at least half 
 target's width or along half its height. When several targets qualify, the one the stroke runs
 through furthest is taken, and, with `many`, also those it runs through at least 0.3 times as far.
 
+*A slip of the hand.* A stroke that takes exactly one target more than the step still needs is read
+as taking the number it needs when the extra target is a slip: of the first and the last targets
+along the stroke (ordered by where the length inside each lies along it), the one it runs through
+less, and the stroke runs less than 0.75 times as far inside it as inside the one of the others it
+runs through least, each with its bounds grown by 4. A stroke that stops inside a piece runs at most
+about 0.8 times as far in it as in a piece it crosses, and one that leaves the piece's grown bounds
+runs as far, so a stroke that goes right through one target too many, or two or more, is not a slip
+and is the `tooMany` hint (section 15.4). The extra target is not taken, the mark is right, and a
+stroke kept with `keep` is kept as drawn up to where it enters the extra target's grown bounds, or
+from where it leaves them. The `slip` line (section 15.4), where the act gives one, is said and shown
+as the mark plays, filled with `taken`, the number of targets the stroke takes; without it nothing is
+said for the slip.
+
 ### 15.4 Misses
 
 The misses of a drag are section 15.9's.
@@ -1750,6 +1764,7 @@ The misses of a drag are section 15.9's.
 | `nothing` | A mark that takes no target and falls under no selection key. On an act whose input is `tap` it is a hint. |
 | `tooMany` | A stroke that takes more targets than the step still needs (`left`); it takes none. It is a hint. |
 | `order` | A mark on a target out of the order `order` asks for. |
+| `slip` | Not a miss: the line said for a stroke whose one target too many is a slip of the hand (section 15.3), filled with `taken`. |
 | any other key | A selection: a mark that would take one of its instances, such as a one where a ten is asked for. |
 
 A mark of the wrong kind is a `tap` miss or a `stroke` hint wherever it is made. A mark of the right
@@ -1887,8 +1902,8 @@ a mark or sound of failure. The kinds, in the order they are tried:
 A line is filled with the values as the viewer let go, so that `place` can say where the handle points.
 The handle stays where it was let go, so that the viewer goes on from there. A touch that is let go where
 it took hold, with no change of value, is ignored. A `misses` key selects a selection, as in section
-15.4, except `tap`, `nothing`, `short` and `place`, which are kinds of a drag; `stroke`, `tooMany` and
-`order` are not kinds of a drag and are a `schema` error in one. A selection must not select the
+15.4, except `tap`, `nothing`, `short` and `place`, which are kinds of a drag; `stroke`, `tooMany`,
+`order` and `slip` are not kinds of a drag and are a `schema` error in one. A selection must not select the
 handle (an `eval` error). After a second miss, a player offers to show the step, as section 15.4 says.
 
 *Show me.* Showing a step with a drag plays it as in the watched part from the current state: the `set`
