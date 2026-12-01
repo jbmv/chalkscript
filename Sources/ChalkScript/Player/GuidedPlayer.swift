@@ -193,10 +193,15 @@ public final class GuidedPlayer {
     /// its handle early (`GuidedStep.early`) waits for its instruction as any other does, so that the
     /// handle's announcements do not talk over it (EXP-14).
     @ObservationIgnored public var screenReaderOn: @MainActor () -> Bool = { false }
-    /// Called with a miss's line or a hint, as it appears, when a screen reader is on and the voice does not
-    /// say it, so that the screen reader does (EXP-14). The view posts the announcement.
+    /// Called with a miss's line, a hint, a line said when a step the learner does is done right, or the line said
+    /// when a What if? goal is met, as it appears, when a screen reader is on and the voice does not say it, so that
+    /// the screen reader does (EXP-14, EXP-15). The view posts the announcement.
     @ObservationIgnored public var announce: @MainActor (Line) -> Void = { _ in }
     @ObservationIgnored private let voiceIsAudible: Bool
+    /// The learner has just done a step right: the lines shown as the caption from then until the learner is asked to do
+    /// another step or acts on the controls (the step's `then` and `done` lines, and the watched steps after it) are announced
+    /// as they appear. A line said without being shown is a hint's, which `apply` announces.
+    @ObservationIgnored private var announcesCaptions = false
 
     private let lesson: any LessonEngine
     private let runner: MotionRunner
@@ -249,7 +254,11 @@ public final class GuidedPlayer {
         }
         self.caption = lesson.watch.intro(.watch)
         runner.reduceMotion = reduceMotion
-        runner.onCaption = { [weak self] line in self?.caption = line }
+        runner.onCaption = { [weak self] line in
+            guard let self else { return }
+            self.caption = line
+            if self.announcesCaptions { self.announceIfSilent(line) }
+        }
         startPart(.watch)
     }
 
@@ -489,6 +498,7 @@ public final class GuidedPlayer {
     /// learner does, starts its marks again. In What if?, says the goal again. During Why?, replays
     /// the step itself (EXP-16).
     public func again() {
+        announcesCaptions = false
         if whyShown, let k = currentStep {
             closeWhy()
             return replay(k)
@@ -515,6 +525,7 @@ public final class GuidedPlayer {
     public func showMe() {
         switch phase {
         case let .doing(k):
+            announcesCaptions = false
             shownSteps.insert(k)
             watchStep(k)
         case let .whatIf(g, false):
@@ -532,6 +543,7 @@ public final class GuidedPlayer {
     public func why() {
         guard whyOffered, case let .paused(k) = phase, let motion = lesson.why(k) else { return }
         token += 1
+        announcesCaptions = false
         savedCaption = caption
         whyShown = true
         whyPlaying = true
@@ -554,6 +566,7 @@ public final class GuidedPlayer {
     /// shown. The learner's own dots never call this (EXP-8).
     public func jump(toStep step: Int) {
         guard steps.indices.contains(step) else { return }
+        announcesCaptions = false
         if whyShown { closeWhy() }
         run(step)
     }
@@ -795,6 +808,7 @@ public final class GuidedPlayer {
 
     private func startPart(_ p: GuidedPart) {
         token += 1
+        announcesCaptions = false
         runner.stop()
         part = p
         lesson.reset(p)
@@ -869,6 +883,7 @@ public final class GuidedPlayer {
 
     private func childStep(_ k: Int) {
         token += 1
+        announcesCaptions = false
         runner.stop()
         resetStep()
         mainMotion = true
@@ -907,6 +922,10 @@ public final class GuidedPlayer {
     private func apply(_ r: AnyReaction, step k: Int, opening: Bool = false, then after: (@MainActor () -> Void)? = nil) {
         let my = token
         if r.interrupts { runner.silence() }
+        // What follows a right answer is shown as the caption, and a screen reader is told it when the voice does not say it.
+        var missed = false
+        if case .miss? = r.note { missed = true }
+        if !opening, !missed, r.finished || r.tally != nil { announcesCaptions = true }
         switch r.note {
         case nil: break
         case .clear: note = nil
@@ -951,6 +970,12 @@ public final class GuidedPlayer {
         } else {
             after?()
         }
+    }
+
+    /// Has the screen reader say `line`, a caption the voice does not say, as it appears (EXP-14, EXP-15).
+    private func announceIfSilent(_ line: Line) {
+        guard screenReaderOn(), !voiceIsAudible, !line.display.isEmpty || line.spoken != nil else { return }
+        announce(line)
     }
 
     private func complete(_ k: Int) {
@@ -1080,7 +1105,10 @@ public final class GuidedPlayer {
             self.runner.silence()
             // A goal with no line of its own says nothing here.
             let said = !met.display.isEmpty || met.spoken != nil
-            if said { self.caption = met }
+            if said {
+                self.caption = met
+                self.announceIfSilent(met)
+            }
             let done: @MainActor () -> Void = { [weak self] in
                 guard let self, self.token == my else { return }
                 self.goalReady = true

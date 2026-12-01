@@ -11,8 +11,10 @@
 # reaches the hand with Tab and moves and checks it with the arrow keys and Return. Each ends when
 # the step after the hand's has begun. Three more check the hand at a wrong hour, past the hour
 # asked and short of it, and read the line the miss or the hint puts under the caption, and at the
-# right hour, whose answer is written down and not judged. The Studio's lines are not spoken, so
-# that only VoiceOver can say them (EXP-14). What VoiceOver said is written to RUN/out/voiceover.txt.
+# right hour, whose answer is the line that follows it, the long hand's, which VoiceOver is
+# waited for to say. Every walk that sets the hand right waits for it. The Studio's lines are not
+# spoken, so that only VoiceOver can say them (EXP-14). What VoiceOver said after each key is
+# written to RUN/out/voiceover.txt.
 #
 # VoiceOver is first allowed to be controlled by AppleScript, as VoiceOver Utility's General pane
 # allows it: a user default and a file in /private/var/db/Accessibility, which needs sudo without
@@ -61,6 +63,20 @@ under() { vo 'return text under cursor of vo cursor'; }
 phrase() { vo 'return content of last phrase'; }
 # Records what VoiceOver's cursor is on and what it last said, after the action named.
 stop() { sleep 0.8; say "$1 | $(under) | $(phrase)"; }
+
+# The line that follows the hand set at the right hour is the long hand's, for the hour step has none
+# of its own: it plays after the hand's motion and a beat, so VoiceOver's last phrase is read each
+# second, for up to 20 seconds, until it says it. Records what it said last, after the action named.
+the_line_after_the_right_hour="This is the long hand"
+wait_for_the_line_after() {
+    local i
+    for i in {1..20}; do
+        [[ "$(phrase)" == *"$the_line_after_the_right_hour"* ]] && break
+        sleep 1
+    done
+    stop "$1"
+    [[ "$(phrase)" == *"$the_line_after_the_right_hour"* ]] || fail "$1: VoiceOver did not say the line after the right hour"
+}
 
 # Keys, as a person presses them. VO is Control-Option.
 key() { "$hands" key "$@"; }
@@ -134,6 +150,7 @@ if open_the_hour_step && to "the short hand"; then
     [[ "$(phrase)" == "pointing to the ${words[$((hour % 12 + 1))]}" ]] || fail "VO-Left did not bring the hand back to the $hour"
     vo_out; stop "VO-Shift-Up"
     vo_space; stop "VO-Space"
+    wait_for_the_line_after "The line after VO-Space"
     expect_the_step_ended
 fi
 
@@ -149,6 +166,7 @@ if open_the_hour_step; then
         for i in $(seq 1 "$hour"); do key 126; stop "Up Arrow"; done
         [[ "$(phrase)" == "pointing to the ${words[$((hour % 12 + 1))]}" ]] || fail "the Up Arrow did not bring the hand to the $hour"
         key 36; stop "Return"
+        wait_for_the_line_after "The line after Return"
         expect_the_step_ended
     else
         fail "Tab did not reach the hand"
@@ -175,6 +193,17 @@ check_the_hand_at() {
     [[ "$(phrase)" == *"$expected"* ]] || fail "$label: VoiceOver did not say \"$expected\""
 }
 
+# The hand set to the hour asked is let go there, and VoiceOver says the line that follows.
+check_the_hand_at_the_hour() {
+    say "== The right hour"
+    open_the_hour_step && to "the short hand" || return
+    vo_in; stop "VO-Shift-Down"
+    local i
+    for i in $(seq 1 "$1"); do vo_right; stop "VO-Right"; done
+    vo_space
+    wait_for_the_line_after "The line after VO-Space"
+}
+
 # The hour asked is read from the line, and the hand is then set to a wrong one. Past the hour the
 # line says where the hand points; short of it the line is a hint.
 say "== The hour asked"
@@ -194,8 +223,7 @@ if [ -n "$hour" ]; then
     else
         say "A hint, short of the hour asked: skipped, for the hour asked is the $hour"
     fi
-    # What the right hour is answered with is written to the log, and not judged.
-    check_the_hand_at "The right hour" "$hour" ""
+    check_the_hand_at_the_hour "$hour"
 else
     fail "the hour asked was not read"
 fi
