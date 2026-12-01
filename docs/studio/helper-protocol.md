@@ -487,8 +487,14 @@ The account's first lines say how the step meets the viewer: the step, the probl
 it asks for and its instruction; `need` and the number of targets, `pad`, `order` and `tally`; what it
 says as it opens; each target and its bounds as `x y width height` in the drawing's units; and each
 `misses` key. Then, for each mark: what it was, with the points used; whether it took the targets it
-names, missed as a kind of miss (`tap`, `stroke`, `nothing`, `tooMany`, `order` or the selection
-named) with the line the note says, or was ignored because it fell on a target already taken; for a mark
+names, missed as a kind of miss (`tap`, `nothing`, `order` or the selection named) with the line the
+note says, was a hint (`tooMany`, and on a tap act `stroke` and `nothing`; section 15.4 of the format
+reference) with the line the note shows and does not say, was ignored as such a hint because the act
+gives it no line, so that nothing is shown and the instruction is not repeated, or was ignored because
+it fell on a target already taken; a hint and a mark ignored as one say why they are not misses; for a
+stroke that runs through one target more than the step needs, the length it runs inside the target at an
+end of it that it runs through least and inside the least of the others, and whether that made the target
+a slip of the hand, which is not taken (section 15.3 of the format reference); for a mark
 that took nothing, the nearest target and what the mark lacked (its distance beyond `pad`, a stroke too
 short or not far enough across); for a mark that took a target, how long what it plays lasts, the lines
 said, and the elements the picture then draws differently; the tally; and whether the step is done.

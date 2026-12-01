@@ -71,6 +71,12 @@ public struct GuidedTrial: Sendable {
             case took([String])
             /// A miss of the kind the act's `misses` names, and the line said for it.
             case missed(kind: String, line: Line)
+            /// A mark that is not counted as a miss (`tooMany`, and on a tap act `stroke` and `nothing`), whose
+            /// line the act gives: it is shown and not said.
+            case hint(kind: String, line: Line)
+            /// A mark of such a kind whose line the act does not give: nothing is shown and the instruction is
+            /// not repeated.
+            case passedOver(kind: String)
             /// A mark on a target already taken, and on no other: nothing happens.
             case ignored
             /// The step was already done.
@@ -160,7 +166,11 @@ public struct GuidedTrial: Sendable {
             targets: act.targets.compactMap { t in act.bounds[t].map { Target(id: t.description, box: $0) } },
             need: act.need, many: act.many, order: act.order.map { $0.map(\.description) }, pad: act.pad, tally: act.tally,
             bind: act.bind,
-            misses: act.misses.map { Miss(key: $0.key, line: $0.line, instances: $0.instances?.map(\.description)) })
+            misses: act.misses.map {
+                // A line filled with a count is shown as it reads with the step's whole `need`.
+                let line = $0.line ?? ($0.key == "tooMany" ? act.tooMany[act.need] : $0.key == "slip" ? act.slip[act.need] : nil)
+                return Miss(key: $0.key, line: line, instances: $0.instances?.map(\.description))
+            })
         var trial = GuidedTrial(document: g, index: k, state: begun.state, opening: opening, finished: begun.finished)
         if act.input == .drag { trial.opening.drag = trial.openingOfDrag(act) }
         if whileSaying {
@@ -198,7 +208,10 @@ public struct GuidedTrial: Sendable {
         let before = state
         let reaction = g.read(mark, step: index, state)
         var kind: String?
-        if case let .miss(line) = GuidedDocument.reading(mark, Self.labelled(act), taken: record.taken) { kind = String(line.key.dropFirst()) }
+        switch GuidedDocument.reading(mark, Self.labelled(act), taken: record.taken) {
+        case let .miss(line), let .hint(line): kind = String(line.key.dropFirst())
+        default: break
+        }
         let after = reaction.state.record.steps[key]
         state = reaction.state
         if reaction.finished { finished = true }
@@ -208,10 +221,17 @@ public struct GuidedTrial: Sendable {
         var said = reaction.motion?.said ?? []
         if let now = after, now.marks.count > record.marks.count, let hit = now.marks.last {
             outcome = .took(hit.map(\.description))
-        } else if case let .miss(line) = reaction.note, let kind {
-            outcome = .missed(kind: kind, line: line)
-            said = [line]
+            because = Self.slipLines(mark, act, taken: record.taken)
+        } else if let kind {
+            switch reaction.note {
+            case let .miss(line)?:
+                outcome = .missed(kind: kind, line: line)
+                said = [line]
+            case let .hint(line)?: outcome = .hint(kind: kind, line: line)
+            default: outcome = .passedOver(kind: kind)
+            }
             because = Self.because(mark, act, taken: record.taken, kind: kind)
+            if kind == "tooMany" { because += Self.slipLines(mark, act, taken: record.taken) }
         }
         let changed: [String]
         if reaction.motion != nil {
@@ -289,6 +309,7 @@ public struct GuidedTrial: Sendable {
         var a = act
         a.instruction = named("instruction")
         a.tooMany = [:]
+        a.slip = [:]
         a.misses = act.misses.map {
             var m = $0
             m.line = named($0.key)
@@ -359,6 +380,22 @@ public struct GuidedTrial: Sendable {
             }
         }
         return out
+    }
+
+    /// What the geometry says of a stroke that runs through one target more than the step still needs: whether
+    /// that target is a slip of the hand, and the lengths that decide it (section 15.3).
+    static func slipLines(_ mark: Mark, _ act: ResolvedAct, taken: [DocumentInstance]) -> [String] {
+        guard act.many, case let .stroke(points) = mark else { return [] }
+        let open = act.targets.filter { !taken.contains($0) && act.bounds[$0] != nil }
+        let all = MarkGeometry.crossed(points, among: open.map { act.bounds[$0]! }).map { open[$0] }
+        guard all.count == act.need - taken.count + 1, let c = GuidedDocument.slipCandidate(points, all, act) else { return [] }
+        func n(_ x: CGFloat) -> String { Canonical.number((Double(x) * 10).rounded() / 10) }
+        let share = Canonical.number(Double(GuidedDocument.slipShare))
+        let measured = "the stroke runs \(n(c.inside)) units inside \(c.extra), the target at an end of it that it runs through least, and \(n(c.least)) inside the least of the others (bounds grown by 4)"
+        if GuidedDocument.slip(points, all, act) != nil {
+            return [measured + "; under \(share) as far, so \(c.extra) is a slip of the hand: it is not taken, and the stroke is kept as drawn up to it"]
+        }
+        return [measured + "; not under \(share) as far, so it is not a slip of the hand"]
     }
 
     /// Whether a mark falls on a piece as the engine reads it: a tap within `pad`, or a stroke that crosses it.

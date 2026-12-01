@@ -122,6 +122,8 @@ struct ResolvedAct: Sendable {
     var misses: [Miss]
     /// The `tooMany` line for each number of right marks still needed (`left`).
     var tooMany: [Int: Line]
+    /// The `slip` line for each number of targets a stroke takes once its slip is left out (`taken`).
+    var slip: [Int: Line] = [:]
     /// The camera's lead, which the player plays while it says the instruction.
     var lead: Double = 0
     /// What a drag asks; nil for the other inputs.
@@ -131,7 +133,7 @@ struct ResolvedAct: Sendable {
     var segments: [Double] = []
 
     /// The kinds of miss that are not selections (section 15.4).
-    static let missKinds: Set<String> = ["tap", "stroke", "nothing", "tooMany", "order"]
+    static let missKinds: Set<String> = ["tap", "stroke", "nothing", "tooMany", "order", "slip"]
     /// The kinds of miss of a drag that are not selections (section 15.9).
     static let dragMissKinds: Set<String> = ["tap", "nothing", "short", "place"]
 
@@ -181,6 +183,7 @@ extension Resolver {
         for t in targets { bounds[t] = try self.bounds(t) }
         var misses: [ResolvedAct.Miss] = []
         var tooMany: [Int: Line] = [:]
+        var slip: [Int: Line] = [:]
         for (key, v) in o["misses"]?.object?.entries ?? [] {
             let mp = DocumentPath.join(ap, "misses", key)
             guard let name = v.string else { continue }
@@ -190,6 +193,12 @@ extension Resolver {
                     locals.append(["left": .number(Double(left))])
                     defer { locals.removeLast() }
                     tooMany[left] = try fill(name, at: mp).line
+                }
+            } else if key == "slip" && input != .drag {
+                for taken in 1...max(1, need) {
+                    locals.append(["taken": .number(Double(taken))])
+                    defer { locals.removeLast() }
+                    slip[taken] = try fill(name, at: mp).line
                 }
             } else {
                 miss.line = try fill(name, at: mp).line
@@ -225,6 +234,7 @@ extension Resolver {
             pad: try number(ap + "/pad", default: input == .drag ? DragRule.defaultPad : 8, what: "pad"), interrupts: o["interrupts"] == .bool(true),
             begin: o["begin"]?.string, then: then, done: done, misses: misses, tooMany: tooMany)
         act.drag = drag
+        act.slip = slip
         return act
     }
 
@@ -743,7 +753,9 @@ public struct GuidedDocument: GuidedExplainer {
             return .ignored(state)
         case let .miss(line):
             return Reaction(state, note: .miss(line))
-        case let .took(hit):
+        case let .hint(line):
+            return Reaction(state, note: .hint(line))
+        case let .took(hit, trimmed):
             if record.marks.isEmpty, let bind = act.bind, let first = hit.first {
                 record.bind = StepRecord.Bind(name: bind, value: Double(first.index ?? 0))
             }
@@ -753,16 +765,23 @@ public struct GuidedDocument: GuidedExplainer {
             s.record.steps[key] = record
             var kept = false
             if act.keep, case let .stroke(points) = mark {
-                s.strokes.append(Kept(step: step, points: points, ink: act.ink))
+                s.strokes.append(Kept(step: step, points: trimmed ?? points, ink: act.ink))
                 kept = true
             }
             let e1 = played(s.record)
             guard let act1 = e1.resolved.steps[step].act else { return .ignored(state) }
             let from = time(e1, step, n)
             s.played = act1.segments.count
+            var motion = segment(e1, step, from: from, to: act1.segments.last ?? from, said: .afterStart, strokes: s.strokes)
+            var note = Note.clear
+            // A stroke read with its slip left out says, where the document gives the line, how many it took.
+            if trimmed != nil, let line = act.slip[hit.count] {
+                motion = Self.saying(line, in: motion)
+                note = .hint(line)
+            }
             return Reaction(
-                s, motion: segment(e1, step, from: from, to: act1.segments.last ?? from, said: .afterStart, strokes: s.strokes),
-                interrupts: act.interrupts, note: .clear, tally: tally(act1, record.taken.count), keepsStroke: kept, finished: record.done)
+                s, motion: motion, interrupts: act.interrupts, note: note, tally: tally(act1, record.taken.count), keepsStroke: kept,
+                finished: record.done)
         }
     }
 
@@ -1015,15 +1034,21 @@ public struct GuidedDocument: GuidedExplainer {
     enum Reading: Equatable {
         case ignored
         case miss(Line)
-        case took([DocumentInstance])
+        /// Shown and not said, and not counted as a miss (section 15.4).
+        case hint(Line)
+        /// The instances taken, and for a stroke that slipped into one more (`slip`), the stroke without it.
+        case took([DocumentInstance], trimmed: [CGPoint]? = nil)
     }
 
     /// What `mark` does on a step whose targets in `taken` have been taken (sections 15.3 and 15.4).
     static func reading(_ mark: Mark, _ act: ResolvedAct, taken: [DocumentInstance]) -> Reading {
         func line(_ key: String) -> Line { act.misses.first { $0.key == key }?.line ?? act.instruction }
+        // A mark that is not an answer: its line is a hint, and with no line the mark is ignored.
+        func hint(_ line: Line?) -> Reading { line.map(Reading.hint) ?? .ignored }
+        func own(_ key: String) -> Line? { act.misses.first { $0.key == key }?.line }
         switch (mark, act.input) {
         case (.tap, .stroke): return .miss(line("tap"))
-        case (.stroke, .tap): return .miss(line("stroke"))
+        case (.stroke, .tap): return hint(own("stroke"))
         default: break
         }
         // The instances of `among` the mark takes: for a stroke, the one it runs through furthest
@@ -1041,7 +1066,12 @@ public struct GuidedDocument: GuidedExplainer {
                 return act.many ? crossed : Array(crossed.prefix(1))
             }
         }
-        let hit = takes(act.targets.filter { !taken.contains($0) })
+        var hit = takes(act.targets.filter { !taken.contains($0) })
+        var trimmed: [CGPoint]?
+        if case let .stroke(points) = mark, hit.count == act.need - taken.count + 1, let s = slip(points, hit, act) {
+            hit.removeAll { $0 == s.extra }
+            trimmed = s.trimmed
+        }
         if !hit.isEmpty {
             var have = Set(taken)
             for h in hit {
@@ -1052,15 +1082,91 @@ public struct GuidedDocument: GuidedExplainer {
                 have.insert(h)
             }
             let left = act.need - taken.count
-            if hit.count > left { return .miss(act.tooMany[left] ?? line("tooMany")) }
-            return .took(hit)
+            if hit.count > left { return hint(act.tooMany[left] ?? own("tooMany")) }
+            return .took(hit, trimmed: trimmed)
         }
         if !takes(taken).isEmpty { return .ignored }
         for miss in act.misses {
             guard let instances = miss.instances, !takes(instances).isEmpty else { continue }
             return .miss(miss.line ?? act.instruction)
         }
-        return .miss(line("nothing"))
+        return act.input == .tap ? hint(own("nothing")) : .miss(line("nothing"))
+    }
+
+    // MARK: a slip of the hand (section 15.3)
+
+    /// How far a stroke may run inside the one target too many, as a share of how far it runs inside the
+    /// one of the others it runs through least, for the target to be a slip of the hand. A stroke that
+    /// stops inside a piece runs at most about 0.8 as far in it as through a piece it crosses, with the
+    /// margin of 4 round each; one that leaves the piece runs 1 as far.
+    static let slipShare: CGFloat = 0.75
+
+    /// The target a stroke that takes one more than the step still needs ran into by a slip of the hand,
+    /// and the stroke drawn up to where it entered that target's bounds grown by 4 (or from where it left
+    /// them): the first or the last target along the stroke, which it runs through least of those two,
+    /// and less than `slipShare` as far as through the least of the others. Nil where it is not a slip.
+    static func slip(_ points: [CGPoint], _ hit: [DocumentInstance], _ act: ResolvedAct) -> (extra: DocumentInstance, trimmed: [CGPoint])? {
+        guard let c = slipCandidate(points, hit, act), c.inside < slipShare * c.least, c.trimmed.count >= 2 else { return nil }
+        return (c.extra, c.trimmed)
+    }
+
+    /// The end target of `hit` that a stroke runs through least, how far it runs inside it and inside the
+    /// least of the others, and the stroke without it, whether or not that is a slip.
+    static func slipCandidate(_ points: [CGPoint], _ hit: [DocumentInstance], _ act: ResolvedAct)
+        -> (extra: DocumentInstance, inside: CGFloat, least: CGFloat, trimmed: [CGPoint])?
+    {
+        let rects = hit.compactMap { act.bounds[$0]?.insetBy(dx: -4, dy: -4) }
+        guard rects.count == hit.count, hit.count >= 2 else { return nil }
+        let inside = rects.map { r in zip(points, points.dropFirst()).reduce(CGFloat(0)) { $0 + MarkGeometry.lengthInside($1.0, $1.1, r) } }
+        let along = rects.map { middleAlong(points, $0) }
+        let order = hit.indices.sorted { along[$0] < along[$1] }
+        guard let first = order.first, let last = order.last else { return nil }
+        let e = inside[last] <= inside[first] ? last : first
+        guard let least = hit.indices.filter({ $0 != e }).map({ inside[$0] }).min() else { return nil }
+        let trimmed = e == last ? cut(points, before: rects[e]) : Array(cut(points.reversed(), before: rects[e]).reversed())
+        return (hit[e], inside[e], least, trimmed)
+    }
+
+    /// The parameters along the segment from `a` to `b` between which it lies inside `r`.
+    static func clip(_ a: CGPoint, _ b: CGPoint, _ r: CGRect) -> (CGFloat, CGFloat)? {
+        var t0: CGFloat = 0
+        var t1: CGFloat = 1
+        let dx = b.x - a.x, dy = b.y - a.y
+        for (p, q) in [(-dx, a.x - r.minX), (dx, r.maxX - a.x), (-dy, a.y - r.minY), (dy, r.maxY - a.y)] {
+            if p == 0 {
+                if q < 0 { return nil }
+                continue
+            }
+            let t = q / p
+            if p < 0 { t0 = max(t0, t) } else { t1 = min(t1, t) }
+        }
+        return t0 < t1 ? (t0, t1) : nil
+    }
+
+    /// How far along the stroke, on average, the part of it inside `r` lies.
+    static func middleAlong(_ points: [CGPoint], _ r: CGRect) -> CGFloat {
+        var s: CGFloat = 0
+        var weighted: CGFloat = 0
+        var total: CGFloat = 0
+        for (a, b) in zip(points, points.dropFirst()) {
+            let length = hypot(b.x - a.x, b.y - a.y)
+            if let (t0, t1) = clip(a, b, r) {
+                let l = (t1 - t0) * length
+                weighted += (s + (t0 + t1) / 2 * length) * l
+                total += l
+            }
+            s += length
+        }
+        return total > 0 ? weighted / total : s
+    }
+
+    /// The stroke up to where it first enters `r`.
+    static func cut(_ points: [CGPoint], before r: CGRect) -> [CGPoint] {
+        for (i, (a, b)) in zip(points, points.dropFirst()).enumerated() {
+            guard let (t0, _) = clip(a, b, r) else { continue }
+            return Array(points[...i]) + [CGPoint(x: a.x + (b.x - a.x) * t0, y: a.y + (b.y - a.y) * t0)]
+        }
+        return points
     }
 
     /// The marks of a viewer whose marks are all right, one target each: in the order `order` asks

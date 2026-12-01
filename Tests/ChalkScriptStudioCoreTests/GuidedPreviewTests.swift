@@ -130,7 +130,8 @@ struct GuidedPreviewTests {
         #expect(taken.state.record != state.record)
         let missed = shaped.read(.tap(CGPoint(x: target.midX, y: target.midY)), step: step, state)
         #expect(missed.state.record == state.record)
-        if case .miss = missed.note {} else { Issue.record("a tap in the margin above the group was not a miss") }
+        // A tap act's tap that takes nothing is a hint (section 15.4 of the format's reference).
+        if case .hint = missed.note {} else { Issue.record("a tap in the margin above the group was not read as taking nothing") }
     }
 
     /// A drag step of the clock offers its handle to a screen reader through the wrapper, as the
