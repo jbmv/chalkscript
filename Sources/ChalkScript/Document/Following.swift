@@ -288,7 +288,8 @@ struct FollowAnalysis: Sendable {
         return out
     }
 
-    /// The vars values named by the `set` actions with `value` in the steps of the watched part.
+    /// The vars values named by the `set` actions with `value` in the steps of the watched part and in What if?'s
+    /// actions, by a drag act, and by What if?'s `bind`.
     static func changing(in root: JSONObject) -> Set<String> {
         var out = Set<String>()
         func visit(_ actions: JSONValue?) {
@@ -302,6 +303,9 @@ struct FollowAnalysis: Sendable {
             // A drag in do it with me changes the value it names (section 15.2).
             if step["act"]?["input"] == .string("drag"), case let .string(name)? = step["act"]?["value"] { out.insert(name) }
         }
+        // What if? changes the value it binds by its drag, and what its opening sets (section 15.6).
+        visit(root["whatIf"]?["actions"])
+        if case let .string(name)? = root["whatIf"]?["bind"] { out.insert(name) }
         return out
     }
 
@@ -623,19 +627,47 @@ enum DragRule {
         abs(reduce(a, lo: lo, hi: hi, wrap: wrap) - reduce(b, lo: lo, hi: hi, wrap: wrap)) < 1e-9
     }
 
-    /// The value nearest `value` at which the point `at(_:)` is nearest `finger`, found by walking from
-    /// `value` downhill in distance, the step doubling while the distance falls and halving to refine
+    /// Where a touch took hold of a handle, kept as a place relative to the handle so that it moves with it
+    /// (section 15.9, 1).
+    struct Kept: Equatable, Sendable {
+        /// From the grabbed point to the touch, as the handle was taken.
+        var offset: CGVector
+        /// The point the handle turns about, where it turns about one fixed point. The offset then turns with the handle.
+        var pivot: CGPoint?
+        /// The grabbed point as the handle was taken.
+        var taken: CGPoint
+
+        init(touch: CGPoint, grabbed: CGPoint, pivot: CGPoint?) {
+            offset = CGVector(dx: touch.x - grabbed.x, dy: touch.y - grabbed.y)
+            self.pivot = pivot
+            taken = grabbed
+        }
+
+        /// Where the finger is when the grabbed point is at `p`. A handle that turns about a pivot carries the offset
+        /// round with it by the angle the grabbed point has turned; any other handle carries it unturned.
+        func finger(at p: CGPoint) -> CGPoint {
+            guard let pivot else { return CGPoint(x: p.x + offset.dx, y: p.y + offset.dy) }
+            let turned = atan2(p.y - pivot.y, p.x - pivot.x) - atan2(taken.y - pivot.y, taken.x - pivot.x)
+            let (c, s) = (cos(turned), sin(turned))
+            return CGPoint(x: p.x + offset.dx * c - offset.dy * s, y: p.y + offset.dx * s + offset.dy * c)
+        }
+    }
+
+    /// The value nearest `value` at which the point `at(_:)` is where `kept` puts it for `finger`, found by walking
+    /// from `value` downhill in distance, the step doubling while the distance falls and halving to refine
     /// (section 15.9, 2). Walking from where the handle is, and not taking the best value anywhere, keeps the
     /// reading continuous: a hand drawn the same at two values is followed from the one it is at. With
-    /// `wrap` the value goes on past the ends of the range (take it into the range with `reduce`).
+    /// `wrap` the value goes on past the ends of the range (take it into the range with `reduce`). Without `kept`
+    /// the point is brought to the finger itself.
     static func follow(
-        from value: Double, to finger: CGPoint, lo: Double, hi: Double, wrap: Bool, point: (Double) -> CGPoint?
+        from value: Double, to finger: CGPoint, holding kept: Kept? = nil, lo: Double, hi: Double, wrap: Bool, point: (Double) -> CGPoint?
     ) -> Double {
         let span = hi - lo
         func clamp(_ v: Double) -> Double { wrap ? v : min(hi, max(lo, v)) }
         func cost(_ v: Double) -> Double {
             guard let p = point(reduce(v, lo: lo, hi: hi, wrap: wrap)) else { return .infinity }
-            return hypot(p.x - finger.x, p.y - finger.y)
+            let held = kept?.finger(at: p) ?? p
+            return hypot(held.x - finger.x, held.y - finger.y)
         }
         var v = clamp(value)
         var c = cost(v)

@@ -481,7 +481,10 @@ struct DocumentDragTests {
         p.touchBegan(at: CGPoint(x: 462, y: 290))
         p.touchMoved(to: at(15, 110))
         p.touchMoved(to: at(30, 110))
-        #expect(close(angle(p, "hourHand"), 30, by: 2), "taken from beside the hand, it follows the finger: \(angle(p, "hourHand"))")
+        // The touch is 22 units beside the hand's middle line, 11.3 degrees round at 110 units out. The hand keeps that
+        // angle to the finger as the finger moves, so the finger at 30 degrees leaves the hand at 18.7.
+        let taken = atan2(22.0, 110.0) * 180 / .pi
+        #expect(close(angle(p, "hourHand"), 30 - taken, by: 2), "taken from beside the hand, it keeps its angle to the finger: \(angle(p, "hourHand"))")
         p.touchEnded(at: at(30, 110))
         settle(p, v)
         // 30 beyond is not.
@@ -495,13 +498,37 @@ struct DocumentDragTests {
         #expect(q.note?.display == "Put your finger on the short hand, and slide it round.")
     }
 
+    @Test func aTurningHandleTakenOffItsMiddleLineDoesNotJumpAndDoesNotDriftOverAHalfTurn() throws {
+        let (p, v) = try make()
+        reach(p, v, 3)
+        // 22 units beside the hand's middle line, 110 units up: the hand is at 0 degrees and the touch at 11.3.
+        let touch = CGPoint(x: 462, y: 290)
+        let radius = hypot(22.0, 110.0)
+        let taken = atan2(22.0, 110.0) * 180 / .pi
+        p.touchBegan(at: touch)
+        // The first move brings nothing to the finger: a finger that has hardly moved leaves the hand where it was.
+        p.touchMoved(to: CGPoint(x: touch.x + 0.3, y: touch.y))
+        #expect(close(angle(p, "hourHand"), 0, by: 0.5), "after the first move the hand is at \(angle(p, "hourHand"))")
+        // Half a turn on, the hand has turned as far as the finger and has kept its angle to it.
+        var worst = 0.0
+        for k in 1...30 {
+            let degrees = taken + Double(k) * 6
+            p.touchMoved(to: at(degrees, radius))
+            var d = abs(angle(p, "hourHand") - Double(k) * 6)
+            if d > 180 { d = 360 - d }
+            worst = max(worst, d)
+        }
+        #expect(worst < 1, "the hand drifts \(worst) degrees from the finger's turn over a half turn")
+    }
+
     @Test func whereTwoHandsAreNearTheHandleWinsEvenWhenTheOtherIsNearerTheTouch() throws {
         // At half past 1 the hands start 30 degrees apart. A touch 60 units out, 17 degrees round, is within pad of
         // both hands and nearer the short one, which is not the hand to turn.
         let (p, v) = try make(problem: DocumentFixture.values(("hour", 1), ("minute", 30)))
         toTheLongHand(p, v, hourAt: 30)
         #expect(close(angle(p, "hourHand"), 30) && close(angle(p, "minuteHand"), 0))
-        drag(p, from: 17, to: 180, radius: 60)
+        // The hand keeps its angle to the finger, 17 degrees, so the finger goes to 197 to leave it at 180.
+        drag(p, from: 17, to: 197, radius: 60)
         runOn(p, v, to: .paused(5))
         #expect(close(angle(p, "minuteHand"), 180) && close(angle(p, "hourHand"), 45), "\(angle(p, "minuteHand")), \(angle(p, "hourHand"))")
         #expect(p.note == nil, "no miss was said")
