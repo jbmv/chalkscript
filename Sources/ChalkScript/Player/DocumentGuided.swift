@@ -743,6 +743,8 @@ public struct GuidedDocument: GuidedExplainer {
             return .ignored(state)
         case let .miss(line):
             return Reaction(state, note: .miss(line))
+        case let .hint(line):
+            return Reaction(state, note: .hint(line))
         case let .took(hit):
             if record.marks.isEmpty, let bind = act.bind, let first = hit.first {
                 record.bind = StepRecord.Bind(name: bind, value: Double(first.index ?? 0))
@@ -1015,15 +1017,20 @@ public struct GuidedDocument: GuidedExplainer {
     enum Reading: Equatable {
         case ignored
         case miss(Line)
+        /// Shown and not said, and not counted as a miss (section 15.4).
+        case hint(Line)
         case took([DocumentInstance])
     }
 
     /// What `mark` does on a step whose targets in `taken` have been taken (sections 15.3 and 15.4).
     static func reading(_ mark: Mark, _ act: ResolvedAct, taken: [DocumentInstance]) -> Reading {
         func line(_ key: String) -> Line { act.misses.first { $0.key == key }?.line ?? act.instruction }
+        // A mark that is not an answer: its line is a hint, and with no line the mark is ignored.
+        func hint(_ line: Line?) -> Reading { line.map(Reading.hint) ?? .ignored }
+        func own(_ key: String) -> Line? { act.misses.first { $0.key == key }?.line }
         switch (mark, act.input) {
         case (.tap, .stroke): return .miss(line("tap"))
-        case (.stroke, .tap): return .miss(line("stroke"))
+        case (.stroke, .tap): return hint(own("stroke"))
         default: break
         }
         // The instances of `among` the mark takes: for a stroke, the one it runs through furthest
@@ -1052,7 +1059,7 @@ public struct GuidedDocument: GuidedExplainer {
                 have.insert(h)
             }
             let left = act.need - taken.count
-            if hit.count > left { return .miss(act.tooMany[left] ?? line("tooMany")) }
+            if hit.count > left { return hint(act.tooMany[left] ?? own("tooMany")) }
             return .took(hit)
         }
         if !takes(taken).isEmpty { return .ignored }
@@ -1060,7 +1067,7 @@ public struct GuidedDocument: GuidedExplainer {
             guard let instances = miss.instances, !takes(instances).isEmpty else { continue }
             return .miss(miss.line ?? act.instruction)
         }
-        return .miss(line("nothing"))
+        return act.input == .tap ? hint(own("nothing")) : .miss(line("nothing"))
     }
 
     /// The marks of a viewer whose marks are all right, one target each: in the order `order` asks

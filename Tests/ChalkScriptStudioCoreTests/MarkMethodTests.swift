@@ -47,6 +47,23 @@ struct MarkMethodTests {
         #expect(r["done"]?.bool == false)
     }
 
+    @Test func aHintAndAnIgnoredMarkAreNamedAsSuchWithWhy() throws {
+        let project = try TemporaryProject()
+        let model = try openModel(project)
+        let tens = try #require(try mark(model, #"""
+            {"doc":"subtraction","step":"takeTens","problem":{"a":54,"b":26},"fading":2,
+             "marks":[{"stroke":["ten[0]","ten[1]","ten[2]"]}]}
+            """#).result?["text"]?.string)
+        #expect(tens.contains("  a hint 'tooMany', not counted as a miss (the stroke takes more targets than the step still needs, and takes none); the note shows \""), "\(tens)")
+        #expect(tens.contains("which is not said; 0 of 2 taken"), "\(tens)")
+        let count = try #require(try mark(model, #"""
+            {"doc":"subtraction","step":"count","problem":{"a":54,"b":26},"fading":1,
+             "marks":[{"tap":[-100,-100]},{"stroke":"cten[0]"}]}
+            """#).result?["text"]?.string)
+        #expect(count.contains("  ignored as 'nothing', not counted as a miss (a tap that takes nothing where a tap is asked for); the act gives no 'nothing' line, so nothing is shown and the instruction is not repeated; 0 of "), "\(count)")
+        #expect(count.contains("  ignored as 'stroke', not counted as a miss (a stroke where a tap is asked for)"), "\(count)")
+    }
+
     @Test func fadingAtAVisitChoosesWhatTheViewerDoesBeforeTheStep() throws {
         let project = try TemporaryProject()
         let model = try openModel(project)

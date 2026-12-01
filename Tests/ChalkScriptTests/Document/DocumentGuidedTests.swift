@@ -157,9 +157,11 @@ struct DocumentGuidedTests {
         let heard = v.said.count
         p.mark(across(one[0]))
         #expect(p.tally?.done == 5 && v.said.count == heard, "a mark on a target already taken is ignored")
+        let misses = p.misses
         p.mark(down(boxed[0], boxed[2], boxed[4]))
-        #expect(p.note?.display == "That's more than we need. Cross out 2 more, one at a time. Or tap Show me.")
+        #expect(p.note?.display == "That's more than we need. Cross out 2 more, one at a time.")
         #expect(p.tally?.done == 5, "a stroke that takes too many takes none")
+        #expect(p.misses == misses && v.said.count == heard, "a stroke that takes too many is a hint: shown, not said, not counted")
         play(p, v)
         p.mark(down(ten[1]))
         #expect(p.note?.display == "We're crossing out ones now. Cross out a one. Or tap Show me.")
@@ -214,9 +216,8 @@ struct DocumentGuidedTests {
         let (p, v, g) = try make(learnerSteps: .fading(visit: 1))
         reach(p, v, 5)
         let cone = box(g, "cone", 0)
-        p.mark(.stroke([CGPoint(x: cone.minX, y: cone.midY), CGPoint(x: cone.maxX + 40, y: cone.midY)]))
-        // A stroke where a tap is asked, with no line for it: the instruction is said again.
-        #expect(p.note?.display == "Let's count what's left. Touch each piece, tens first." && !p.showMeUrged)
+        p.mark(.tap(middle(cone)))
+        #expect(p.note?.display == "Count the tens first." && !p.showMeUrged)
         play(p, v)
         p.mark(.tap(middle(cone)))
         #expect(p.note?.display == "Count the tens first. Or tap Show me." && p.showMeUrged)
@@ -250,6 +251,36 @@ struct DocumentGuidedTests {
         runOn(p, v, to: .paused(2))
         guard case let .arrow(points, _, _)? = p.scene.element("arrow")?.kind else { Issue.record("no arrow"); return }
         #expect(abs(points[0].x - ten.midX) < 0.5)
+    }
+
+    /// On a tap act, a tap that takes nothing and a stroke are not misses; the count act gives no line for
+    /// either, so nothing is shown and the instruction is not said again (section 15.4).
+    @Test func onATapActATapOnNothingAndAStrokeWithNoLineAreIgnored() throws {
+        let (p, v, g) = try make(learnerSteps: .fading(visit: 1))
+        reach(p, v, 5)
+        let cten = box(g, "cten", 0)
+        let heard = v.said.count
+        p.mark(.tap(CGPoint(x: cten.minX - 120, y: cten.midY)))
+        #expect(p.note == nil && p.misses == 0 && v.said.count == heard)
+        p.mark(across(cten))
+        #expect(p.note == nil && p.misses == 0 && !p.showMeUrged && v.said.count == heard)
+        #expect(p.ink.allSatisfy { $0.fadingSince != nil }, "the stroke fades")
+        p.mark(.tap(middle(cten)))
+        #expect(said(v).last == "10")
+    }
+
+    /// A stroke that takes too many, on an act with no `tooMany` line, shows nothing and is not counted.
+    @Test func aStrokeThatTakesTooManyWithNoLineShowsNothing() throws {
+        let doc = try #require(read(DocumentFixture.subtraction.json.setting("/steps/takeTens/act/misses/tooMany", nil)).document)
+        let (p, v, g) = try make(doc, learnerSteps: .fading(visit: 2))
+        reach(p, v, 4)
+        let ten = (0..<5).map { box(g, "ten", $0) }
+        let heard = v.said.count
+        p.mark(across(ten[0], ten[1], ten[2], ten[3], ten[4]))
+        #expect(p.note == nil && p.misses == 0 && p.tally?.done == 0 && v.said.count == heard)
+        p.mark(across(ten[0], ten[1], ten[2], ten[3]))
+        runOn(p, v, to: .paused(4))
+        #expect(said(v).last == "The tens are crossed out.")
     }
 
     // MARK: equal groups: taps, in any order
@@ -303,12 +334,14 @@ struct DocumentGuidedTests {
         reach(p, v, 2)
         #expect(p.caption.display == "Touch each group to count on \(b).")
         let ring = (0..<a).map { box(g, "ring", $0) }
+        // A stroke, and a tap outside every ring by more than its pad of 12, are hints on a tap act: shown and
+        // not said, and not counted, so Show me is not urged (section 15.4).
+        let heardFirst = v.said.count
         p.mark(across(ring[0]))
-        #expect(p.note?.display == "Touch a group to count it.")
+        #expect(p.note?.display == "Touch a group to count it." && p.misses == 0 && v.said.count == heardFirst)
         play(p, v)
-        // Outside every ring by more than its pad of 12.
         p.mark(.tap(CGPoint(x: ring[0].minX - 14, y: ring[0].midY)))
-        #expect(p.note?.display == "Touch a group to count it. Or tap Show me.")
+        #expect(p.note?.display == "Touch a group to count it." && p.misses == 0 && !p.showMeUrged && v.said.count == heardFirst)
         play(p, v)
         // Within the pad of the last ring: taken, and counted as the first group.
         p.mark(.tap(CGPoint(x: ring[a - 1].maxX + 10, y: ring[a - 1].midY)))

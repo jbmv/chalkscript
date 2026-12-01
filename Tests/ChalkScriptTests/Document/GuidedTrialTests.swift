@@ -17,6 +17,8 @@ struct GuidedTrialTests {
         switch outcome {
         case let .took(ids): "took \(ids.joined(separator: ","))"
         case let .missed(kind, _): "missed \(kind)"
+        case let .hint(kind, _): "hint \(kind)"
+        case let .passedOver(kind): "passed over \(kind)"
         case .ignored: "ignored"
         case .closed: "closed"
         }
@@ -103,13 +105,27 @@ struct GuidedTrialTests {
         #expect(name(slant.outcome) == "missed nothing")
     }
 
-    @Test func aTapOutsideThePadSaysHowFarOutside() throws {
+    @Test func aTapOutsideThePadIsPassedOverAndSaysHowFarOutside() throws {
         var t = try open("count", learnerSteps: .fading(visit: 1))
         let cten = try #require(t.opening.targets.first { $0.id.hasPrefix("cten") })
         let out = CGPoint(x: cten.box.minX - t.opening.pad - 30, y: cten.box.midY)
+        // A tap that takes nothing on a tap act is not a miss, and the count act gives it no line.
         let made = try t.make(.tap(out))
-        #expect(name(made.outcome) == "missed nothing")
+        #expect(name(made.outcome) == "passed over nothing" && made.said.isEmpty)
         #expect(made.because.contains { $0.contains("outside its pad of \(Canonical.number(t.opening.pad)) by 30") }, "\(made.because)")
+        let stroke = try t.make(.strokeOn([cten.id]))
+        #expect(name(stroke.outcome) == "passed over stroke" && stroke.said.isEmpty && stroke.takenInAll == 0)
+    }
+
+    @Test func onATapActWithLinesATapOnNothingAndAStrokeAreHints() throws {
+        let problem = DocumentFixture.values(("a", 3), ("b", 4))
+        var t = try GuidedTrial.open(document: DocumentFixture.equalGroups, problem: problem, step: "skip")
+        let ring = try #require(t.opening.targets.first)
+        let stroke = try t.make(.strokeOn([ring.id]))
+        guard case let .hint(kind, line) = stroke.outcome else { Issue.record("\(stroke.outcome)"); return }
+        #expect(kind == "stroke" && line.display == "Touch a group to count it." && stroke.said.isEmpty)
+        let nothing = try t.make(.tap(CGPoint(x: ring.box.minX - t.opening.pad - 2, y: ring.box.midY)))
+        #expect(name(nothing.outcome) == "hint nothing" && nothing.said.isEmpty && nothing.takenInAll == 0)
     }
 
     @Test func aTargetOutOfOrderIsTheOrderMissAndNamesWhatComesFirst() throws {
@@ -129,12 +145,12 @@ struct GuidedTrialTests {
         #expect(last?.finished == true && t.finished && last?.said.isEmpty == false)
     }
 
-    @Test func aStrokeThatTakesMoreThanTheStepNeedsIsTheTooManyMiss() throws {
+    @Test func aStrokeThatTakesMoreThanTheStepNeedsIsTheTooManyHint() throws {
         var t = try open("takeTens", learnerSteps: .fading(visit: 2))
         #expect(t.opening.need == 2 && t.opening.many)
         let all = t.opening.targets.map(\.id)
         let made = try t.make(.strokeOn(all))
-        #expect(name(made.outcome) == "missed tooMany", "\(name(made.outcome))")
+        #expect(name(made.outcome) == "hint tooMany" && made.said.isEmpty, "\(name(made.outcome))")
         #expect(made.because.first?.contains("the step needs 2 more") == true, "\(made.because)")
         // Two at a time take the step's two.
         let two = try t.make(.strokeOn(Array(all.prefix(2))))

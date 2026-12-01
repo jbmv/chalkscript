@@ -865,6 +865,10 @@ reference, section 15.2; the ones an act needs are these. For a drag, read the t
   for a stroke that takes more than the step needs (`left` is how many it still needs), `order`, and
   a selection for a mark on the instances it holds, such as a one where a ten is asked for. A selection
   must not hold a target. A miss with no line repeats the instruction.
+- Some of these are hints and not misses: `tooMany`, and on a tap act `stroke` and `nothing`. A hint's
+  line is shown and not said, it does not count toward offering Show me, and with no line the mark is
+  ignored and the instruction is not repeated. Write a hint's line as a pointer to what to do ("Touch a
+  group to count it."), not as a correction; leave it out where nothing should be shown.
 - A target, with its `pad` for a tap, is at least 44 points across (topic `taps`), and the targets of
   a tap do not overlap. The reader says when they are not (topic `findings`, code `touch`).
 
@@ -876,7 +880,9 @@ and answers in text:
   instruction, `need`, each target with its box (`x y width height` in the drawing's units, the same
   units as `show`'s `bounds`), and each `misses` key.
 - For each mark: `took` the targets it names, or `missed as '<kind>'` with the line the note says, or
-  `ignored` for a mark on a target already taken. A mark that took nothing says which target is nearest
+  `a hint '<kind>'` with the line the note shows unsaid, or `ignored as '<kind>'` for a hint whose line
+  the act does not give, or `ignored` for a mark on a target already taken; a hint and an ignored mark
+  say why they are not counted as misses. A mark that took nothing says which target is nearest
   and why it was not taken: how far outside `pad` a tap was, or that a stroke ran too short inside the
   target or did not reach far enough across. A mark that took a target says how long what it plays
   lasts, the lines it says, the elements the picture then draws differently, the tally and whether the

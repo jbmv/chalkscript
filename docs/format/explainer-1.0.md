@@ -1746,19 +1746,25 @@ The misses of a drag are section 15.9's.
 | Key | The mark |
 |---|---|
 | `tap` | A tap where a stroke is asked for. |
-| `stroke` | A stroke where a tap is asked for. |
-| `nothing` | A mark that takes no target and falls under no selection key. |
-| `tooMany` | A stroke that takes more targets than the step still needs (`left`); it takes none. |
+| `stroke` | A stroke where a tap is asked for. It is a hint (below). |
+| `nothing` | A mark that takes no target and falls under no selection key. On an act whose input is `tap` it is a hint. |
+| `tooMany` | A stroke that takes more targets than the step still needs (`left`); it takes none. It is a hint. |
 | `order` | A mark on a target out of the order `order` asks for. |
 | any other key | A selection: a mark that would take one of its instances, such as a one where a ten is asked for. |
 
-A mark of the wrong kind is a `tap` or `stroke` miss wherever it is made. A mark of the right kind
-that takes a target is an `order` miss if it breaks `order`, a `tooMany` miss if it takes more than
-the step still needs, and otherwise right. A mark that takes no target, and is not on one already
+A mark of the wrong kind is a `tap` miss or a `stroke` hint wherever it is made. A mark of the right
+kind that takes a target is an `order` miss if it breaks `order`, a `tooMany` hint if it takes more
+than the step still needs, and otherwise right. A mark that takes no target, and is not on one already
 taken, is tried against the selection keys, in the document's order, before it is `nothing`; they
 must select disjoint instances. A miss with no line repeats the instruction. A miss is never met
 with a sound or mark of failure; after a second miss on a step, a player offers to show the step,
 and showing it plays it as in the watched part.
+
+A *hint* is a mark that is not taken as an answer: a stroke that takes too many, and, on an act
+whose input is `tap`, a stroke and a tap that takes nothing. Its line is shown and not said. It does
+not count as a miss, and Show me is not offered for it, as for a drag's `short` (section 15.9). Where
+the act gives no line for it, the mark is ignored: nothing is shown and the instruction is not
+repeated.
 
 ### 15.5 `try`
 

@@ -71,6 +71,12 @@ public struct GuidedTrial: Sendable {
             case took([String])
             /// A miss of the kind the act's `misses` names, and the line said for it.
             case missed(kind: String, line: Line)
+            /// A mark that is not counted as a miss (`tooMany`, and on a tap act `stroke` and `nothing`), whose
+            /// line the act gives: it is shown and not said.
+            case hint(kind: String, line: Line)
+            /// A mark of such a kind whose line the act does not give: nothing is shown and the instruction is
+            /// not repeated.
+            case passedOver(kind: String)
             /// A mark on a target already taken, and on no other: nothing happens.
             case ignored
             /// The step was already done.
@@ -198,7 +204,10 @@ public struct GuidedTrial: Sendable {
         let before = state
         let reaction = g.read(mark, step: index, state)
         var kind: String?
-        if case let .miss(line) = GuidedDocument.reading(mark, Self.labelled(act), taken: record.taken) { kind = String(line.key.dropFirst()) }
+        switch GuidedDocument.reading(mark, Self.labelled(act), taken: record.taken) {
+        case let .miss(line), let .hint(line): kind = String(line.key.dropFirst())
+        default: break
+        }
         let after = reaction.state.record.steps[key]
         state = reaction.state
         if reaction.finished { finished = true }
@@ -208,9 +217,14 @@ public struct GuidedTrial: Sendable {
         var said = reaction.motion?.said ?? []
         if let now = after, now.marks.count > record.marks.count, let hit = now.marks.last {
             outcome = .took(hit.map(\.description))
-        } else if case let .miss(line) = reaction.note, let kind {
-            outcome = .missed(kind: kind, line: line)
-            said = [line]
+        } else if let kind {
+            switch reaction.note {
+            case let .miss(line)?:
+                outcome = .missed(kind: kind, line: line)
+                said = [line]
+            case let .hint(line)?: outcome = .hint(kind: kind, line: line)
+            default: outcome = .passedOver(kind: kind)
+            }
             because = Self.because(mark, act, taken: record.taken, kind: kind)
         }
         let changed: [String]

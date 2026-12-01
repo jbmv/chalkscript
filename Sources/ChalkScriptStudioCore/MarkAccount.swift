@@ -238,6 +238,10 @@ enum MarkAccount {
             out.append("  took \(ids.joined(separator: ", ")); \(a.takenInAll) of \(need) taken")
         case let .missed(kind, said):
             out.append("  missed as '\(kind)'; the note says \(line(said)); \(a.takenInAll) of \(need) taken")
+        case let .hint(kind, shown):
+            out.append("  a hint '\(kind)', not counted as a miss (\(notAnswer(kind))); the note shows \(line(shown)), which is not said; \(a.takenInAll) of \(need) taken")
+        case let .passedOver(kind):
+            out.append("  ignored as '\(kind)', not counted as a miss (\(notAnswer(kind))); the act gives no '\(kind)' line, so nothing is shown and the instruction is not repeated; \(a.takenInAll) of \(need) taken")
         case .ignored:
             out.append("  ignored: a mark on a target already taken; \(a.takenInAll) of \(need) taken")
         case .closed:
@@ -257,6 +261,15 @@ enum MarkAccount {
         if let tally = a.tally { out.append("  tally \(tally.done) of \(tally.of)") }
         if case .closed = a.outcome {} else { out.append(a.finished ? "  the step is done" : "  the step is not done") }
         return out
+    }
+
+    /// Why a mark of `kind` is not counted as a miss (section 15.4 of the format's reference).
+    static func notAnswer(_ kind: String) -> String {
+        switch kind {
+        case "tooMany": "the stroke takes more targets than the step still needs, and takes none"
+        case "stroke": "a stroke where a tap is asked for"
+        default: "a tap that takes nothing where a tap is asked for"
+        }
     }
 
     /// What the end of the instruction did, for marks made while it was said.
