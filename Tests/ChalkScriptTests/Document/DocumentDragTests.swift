@@ -332,6 +332,40 @@ struct DocumentDragTests {
         #expect(v.said.count == heard && close(angle(p, "hourHand"), 0) && p.phase == .doing(3))
     }
 
+    @Test func aTouchOnTheHandLetGoAtAnotherPlaceOfRestMovesItHoweverShortItsTravel() throws {
+        // The short hand's places of rest are made 6 units of the value (3 degrees) apart, which is under 6 units of drawing
+        // at the radius the finger takes it, so that one place is a travel well under the 14 units of a tap.
+        let json = ClockFixture.json.setting("/steps/hour/act/snap", .number(6))
+        let doc = try #require(read(json).document)
+        let g = try GuidedDocument(document: doc, problem: ClockFixture.halfPastEight)
+        let v = RecordingVoice()
+        let p = GuidedPlayer(
+            lesson: GuidedLesson(watch: g, doWithMe: g, tryOne: g), voice: v, labels: Fixture.guidedLabels, reduceMotion: false, drivesItself: false)
+        p.jump(to: .doWithMe)
+        reach(p, v, 3)
+        let place = hypot(at(3, 110).x - at(0, 110).x, at(3, 110).y - at(0, 110).y)
+        #expect(place < DragRule.tapExtent, "one place is \(place) units")
+        // One place on.
+        p.touchBegan(at: at(0, 110))
+        p.touchMoved(to: at(1.5, 110))
+        p.touchEnded(at: at(3, 110))
+        settle(p, v)
+        #expect(close(angle(p, "hourHand"), 3, by: 0.1) && p.phase == .doing(3))
+        // Two places on, and back one.
+        drag(p, from: 3, to: 9, radius: 110, by: 3)
+        settle(p, v)
+        #expect(close(angle(p, "hourHand"), 9, by: 0.1))
+        drag(p, from: 9, to: 6, radius: 110, by: 3)
+        settle(p, v)
+        #expect(close(angle(p, "hourHand"), 6, by: 0.1))
+        // A tap, and a touch that moves under half a place and is let go where it began, change nothing and say nothing of the move.
+        p.touchBegan(at: at(6, 110))
+        p.touchMoved(to: at(7, 110))
+        p.touchEnded(at: at(6.5, 110))
+        settle(p, v)
+        #expect(close(angle(p, "hourHand"), 6, by: 0.1) && p.phase == .doing(3))
+    }
+
     // MARK: the long hand to the 6, with the short hand following it
 
     /// Plays on to the step where the viewer turns the long hand, the short hand being right on the 8.

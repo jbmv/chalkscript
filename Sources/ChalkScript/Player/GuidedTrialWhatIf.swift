@@ -453,7 +453,9 @@ public struct WhatIfTrial: Sendable {
         let snapped = play.rested(hold.value)
         state = guided.drag(.ended(p), goal: goal, state)
         finger = nil
-        guard case .handle = hold.took, hold.travelled >= DragRule.tapExtent else {
+        guard case .handle = hold.took,
+            !DragRule.isTap(travelled: hold.travelled, value: snapped, from: hold.from, lo: play.lo, hi: play.hi, snap: play.snap, wrap: play.wrap)
+        else {
             return Release(raw: nil, snapped: nil, outcome: .ignored, said: [], plays: 0, changed: [])
         }
         if saying {
