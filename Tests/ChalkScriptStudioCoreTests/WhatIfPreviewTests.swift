@@ -106,7 +106,8 @@ struct WhatIfPreviewTests {
         en["plain"] = everyday
         wording["en-US"] = en
         json["wording"] = wording
-        try JSONSerialization.data(withJSONObject: json).write(to: project.url("compare-tape"))
+        // Keys are written in order, so that "everyday" is the first wording and the one the model opens with.
+        try JSONSerialization.data(withJSONObject: json, options: [.sortedKeys]).write(to: project.url("compare-tape"))
         let model = try openModel(project)
         model.select("compare-tape")
         #expect(model.hasWhatIf && model.whatIfUnavailable == nil)
