@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "chalkscript-studio",
   "display_name": "ChalkScript Studio",
-  "version": "0.1.12",
+  "version": "0.1.13",
   "description": "Make and edit step-by-step explainers in ChalkScript Studio, which must be open on the same Mac.",
   "long_description": "Lets Claude read, edit, check and play the explainer documents of the project open in ChalkScript Studio. The extension holds no documents itself: each call is forwarded to the running studio, which saves every edit and shows it in its window.",
   "author": {
@@ -37,11 +37,11 @@
     },
     {
       "name": "show",
-      "description": "Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows."
+      "description": "Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: seconds; bounds: boxes. reduceMotion. part whatIf, value: What if?'s picture and texts."
     },
     {
       "name": "mark",
-      "description": "Make taps, strokes and drags in a do it with me step. Marks: {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}. fading: a visit. early: during the instruction. header: reprint opening."
+      "description": "Make marks in a do it with me step, or in What if? (part: whatIf, goal). {tap|stroke|drag: [x,y], path or ten[0]}, {adjust|activate|map|showMe}. fading: a visit. early: during the line. header: reprint opening."
     },
     {
       "name": "create",

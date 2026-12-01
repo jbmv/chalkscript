@@ -278,6 +278,8 @@ document if it is not already shown, and answers once the step has started, not 
 | `image` | no | `true` to return a picture of the step's still (the format reference, section 18), or, with `at`, of the step at that moment. |
 | `bounds` | no | `true`, or an array of names of parts, elements and instances such as `leaf[3]`: to return the box each instance is drawn in at the moment, or, with a list, only the boxes of the instances it names (`bounds`, below). A name that is no part or element of the document is error `-32602`. |
 | `reduceMotion` | no | `true` to return the timeline, and with `image` the picture, of the step as a player with Reduce Motion on shows it (EXP-11; below). It changes only the answer: the window plays the step as its own Reduce Motion control and the Mac's setting have it. |
+| `part` | no | `"whatIf"`: the call is for the document's What if?, which is not a step, and `step` is left out. The result is the one of What if? below, and the window is not changed. Anything else is `-32602`. |
+| `value` | no | With `part`: the value of What if?'s bound value to show, a number from the lower to the upper end of its `range`. It need not be a place of rest. Without it, the value What if? opens at. |
 
 | Result | Required | Holds |
 |---|---|---|
@@ -304,6 +306,17 @@ showing it, and moves that player's clock to the moment. While the clock is held
 the picture just before the wait. A moment at the step's length, or within the tenth of a second
 to which the timeline writes it, gives the step's still. A moment past that is error `6`, whose
 message gives the step's length; the step is shown in the window all the same.
+
+What if? with `part: "whatIf"` is shown as a picture and its texts, with no timeline: the studio opens What if? on the problem
+do it with me is played on (or `problem`) and holds its bound value at `value`, in the picture the part draws after its opening,
+laid out for the shape `ratio` asks for. `step`, `at`, `bounds`, `reduceMotion` and `goal` are `-32602` with `part`, and `image`
+defaults to `true`. The result holds `part` (`"whatIf"`), `step` (`"What if?"`, for a client that expects one), `name` (the bound
+value's name), `value` (as asked, or the value the part opens at), `range` (`[min, max]`), `snap`, `values` (an object with the bound
+value), `layout`, `texts` and, with `image`, `image`, `ratio`, `drawn`, `appearance` and `notMadeFor` as above. `texts` is an array of
+`{id, text}`, one for each text the picture shows (an element, or a member of a group, that is drawn at all), in draw order, with the
+text as it is set at that value, so that a client can check that each number follows the value without a picture. A document
+without `whatIf`, or whose What if? cannot be played on the problem, is error `6` and says why; a `value` outside `range` is `-32602`.
+Errors: `2`, `3`, `6`, `-32602`.
 
 The timeline is the step as the window plays it for the problem shown, on the clock of the studio's
 stand-in voice, which says nothing and finishes each line after the time `ReadingTime` estimates
@@ -468,11 +481,13 @@ change the document.
 | Param | Required | Holds |
 |---|---|---|
 | `doc` | yes | A name from `documents.list`. |
-| `step` | yes | A step of the document with an `act`, as the problem has it. The marks of a tap or a stroke are read by a step with that input, and the marks of a drag by a step whose input is `drag`. |
+| `step` | yes, without `part` | A step of the document with an `act`, as the problem has it. The marks of a tap or a stroke are read by a step with that input, and the marks of a drag by a step whose input is `drag`. |
+| `part` | no | `"whatIf"`: the marks are made on the document's What if? (below) and not on a step, so `step` and `fading` are left out. Anything else is `-32602`. |
+| `goal` | no | With `part`: the goal to open, a whole number from 0; 0 by default. The goals before it are met by Show me first. |
 | `marks` | yes | One to 24 marks, made in order on one opening of the step. A mark is an object with one key. `tap`: a point `[x, y]` in the drawing's units, or the name of an instance such as `ten[0]`, whose middle is tapped. `stroke`: a path `[[x, y], ...]` of two points or more, or the name of one instance, which is crossed along its longer side, or an array of names, which a line through their middles crosses. An instance named must be a target of the step or one a `misses` selection holds. For a step with a drag the marks are those below. |
 | `problem` | no | The problem do it with me is played on, as `step.show` takes one. Without it, the problem the format reference's section 5.5 picks for the problem the window plays. |
 | `fading` | no | Which steps the viewer does, as an app that fades support backward chooses them: a visit, a whole number from 1, at which the viewer does that many of the last steps that have an `act`. Without it, the viewer does every step that has an `act`. |
-| `early` | no | `true` to make the marks while the step's instruction is being said, as a viewer may on a drag act with `early` (section 15.9 of the format reference). The instruction ends after the last mark, or at a `lineEnds` mark. Without it, or `false`, the marks are made after the instruction, as the viewer meets the step once it has been said. |
+| `early` | no | `true` to make the marks while the step's instruction is being said, as a viewer may on a drag act with `early` (section 15.9 of the format reference). The instruction ends after the last mark, or at a `lineEnds` mark. Without it, or `false`, the marks are made after the instruction, as the viewer meets the step once it has been said. With `part`, the instruction is the goal's line (below). |
 
 The helper's tool takes one more parameter, `header`, which it does not forward (below): `true` prints the account's opening lines in full.
 
@@ -519,7 +534,7 @@ what it says as it opens; where a drag on the handle takes hold; and each `misse
   the point of the handle's outline that the touch is nearest and keeps; an instance of a selection, which
   does not move; or nothing, with the nearest handle, its distance from the touch and how far that is outside
   `pad`), the number of moves, the value the handle was taken to at up to eight of them, the most the grabbed
-  point was from the finger, and the moves at which the dead radius held the value. When it lets go: the value
+  point was from where the finger holds the handle (a handle taken inside its drawing does not jump to the finger, section 15.9), and the moves at which the dead radius held the value. When it lets go: the value
   as the finger left it and the place of rest it snapped to, and whether that was right, a hint (`short`), a
   miss of a kind (`place`, `tap`, `nothing` or a selection) with the line the note says filled with the values
   as let go, or nothing, when the touch was let go where it took hold. A right drag says how long what it
@@ -541,6 +556,50 @@ what it says as it opens; where a drag on the handle takes hold; and each `misse
   spread, with the right value and the value now among them) the value, where the grabbed point is, and what
   `reads` says there.
 - Whether the step is done.
+
+#### What if?
+
+With `part: "whatIf"` the call opens the document's What if? (section 15.6 of the format reference) on the problem do it with me is
+played on, as the guided player does, at goal `goal`, with each goal before it met by Show me. The marks are those of a drag above, that is `drag`, `release`, `adjust`,
+`activate`, `map` and `lineEnds`, and `showMe`: `{"showMe": true}`, which is a mark of What if? alone (`-32602` elsewhere). A `tap` or
+a `stroke` is accepted and said to be ignored, because What if? has nothing to tap. A drag reads as section 15.9 has it, so `on`, `from`, `to`,
+`path`, `hold`, `lift` and `back` are as above, but there is no `place`, `tap`, `nothing` or `short` miss: a release that meets
+no goal says nothing and counts nothing.
+
+The opening lines say: the document, the problem and the goal, and how many goals have been met by Show me; how long the part's opening
+plays, what it says of its own and which elements its `actions` draw differently; the handle, the value it changes, its range, whether it
+wraps, `snap` and the number of places of rest, `pad`, and the value the part opens at; the handle's `label` and `reads` as the goal opens; where a
+drag on the handle takes hold of it; for each goal before it, the line that asked for it, where Show me took the value and what it
+said; and for the goal itself, its line filled, `was`, `near`, where Show me goes and whether `when` holds there. A goal whose `when`
+already holds as it opens is said to be met as it opens, with how the viewer meets it: nothing is judged until a release, and a release
+where a touch took hold judges nothing.
+
+Then, for each mark: for a drag, what it took hold of, its moves and the value along them, and the most the grabbed point was from where the
+finger holds the handle, as above; and, when it lets go, the value as the finger left it and the place of rest it snapped to, and then one of
+
+- that the goal is met, with, when `near` took the release on to `show`, where it glided; how long the picture takes and the line said (the goal's `done`, and for the last goal the
+  part's), the elements the picture then draws differently, and what follows: after the beat (1 s) the next goal opens saying its line,
+  with the value as its `was`, or that it was the last goal and Try one is offered;
+- that the goal stays open, with nothing said and no miss counted, and how far the place of rest is from `show` where the goal has `near`;
+- that the touch was let go where it took hold, so nothing is judged, or took nothing or barely moved, so nothing changes.
+
+`adjust` and `activate` are a screen reader's: the handle's `label` and what `reads` says at the new value, and, for `activate`, what became of
+the check as for a release; they are ignored while the goal's line is said (below). `map` lists the places of rest as for a drag, with
+the goal's `show` among them. `showMe` says where the value glides from and to, how long it takes, the line said and the next goal, and
+whether the goal's `when` holds at `show`: Show me meets the goal whatever `when` says, and the account says when no release at that value would. A goal
+that is met reads no more marks: each later mark is said to be not read, and the next goal is the next call's `goal`.
+
+With `early`, the marks are made while the goal's line is said, which a viewer may do in What if?: a drag moves the handle, and a release is
+held where it was snapped and not judged, so that the line is heard to its end. `adjust` and `activate` are ignored. When the line ends, at a `lineEnds` mark or after
+the last mark, the account says that a touch still holds the handle, which is judged when it is let go; or that a release held while the line was
+said is judged once now, as a release is; or that nothing was let go away from where the goal opened, so nothing is judged. A release
+that leaves the value where the goal opened it has nothing to judge.
+
+The result's `done` says whether the goal is met after the last mark. The helper shortens the opening lines of a call whose document,
+hash, part, goal and problem are those of the previous one as it does for a step, naming the goal. Errors: `2`, `3`, `5` (a goal the
+document does not have), `6` (a document with no `whatIf`, or one that cannot be played on the problem; a touch that took nothing to
+let go of; a value outside the range; an `adjust` or `activate` while a touch is held), `-32602`. Adding `part`, `goal`, `value` and
+`showMe` does not change the method or the protocol's version (section 4).
 
 The studio always answers with the opening lines in full and says which they are in `headerLines` and `headerKey`.
 The helper, which answers the agent, prints them in full for the first `step.mark` call it answers and for any whose
@@ -607,7 +666,7 @@ agent receives.
 | `read` | `document.read` | `hash <hash>`, then the value as compact JSON on one line. |
 | `edit` | `document.patch` | `applied; hash <hash>; <counts>`; when `plays` is `false`, a second line that the edit was applied and the document does not play for a sample, with the first finding that stops it as one line, and a third that the studio applies such an edit so that it can be repaired in steps. Or a tool error: `refused; hash <hash>` and one line per finding. |
 | `check` | `document.check` | `hash <hash>; <counts>`, then one line per finding, at most 40, and how many more there are. |
-| `show` | `step.show` | `showing <step> (<index> of <count>)`; with `reduceMotion`, that the timeline, or the timeline and picture, are as Reduce Motion shows the step; with a picture, its moment when one was asked for, its ratio, layout and appearance, and the appearance asked for when the document is not made for it; then, for a shot seen in space, the camera's `tilt`, `eye` and the rest, with `standing above <x>, <y>` and `backdrop <role>` where the shot gives them, and a line `not seen: <n> hidden behind a plane or the camera, <n> out of shot`, always, with the counts 0 where nothing is unseen, followed by `; ` and the entries that name what is unseen when there are any; then the step's timeline on the following lines when the result has one, and the picture when one was asked for. |
+| `show` | `step.show` | `showing <step> (<index> of <count>)`; for What if?, `showing What if? with <name> at <value> (range <min> to <max>, snapping to <snap>)`, then the picture's line as below and a line `texts shown: <id> "<text>"; ...`; with `reduceMotion`, that the timeline, or the timeline and picture, are as Reduce Motion shows the step; with a picture, its moment when one was asked for, its ratio, layout and appearance, and the appearance asked for when the document is not made for it; then, for a shot seen in space, the camera's `tilt`, `eye` and the rest, with `standing above <x>, <y>` and `backdrop <role>` where the shot gives them, and a line `not seen: <n> hidden behind a plane or the camera, <n> out of shot`, always, with the counts 0 where nothing is unseen, followed by `; ` and the entries that name what is unseen when there are any; then the step's timeline on the following lines when the result has one, and the picture when one was asked for. |
 | `mark` | `step.mark` | The account, as lines of text. |
 | `create` | `document.create` | `created <doc>; hash <hash>; <counts>`, then the new document as compact JSON on one line. |
 | `guide` | `guide.read` | The text. |

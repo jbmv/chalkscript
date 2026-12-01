@@ -47,11 +47,13 @@ redraws as soon as an edit is saved, so an image is rarely needed.
   moment and not of the step's end, or one picture of all of them. `bounds` is `true`, or names of parts, elements and
   instances, for the boxes they are drawn in.
   `reduceMotion: true` returns the timeline, and with `image` the picture, as a learner with
-  Reduce Motion on gets the step (below); the window is not changed by it.
+  Reduce Motion on gets the step (below); the window is not changed by it. `part: "whatIf"` with `value`, in place of
+  `step`, returns What if?'s picture and the text of each text drawn with its bound value held at `value` (topic `whatIf`).
 - `mark {doc, step, marks, problem?, fading?, early?, header?}`: makes taps, strokes and drags in a step that has an `act`, as a
   viewer would, and says what the step did with each (topics `acts` and `drag`). It plays nothing in the window. A call
   on the same document hash, step, problem and visit as the last `mark` call prints one line for the opening lines that
-  it printed then; `header: true` prints them in full.
+  it printed then; `header: true` prints them in full. `part: "whatIf"` and `goal`, in place of `step`, make drags, adjustments,
+  checks and Show me on a goal of What if? (topic `whatIf`).
 - `guide {topic?}`: this guide.
 
 The timeline is the text that comes after `show`'s first line, for the step and problem shown. Its
@@ -224,7 +226,8 @@ the others are optional, and a document without them is complete.
 | `elements` | Required. What is drawn (topic `elements`). |
 | `intro` | The lines before the first step. |
 | `sequence`, `steps` | Required. The step names in order, and the steps (topic `steps`). |
-| `try`, `whatIf` | Later parts; not played (below). |
+| `try` | A later part; not played (below). |
+| `whatIf` | The part after do it with me, in which the learner drags a handle and sets goals (topic `whatIf`). |
 | `colours` | Colours the document names for itself (topic `colour`). |
 | `style` | Overrides of the standard style: `easings`, `motion`; and `overrides`, an operation's colour changed at a person's request (topic `colour`). |
 | `plays` | The wording suggested for `paced` and `skippable` playback. |
@@ -239,8 +242,8 @@ and `i`, `index`, `n`, `x0`, `y0`, `left`, `taken`, `was`, `areaW`, `areaH`. Ste
 
 The studio plays the watched part of a document, the steps of `sequence`, and, for a document
 with an `act`, do it with me and try one, which the person chooses with the Part control and plays
-with the mouse. `whatIf` and a step's `why` are kept but not played. Write none of these unless the
-person asks.
+with the mouse. A step's `why` is kept but not played. Write `try` and `why` only when the person asks, and a
+`whatIf` when the topic `whatIf` says the explainer suits one; `mark` and `show` play What if? without the window.
 
 ## problem: parameters, computed values and samples
 
@@ -997,7 +1000,7 @@ one another in one call (at most 24):
 
 The account says, for each drag, what it took hold of (the instance and the grabbed point, or for nothing the
 nearest handle, how far it was from the touch and how far outside `pad`), the value at eight of the moves, the most
-the grabbed point was from the finger, the moves that the dead radius held (a finger within 40 units of the
+the grabbed point was from where the finger holds the handle, the moves that the dead radius held (a finger within 40 units of the
 pivot does not turn the hand), the value let go at and the place it snapped to, whether it was right, a `short`
 hint or a miss of which kind and the line said, what plays when it is right and which elements the picture then draws
 differently, and whether the step is done.
@@ -1026,6 +1029,76 @@ mark, what was judged once and the line said (a hint or a miss, or that the step
 the step began and nothing is judged. A `{"lineEnds": true}` mark ends the line part way, so that `{"drag": {"to": 480,
 "hold": true}}`, `{"lineEnds": true}` and `{"release": true}` check a handle still held when the line ends. On an act
 without `early` the same call says the drag was ignored because the line was being said.
+
+## whatIf: a part where the learner changes one quantity, and checking its goals
+
+What if? follows do it with me. The learner drags a handle that changes one number, everything drawn from that number follows,
+and goals are set in turn. A release that meets no goal says nothing and counts nothing. It needs `input.drag` and
+`drawing.follow` in `requires`, and `whatIf` at the top level (the keys are section 15.6 of the format reference).
+
+Give an explainer a What if? when its idea is a relationship between quantities that the picture draws, so that changing one
+quantity changes others the learner is reasoning about. Write one when all of these hold:
+
+1. One quantity can be changed by a drag, through a range in which the problem still makes sense, and every other quantity shown
+   is either held still or computed from it.
+2. What follows is something the explainer taught: the difference, the question's word, the product, which part is larger. A
+   goal can then be met only by using that relationship.
+3. Two or three goals can be stated as truth values of the quantity, each with a place Show me can go to. Good goals make the
+   relationship's boundary visible: equal, a stated difference, the question turning over.
+4. The structure of the picture does not change in the range: no element's `repeat` or `when` depends on the quantity.
+
+Do not write one when what changes is only a reading of a display, when the explainer's point is a sequence of steps (regrouping,
+counting on) rather than a relationship, or when the change would need pieces to appear or disappear. A comparison tape or a bar
+graph suits one; a part-whole bar for addition suits one if written; subtraction with regrouping, tens and ones, and a clock
+face do not. Write one only when the person asks for it or the explainer suits it, and say which.
+
+How to write one, on the comparison tape:
+
+- Bind one `vars` value that starts as a number (`"vars": {"m": "a"}`) and write every element in terms of it: a bar's width is
+  `m * u`, the other bar's is `b * u`, and the handle's position is the end of the bar. The handle is drawn from `m` itself, not
+  from a rounded value, which a drag could not move. A text that shows the value, or a `let` that follows it, shows `round(m)`.
+  A text must not name the parameter the value starts from (`a`), since it would show the start while the value changes.
+- `bind` is that value; `handle` selects what the learner takes hold of (a grip drawn on the bar's end, at least 44 points
+  across with its `pad`); `range` and `snap` give the values and the places of rest; `label` and `reads` are entries that name the
+  handle and say its value, and `reads` should say something different at each place of rest.
+- `actions` play as the part opens, on the picture do it with me ends on: set a scale value, show the handle, put away what does
+  not follow. They must not `set` the bound value. `say` is the line said before the first goal's.
+- Each goal has `say` (asks for it, said as the goal opens), `when` (a truth value of the `vars`, checked when the learner lets
+  go, with the value rounded to `snap`), `show` (where Show me goes: a place of rest in `range` that meets `when`) and `done`
+  (said when it is met). Add `near`, a number of units above 0, to take a release close to `show` there: a learner who lets go
+  one place short should not be told the goal is open. A goal that depends on which way the learner came, such as the other
+  side of a value, is written against `was`, the bound value as the goal opened.
+- Do not write a goal that is already met as it opens (`when` true at the value it opens at): it is not met until a release
+  that began elsewhere meets it, so the learner hears an ask and nothing happens. The goal after one met by Show me opens at
+  Show me's value.
+- A release made while a goal's line is said is judged when the line ends, so write a line that can be heard through.
+
+Check it with the tools before telling the person it is done, as for a drag:
+
+- `show {doc, part: "whatIf", value: 30}` returns the picture with the bound value held at 30, with `values m 30` and the text
+  of each text drawn, by id. Check that every number follows the value: ask for the start, an end of `range`, a value that
+  makes the bars equal, and a value halfway between two places of rest (39.5), where a text that shows the value must still be
+  a whole number. `image: false` leaves the picture out. Without `value` it is the value What if? opens at. `problem` is as for
+  `mark`.
+- `mark {doc, part: "whatIf", goal: n, marks}` opens goal `n` after the goals before it are met by Show me, and makes the marks
+  of a drag (below) on it. The account says how the part opens (what the actions draw differently, the handle, the range, `snap`,
+  `pad`, where a touch takes hold), each goal before it, and the goal as it opens: its line filled, `was`, `near`, where Show me
+  goes and whether `when` holds there, and whether the goal is met already.
+- `{"map": true}` lists the places of rest, where the grabbed point is at each and what `reads` says. Places that `reads` says
+  alike cannot be told apart by ear.
+- `{"drag": {"to": 39}}` takes hold of the handle and drags it to the value; it is let go there. The account says the value let
+  go and where it snapped, and then whether the goal is met, whether `near` took it on to `show`, or that it stays open with
+  nothing said. A goal met says its `done` line, how long the picture takes, which elements changed, and the line of the goal that
+  opens after the beat (or that it was the last). Try a value one place past `show`, a value `near` away and one beyond it, and a
+  drag that passes a value without stopping (`when` is checked once, where the learner lets go).
+- `{"showMe": true}` glides to `show` and meets the goal; the account says whether `when` holds there. If it does not, the goal
+  cannot be met by hand: change `show` or `when`. Check every goal: `goal: 0`, `1`, `2`. A call with a goal that is met stops
+  reading marks; the next goal is the next call.
+- `{"adjust": 2}` and `{"activate": true}` move the handle and check it as VoiceOver does; an adjustment checks nothing, so the
+  places passed on the way are not answers.
+- `"early": true` makes the marks while the goal's line is said: a release is held unjudged and judged once when the line ends,
+  at `{"lineEnds": true}` or after the last mark; `{"drag": {"to": 39, "hold": true}}`, `{"lineEnds": true}` and
+  `{"release": true}` check a touch still held when it ends. Taps and strokes are ignored.
 
 ## taps: the size of what a learner marks
 

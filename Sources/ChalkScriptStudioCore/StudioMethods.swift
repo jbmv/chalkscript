@@ -86,6 +86,7 @@ extension StudioModel {
 
         case Studio.Method.show:
             let name = try Self.string(params, "doc")
+            if params["part"] != nil { return try showWhatIf(name, params, client) }
             let step = try Self.string(params, "step", required: false)
             var problem: [String: DocumentValue]?
             if let p = params["problem"] { problem = try Self.problemValues(p) }
@@ -247,12 +248,19 @@ extension StudioModel {
 
         case Studio.Method.mark:
             let name = try Self.string(params, "doc")
+            if params["part"] != nil { return try markWhatIf(name, params, client) }
             let step = try Self.string(params, "step")
+            guard params["goal"] == nil else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "goal belongs to part: \"whatIf\"; a step is marked without it.")
+            }
             guard let list = params["marks"]?.array, (1...Self.markLimit).contains(list.count) else {
                 throw MethodError(code: Studio.RPCError.invalidParams, "marks must list from one to \(Self.markLimit) marks, each a tap, stroke, drag, adjust, activate, release or map.")
             }
             var aims: [MarkRequest] = []
             for m in list { aims.append(try Self.request(m)) }
+            guard !aims.contains(where: \.isShowMe) else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "{\"showMe\": true} is a mark of What if?; make it with part: \"whatIf\" and no step.")
+            }
             var early = false
             if let v = params["early"] {
                 guard let b = v.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "early is true or false.") }
@@ -307,6 +315,8 @@ extension StudioModel {
                         lines += MarkAccount.drag(k + 1, try trial.mapping(on: name, at: values), value: drag?.value ?? "value", lo: drag?.lo ?? 0, hi: drag?.hi ?? 0)
                     case .lineEnds:
                         lines += MarkAccount.lineEnd(trial.endLine(), value: drag?.value ?? "value", began: drag?.began)
+                    case .showMe:
+                        break
                     }
                 }
                 if trial.saying { lines += MarkAccount.lineEnd(trial.endLine(), value: drag?.value ?? "value", began: drag?.began) }
@@ -349,6 +359,156 @@ extension StudioModel {
         }
     }
 
+    /// The part a call names, which is What if? alone (`part: "whatIf"`).
+    private static func part(_ params: WireObject) throws(MethodError) {
+        guard params["part"]?.string == "whatIf" else {
+            throw MethodError(code: Studio.RPCError.invalidParams, "part must be \"whatIf\", the part after do it with me; leave it out for a step.")
+        }
+    }
+
+    /// The problem What if? is played on: the one given, or the one do it with me is played on for the problem the window plays.
+    private func whatIfProblem(_ name: String, _ doc: ExplainerDocument, _ params: WireObject) throws(MethodError) -> [String: DocumentValue] {
+        guard let given = params["problem"] else { return doc.problemsOfKind(self.problem(for: name)).doWithMe }
+        let problem = try Self.problemValues(given)
+        let outside = doc.check(problem: problem)
+        guard outside.isEmpty else {
+            throw MethodError(code: Studio.ErrorCode.failed,
+                              "The problem is outside \(name)'s parameters: " + outside.map(\.message).joined(separator: "; ") + ".")
+        }
+        return problem
+    }
+
+    /// `step.mark` with `part: "whatIf"` (section 6.9 of the helper protocol).
+    private func markWhatIf(_ name: String, _ params: WireObject, _ client: Implementation?) throws(MethodError) -> WireJSON {
+        try Self.part(params)
+        guard params["step"] == nil else {
+            throw MethodError(code: Studio.RPCError.invalidParams, "part names What if?, which is not a step: leave step out.")
+        }
+        guard params["fading"] == nil else {
+            throw MethodError(code: Studio.RPCError.invalidParams, "fading chooses which steps the viewer does; What if? is played after every step the viewer does.")
+        }
+        var goal = 0
+        if let g = params["goal"] {
+            guard let n = g.int, n >= 0 else { throw MethodError(code: Studio.RPCError.invalidParams, "goal is the goal to open, a whole number from 0.") }
+            goal = n
+        }
+        guard let list = params["marks"]?.array, (1...Self.markLimit).contains(list.count) else {
+            throw MethodError(code: Studio.RPCError.invalidParams, "marks must list from one to \(Self.markLimit) marks, each a drag, release, adjust, activate, map or showMe.")
+        }
+        var aims: [MarkRequest] = []
+        for m in list { aims.append(try Self.request(m)) }
+        var early = false
+        if let v = params["early"] {
+            guard let b = v.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "early is true or false.") }
+            early = b
+        }
+        let ends = aims.filter { if case .lineEnds = $0 { true } else { false } }.count
+        guard ends == 0 || (early && ends == 1) else {
+            throw MethodError(code: Studio.RPCError.invalidParams, "{\"lineEnds\": true} ends the goal's line that the marks of a call with early are made during, once; without early there is none to end.")
+        }
+        let d = try existing(name)
+        guard let doc = d.document else { throw MethodError.unreadable(d) }
+        let problem = try whatIfProblem(name, doc, params)
+        var lines: [String] = []
+        var headerLines = 0
+        var done = false
+        do throws(GuidedTrial.Refusal) {
+            var trial = try WhatIfTrial.open(document: doc, problem: problem, goal: goal, whileSaying: early)
+            let o = trial.opening
+            lines = MarkAccount.whatIfOpening(o, in: name)
+            headerLines = lines.count
+            if early { lines.append(MarkAccount.whatIfSaying(o)) }
+            for (k, request) in aims.enumerated() {
+                switch request {
+                case let .mark(aim): lines += MarkAccount.whatIfIgnored(k + 1, aim)
+                case let .drag(aim): lines += MarkAccount.whatIf(k + 1, try trial.drag(aim), o)
+                case .release: lines += MarkAccount.whatIf(k + 1, try trial.release(), o)
+                case let .adjust(places): lines += MarkAccount.whatIf(k + 1, try trial.adjust(by: places), o)
+                case .activate: lines += MarkAccount.whatIf(k + 1, try trial.activate(), o)
+                case let .map(on, values): lines += MarkAccount.whatIf(k + 1, try trial.mapping(on: on, at: values), o)
+                case .showMe: lines += MarkAccount.whatIf(k + 1, trial.showMe(), o)
+                case .lineEnds: lines += MarkAccount.whatIfLineEnd(trial.endLine(), o)
+                }
+            }
+            if trial.saying { lines += MarkAccount.whatIfLineEnd(trial.endLine(), o) }
+            done = trial.met
+        } catch {
+            throw MethodError(code: error.noStep ? Studio.ErrorCode.noStep : Studio.ErrorCode.failed, error.message)
+        }
+        note("mark \(name) whatIf \(goal)", client: client)
+        return .object([
+            "text": .string(lines.joined(separator: "\n")), "done": .bool(done),
+            "headerLines": .int(headerLines),
+            "headerKey": .string(MarkAccount.headerKey(document: name, hash: d.hash, step: "whatIf \(goal)", problem: problem, learnerSteps: .every)),
+        ])
+    }
+
+    /// `step.show` with `part: "whatIf"` (section 6.6 of the helper protocol): the picture and the texts with the bound value at `value`.
+    /// It does not play in the window.
+    private func showWhatIf(_ name: String, _ params: WireObject, _ client: Implementation?) throws(MethodError) -> WireJSON {
+        try Self.part(params)
+        for key in ["step", "at", "bounds", "reduceMotion", "goal"] where params[key] != nil {
+            throw MethodError(code: Studio.RPCError.invalidParams, "\(key) does not go with part \"whatIf\": its picture is of the bound value, given by value.")
+        }
+        var wantsImage = true
+        if let i = params["image"] {
+            guard let b = i.bool else { throw MethodError(code: Studio.RPCError.invalidParams, "image must be true or false.") }
+            wantsImage = b
+        }
+        var ratio: Double?
+        if let r = params["ratio"] {
+            guard let n = r.double, n > 0, n.isFinite else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "ratio must be a number greater than 0, the area's width over its height.")
+            }
+            ratio = n
+        }
+        var appearance: Appearance?
+        if let a = params["appearance"] {
+            guard let asked = a.string.flatMap(Appearance.init(rawValue:)) else {
+                throw MethodError(code: Studio.RPCError.invalidParams, "appearance must be light or dark.")
+            }
+            appearance = asked
+        }
+        var asked: Double?
+        if let v = params["value"] {
+            guard let n = v.double, n.isFinite else { throw MethodError(code: Studio.RPCError.invalidParams, "value must be a number: the bound value to show.") }
+            asked = n
+        }
+        let d = try existing(name)
+        guard let doc = d.document else { throw MethodError.unreadable(d) }
+        let problem = try whatIfProblem(name, doc, params)
+        let trial: WhatIfTrial
+        do throws(GuidedTrial.Refusal) { trial = try WhatIfTrial.open(document: doc, problem: problem, goal: 0) } catch {
+            throw MethodError(code: Studio.ErrorCode.failed, error.message)
+        }
+        let o = trial.opening
+        let value = asked ?? o.began
+        guard value >= o.lo, value <= o.hi else {
+            throw MethodError(code: Studio.RPCError.invalidParams,
+                              "value \(Canonical.number(value)) is outside the range of \(o.value), \(Canonical.number(o.lo)) to \(Canonical.number(o.hi)).")
+        }
+        let shape = ratio ?? shownRatio ?? Double(Scene.stage.width / Scene.stage.height)
+        guard let view = StepPicture.whatIf(trial.guided, value: value, ratio: shape) else {
+            throw MethodError(code: Studio.ErrorCode.failed, "What if? cannot be drawn on this problem.")
+        }
+        var reply: WireObject = [
+            "part": .string("whatIf"), "step": .string("What if?"), "name": .string(o.value), "value": .number(Canonical.number(value)),
+            "range": .array([Self.rounded(o.lo, 10_000), Self.rounded(o.hi, 10_000)]), "snap": Self.rounded(o.snap, 10_000),
+            "texts": .array(view.texts.map { .object(["id": .string($0.id), "text": .string($0.text)]) }),
+        ]
+        reply["values"] = .object([o.value: Self.rounded(value, 10_000)])
+        reply["layout"] = .string(view.layout)
+        if wantsImage, let picture = StepPicture.png(view, ratio: shape, appearance: appearance ?? previewAppearance) {
+            reply["image"] = .object(["data": .string(picture.png.base64EncodedString()), "mimeType": .string("image/png")])
+            reply["ratio"] = .number(Canonical.number((picture.ratio * 100).rounded() / 100))
+            if let drawn = picture.drawn { reply["drawn"] = .number(Canonical.number((drawn * 100).rounded() / 100)) }
+            reply["appearance"] = .string(picture.appearance.used.rawValue)
+            if picture.appearance.differs { reply["notMadeFor"] = .string(picture.appearance.asked.rawValue) }
+        }
+        note("show \(name) whatIf", client: client)
+        return .object(reply)
+    }
+
     /// The most marks one call makes.
     static let markLimit = 24
 
@@ -375,6 +535,10 @@ extension StudioModel {
         case map(on: String?, at: [Double]?)
         /// The instruction that the marks are being made during ends here.
         case lineEnds
+        /// What if?'s Show me.
+        case showMe
+
+        var isShowMe: Bool { if case .showMe = self { true } else { false } }
     }
 
     static let markForms =
@@ -455,6 +619,10 @@ extension StudioModel {
         if let ends = o["lineEnds"] {
             guard ends.bool == true else { throw bad }
             return .lineEnds
+        }
+        if let show = o["showMe"] {
+            guard show.bool == true else { throw bad }
+            return .showMe
         }
         if let release = o["release"] {
             guard release.bool == true else { throw bad }

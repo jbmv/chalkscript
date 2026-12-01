@@ -41,7 +41,7 @@ struct MarkDragTests {
         #expect(lines.contains { $0.hasPrefix("misses: place says \"That points to the 12.") && $0.contains("short says \"Keep going, round to the 8.\"") })
         #expect(lines.contains("  took hourHand, the grabbed point at (440, 262); the touch was on its drawn shape"))
         #expect(lines.contains { $0.contains(" moves from (440, 262); t along the way: ") && $0.contains(" (8 of the ") }, "\(lines)")
-        #expect(lines.contains("  the grabbed point was never more than 0 units from the finger"))
+        #expect(lines.contains("  the grabbed point was never more than 0 units from where the finger holds the handle"))
         #expect(lines.contains("  let go at t 480: right") && lines.last == "  the step is done")
         #expect(lines.contains { $0.hasPrefix("  plays ") } && lines.contains { $0.hasPrefix("  the picture then differs in 3 elements: hourHand, hourRing") })
         #expect(model.activity == "test: mark clock-oclock-half-past hour")

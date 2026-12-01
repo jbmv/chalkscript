@@ -1,0 +1,506 @@
+{
+  "format": "chalkscript-explainer",
+  "version": "1.0",
+  "profile": "maths",
+  "requires": [
+    "drawing.follow",
+    "input.drag"
+  ],
+  "id": "compare-tape",
+  "title": "How many more or fewer?",
+  "about": {
+    "licence": "CC-BY-4.0"
+  },
+  "sourceLocale": "en-US",
+  "params": {
+    "a": {
+      "type": "int",
+      "min": 1,
+      "max": 99
+    },
+    "b": {
+      "type": "int",
+      "min": 1,
+      "max": 99
+    }
+  },
+  "let": {
+    "big": "max(mayaN, b)",
+    "small": "min(mayaN, b)",
+    "diff": "big - small",
+    "xm": "200 + m * u",
+    "xb": "200 + b * u",
+    "xs": "200 + min(m, b) * u",
+    "xl": "200 + max(m, b) * u",
+    "gapY": "mayaN < b ? 158 : 238",
+    "gapLabelY": "mayaN < b ? 125 : 322",
+    "word": "mayaN < b ? 'fewer' : (mayaN > b ? 'more' : (a < b ? 'fewer' : 'more'))",
+    "ten": "10",
+    "mayaN": "round(m)"
+  },
+  "vars": {
+    "m": "a",
+    "u": "620 / max(a, b)"
+  },
+  "samples": [
+    {
+      "a": 34,
+      "b": 52
+    },
+    {
+      "a": 61,
+      "b": 37
+    },
+    {
+      "a": 45,
+      "b": 28
+    },
+    {
+      "a": 12,
+      "b": 90
+    }
+  ],
+  "kind": {
+    "same": [
+      "abs(a - b) >= 10"
+    ],
+    "differ": [
+      "a < b"
+    ],
+    "search": {
+      "a": [
+        12,
+        95
+      ],
+      "b": [
+        12,
+        95
+      ]
+    },
+    "near": {
+      "a": 25,
+      "b": 25
+    }
+  },
+  "layouts": {
+    "stage": {
+      "size": [
+        1000,
+        560
+      ]
+    }
+  },
+  "elements": {
+    "story": {
+      "kind": "text",
+      "at": [
+        500,
+        42
+      ],
+      "text": "storyEntry",
+      "size": 26
+    },
+    "question": {
+      "kind": "text",
+      "at": [
+        500,
+        82
+      ],
+      "text": "questionEntry",
+      "size": 26
+    },
+    "firstName": {
+      "kind": "text",
+      "at": [
+        184,
+        187
+      ],
+      "anchor": "end",
+      "size": 22,
+      "text": "firstNameEntry",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "secondName": {
+      "kind": "text",
+      "at": [
+        184,
+        267
+      ],
+      "anchor": "end",
+      "size": 22,
+      "text": "secondNameEntry",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "topBar": {
+      "kind": "shape",
+      "rect": [
+        200,
+        158,
+        "m * u",
+        42
+      ],
+      "fill": "sheet",
+      "ink": "pencil",
+      "pivot": [
+        200,
+        179
+      ],
+      "start": {
+        "opacity": 0
+      }
+    },
+    "bottomBar": {
+      "kind": "shape",
+      "rect": [
+        200,
+        238,
+        "b * u",
+        42
+      ],
+      "fill": "sheet",
+      "ink": "pencil",
+      "pivot": [
+        200,
+        259
+      ],
+      "start": {
+        "opacity": 0
+      }
+    },
+    "topValue": {
+      "kind": "text",
+      "at": [
+        "200 + m * u / 2",
+        140
+      ],
+      "size": 24,
+      "text": "topValueEntry",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "bottomValue": {
+      "kind": "text",
+      "at": [
+        "200 + b * u / 2",
+        312
+      ],
+      "size": 24,
+      "text": "bottomValueEntry",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "drop": {
+      "kind": "line",
+      "from": [
+        "xl",
+        154
+      ],
+      "to": [
+        "xl",
+        284
+      ],
+      "style": "divider",
+      "ink": "pencil",
+      "start": {
+        "progress": 0
+      }
+    },
+    "gap": {
+      "kind": "shape",
+      "rect": [
+        "xs",
+        "gapY",
+        "xl - xs",
+        42
+      ],
+      "fill": "result.soft",
+      "ink": "result",
+      "opacity": "diff > 0 ? 1 : 0",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "gapValue": {
+      "kind": "text",
+      "at": [
+        "(xs + xl) / 2",
+        "gapLabelY"
+      ],
+      "size": 26,
+      "ink": "result",
+      "text": "gapValueEntry",
+      "opacity": "diff > 0 ? 1 : 0",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "equation": {
+      "kind": "text",
+      "at": [
+        500,
+        470
+      ],
+      "style": "equation",
+      "text": "equationEntry",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "same": {
+      "kind": "text",
+      "at": [
+        "xm + 22",
+        188
+      ],
+      "anchor": "start",
+      "size": 26,
+      "ink": "result",
+      "text": "sameEntry",
+      "opacity": "diff == 0 ? 1 : 0",
+      "start": {
+        "opacity": 0
+      }
+    },
+    "grip": {
+      "kind": "shape",
+      "rect": [
+        "xm - 10",
+        146,
+        20,
+        66
+      ],
+      "corner": 8,
+      "fill": "sheet",
+      "ink": "result",
+      "z": 3,
+      "start": {
+        "opacity": 0
+      }
+    }
+  },
+  "sequence": [
+    "read",
+    "bars",
+    "compare",
+    "equation",
+    "answer"
+  ],
+  "steps": {
+    "read": {
+      "say": "readLine",
+      "actions": {}
+    },
+    "bars": {
+      "say": "barsLine",
+      "actions": {
+        "top": {
+          "do": "appear",
+          "target": "topBar + firstName",
+          "dur": 1.1
+        },
+        "topNumber": {
+          "do": "appear",
+          "target": "topValue",
+          "at": "end(top)",
+          "dur": 0.3
+        },
+        "bottom": {
+          "do": "appear",
+          "target": "bottomBar + secondName",
+          "at": "end(topNumber)",
+          "dur": 1.1
+        },
+        "bottomNumber": {
+          "do": "appear",
+          "target": "bottomValue",
+          "at": "end(bottom)",
+          "dur": 0.3
+        }
+      }
+    },
+    "compare": {
+      "say": "compareLine",
+      "actions": {
+        "drop": {
+          "do": "draw",
+          "target": "drop",
+          "dur": 0.7
+        },
+        "gap": {
+          "do": "appear",
+          "target": "gap",
+          "at": "end(drop)",
+          "dur": 0.8
+        },
+        "gapValue": {
+          "do": "appear",
+          "target": "gapValue",
+          "at": "end(gap)",
+          "dur": 0.3
+        }
+      },
+      "act": {
+        "input": "stroke",
+        "say": "do.compare",
+        "targets": "gap",
+        "then": "watch",
+        "misses": {
+          "tap": "do.drawAlong",
+          "nothing": "do.fromTheEnd"
+        }
+      }
+    },
+    "equation": {
+      "say": "equationLine",
+      "actions": {
+        "show": {
+          "do": "appear",
+          "target": "equation",
+          "dur": 0.5
+        }
+      }
+    },
+    "answer": {
+      "say": "answerLine",
+      "hold": 1,
+      "actions": {
+        "pulse": {
+          "do": "pulse",
+          "target": "gapValue"
+        }
+      }
+    }
+  },
+  "whatIf": {
+    "handle": "grip",
+    "bind": "m",
+    "range": [
+      1,
+      99
+    ],
+    "snap": 1,
+    "pad": 30,
+    "label": "wi.gripName",
+    "reads": "wi.gripReads",
+    "actions": {
+      "zoom": {
+        "do": "set",
+        "value": "u",
+        "to": "620 / 99",
+        "dur": 0.8
+      },
+      "grip": {
+        "do": "appear",
+        "target": "grip + same",
+        "at": "end(zoom)",
+        "dur": 0.3
+      }
+    },
+    "goals": [
+      {
+        "say": "wi.same",
+        "when": "m == b",
+        "near": 2,
+        "show": "b",
+        "done": "wi.sameMet"
+      },
+      {
+        "say": "wi.exactly",
+        "when": "abs(m - b) == 10",
+        "near": 2,
+        "show": "m >= b ? (b + 10 <= 99 ? b + 10 : b - 10) : (b - 10 >= 1 ? b - 10 : b + 10)",
+        "done": "wi.exactlyMet"
+      },
+      {
+        "say": "wi.flip",
+        "when": "was > b ? m < b : m > b",
+        "show": "was > b ? max(1, b - 15) : min(99, b + 15)",
+        "done": "wi.flipMet"
+      }
+    ]
+  },
+  "try": {
+    "question": "tryQuestion",
+    "say": "tryLine"
+  },
+  "wording": {
+    "en-US": {
+      "everyday": {
+        "readLine": "Maya found {a} shells at the beach. Leo found {b} shells. How many {word} shells did Maya find than Leo?",
+        "barsLine": "We draw a bar for Maya's {a} and a bar for Leo's {b}, both starting at the same place.",
+        "compareLine": {
+          "select": "a < b ? 'fewer' : 'more'",
+          "cases": {
+            "fewer": "Leo's bar is longer. We draw Maya's bar on until it's as long. The dashed part is how many fewer shells Maya found.",
+            "more": "Maya's bar is longer. We draw Leo's bar on until it's as long. The dashed part is how many more shells Maya found."
+          }
+        },
+        "equationLine": "{big} take away {small} finds how much longer.",
+        "answerLine": "Maya found {diff} {word} shells than Leo.",
+        "do.compare": "Make the shorter bar as long as the longer one: draw on from its end.",
+        "do.drawAlong": "Draw a line along, from the end of the shorter bar.",
+        "do.fromTheEnd": "Start at the end of the shorter bar, and draw along to the end of the longer one.",
+        "wi.sameMet": "Same length! Nobody has more, so the dashed part is gone.",
+        "wi.exactlyMet": "Maya has {diff} {word} shells than Leo.",
+        "wi.flipMet": "Now the question asks how many {word}. It's still the dashed part.",
+        "tryQuestion": "Maya found {a} shells. Leo found {b}. How many {word} shells did Maya find than Leo?",
+        "tryLine": "Now you try one.",
+        "wi.same": "Drag the end of Maya's bar. Make it just as long as Leo's.",
+        "wi.exactly": "Now make the dashed part exactly {ten}.",
+        "wi.flip": {
+          "select": "m > b ? 'fewer' : 'more'",
+          "cases": {
+            "fewer": "Can Maya have fewer shells than Leo? Make the bar shorter.",
+            "more": "Can Maya have more shells than Leo? Drag the bar past Leo's."
+          }
+        },
+        "wi.gripName": "the end of Maya's bar",
+        "wi.gripReads": "{mayaN} shells"
+      },
+      "shared": {
+        "storyEntry": {
+          "text": "Maya found {mayaN} shells at the beach. Leo found {b} shells.",
+          "visual": true
+        },
+        "questionEntry": {
+          "text": "How many {word} shells did Maya find than Leo?",
+          "visual": true
+        },
+        "firstNameEntry": {
+          "text": "Maya",
+          "visual": true
+        },
+        "secondNameEntry": {
+          "text": "Leo",
+          "visual": true
+        },
+        "topValueEntry": {
+          "text": "{mayaN}",
+          "visual": true
+        },
+        "bottomValueEntry": {
+          "text": "{b}",
+          "visual": true
+        },
+        "gapValueEntry": {
+          "text": "{diff}",
+          "visual": true
+        },
+        "equationEntry": {
+          "text": "{big} − {small} = {diff}",
+          "visual": true
+        },
+        "sameEntry": {
+          "text": "Same!",
+          "visual": true
+        }
+      }
+    }
+  }
+}
