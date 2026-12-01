@@ -12,10 +12,12 @@ wording and language the document carries, and what a viewer may do on a step. I
 that a reader (which parses and checks a document) and a player (which plays it) can be built from
 it alone.
 
-The JSON Schema for this version is [explainer-1.0.schema.json](explainer-1.0.schema.json). Two
+The JSON Schema for this version is [explainer-1.0.schema.json](explainer-1.0.schema.json). Four
 complete documents are in [examples/](examples/): `subtraction.explainer` (two-digit subtraction,
-with a trade of a ten where one is needed) and `equal-groups.explainer` (multiplication as equal
-groups). Section 22 describes these files and the script that checks them.
+with a trade of a ten where one is needed), `equal-groups.explainer` (multiplication as equal
+groups), `oclock-and-half-past.explainer` (setting a clock by dragging its hands) and
+`compare-tape.explainer` (comparing two amounts with bars, with a What if?). Section 22 describes
+these files and the script that checks them.
 
 ## Contents
 
@@ -2407,7 +2409,8 @@ Beside this reference:
 | `examples/subtraction.explainer` | Two-digit subtraction, trading a ten when the ones are too few, with two English wordings and do it with me. It uses a tall layout with the camera, and declares the shapes 0.6 to 1.35 (tall) and 1.35 to 2.2 (stage). |
 | `examples/equal-groups.explainer` | Multiplication as equal groups, counted on group by group, with two English wordings and do it with me, in which the groups may be touched in any order. Its places are named values, which a tall layout replaces to stack the groups in rows; it declares the shapes 0.6 to 0.9 (tall) and 0.9 to 2.2 (stage). |
 | `examples/oclock-and-half-past.explainer` | Setting a clock to an hour or to half past an hour, with one English wording and do it with me, for a child learning to tell the time. One value, the minutes after twelve, turns both hands. The learner drags the short hand to the hour, then the long hand half way round, within one hour, while the short hand follows; both drags may be taken hold of while the instruction is said (`early`). It uses the capabilities `drawing.turn`, `drawing.follow` and `input.drag` and colours of its own, and declares the shapes 0.9 to 1.35. |
-| `check-schema.py` | Checks that the schema accepts the three examples and the clock of the studio's test fixtures, whose drag acts it changes one key at a time, and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, a shot whose `follow` is not a name, and a plane without `at`, a plane tilted above 90 and a lens below 10. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
+| `examples/compare-tape.explainer` | A comparing word problem, "How many more or fewer shells did Maya find than Leo?", with one English wording, do it with me and What if?, for a child of about seven. Two bars start at the same place, the shorter is drawn on, dashed, to the longer one's end, and the dashed part is the difference. Its `kind` picks problems that ask the same question with a difference of the same shape (ten or more, a whole number of tens) and another size. In What if? the learner drags the end of Maya's bar by a grip, everything drawn follows, and three goals are set in turn: the bars the same, the dashed part exactly 10, and the question turned the other way, written against `was`. It is the one example with a What if?, and uses the capabilities `drawing.follow` and `input.drag`; it declares the shapes 1.35 to 2.2. |
+| `check-schema.py` | Checks that the schema accepts the four examples and the clock of the studio's test fixtures, whose drag acts it changes one key at a time, and refuses documents with an unknown verb, a missing required key, a value of the wrong type, an `areas` entry whose `ratio` is not two numbers, an `appearances` that is not a list of `light` and `dark`, and a `set` with both `value` and `text` or with `value` and no `to`, a shot whose `follow` is not a name, and a plane without `at`, a plane tilted above 90 and a lens below 10. Run it with `python3 docs/format/check-schema.py`. It uses the `jsonschema` package when it is installed and otherwise a validator of the schema keywords it uses. |
 
 ## 23. Prior art
 
