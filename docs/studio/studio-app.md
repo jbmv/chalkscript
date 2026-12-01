@@ -130,14 +130,32 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   always paced, since the skippable playback has only the watched part: the Playback control
   is unavailable meanwhile, and its choice is used again in Watch. Preview, Appearance, App
   arrangement, Reduce Motion and Speak lines apply as they do to the watched part. After the
-  last step the player offers Try one, which shows the document's `try`, and then Watch
-  again, which returns the window to Watch. A document none of whose steps has an `act` has
+  last step the player goes on to What if?, for a document that has one, and then offers Try
+  one, which shows the document's `try`, and then Watch again, which returns the window to
+  Watch. A document none of whose steps has an `act` has
   no do it with me: the control is unavailable, "No act" stands beside it, and its help gives
   the reason in full. The same is done, with its own reason, when the problem shown has no
   step the learner does, or the wording lacks an entry that do it with me says. Another
   document is first shown in Watch, and an agent's `show` returns the window to Watch. The
   choice is the window's: it changes nothing in the document and is not one of Edit > Undo's
   steps. The code is `StudioModel.setPart(_:)` and `StudioModel.guided`.
+- **What if?** For a document whose `whatIf` can be played, the Part control has a third part,
+  **What if?** (EXP-15; section 15.6 of the format reference). Choosing it opens the part at
+  once, in the same player as do it with me and on the problem shown, with every step done as
+  it is watched, so that the part can be tried without doing the steps first. The opening
+  plays, the first goal's line is shown, and the mouse then drags the handle; a release that
+  meets the goal says its line and the next goal opens, and Show me moves the handle to where
+  the goal is met. After the last goal the player offers Try one. The control also shows What
+  if? as the part chosen when the player reaches it from the last step of do it with me, and
+  Do it with me can then be chosen to start that part again. Playback and the Learner does
+  menu are unavailable meanwhile, since the part is paced and has no steps. A document
+  without a `whatIf` has the two parts alone; with the third, the control and the Learner
+  does menu are wider together than the pane of a window of the least width, and the menu
+  then goes to the next row. Where a document has a `whatIf` that cannot be
+  played, because do it with me cannot be played or the wording chosen lacks an entry the
+  part says, the control does not offer it and its help gives the reason. An edit to the
+  document while the part is shown starts the part again. The code is `PreviewPart.whatIf`,
+  `StudioModel.hasWhatIf` and `StudioModel.shownPart`.
 - **A drag's handle without the mouse.** While a step waits for a drag that names a handle, such
   as the clock's short hand, the handle is an element over the drawing that takes the
   keyboard's focus (EXP-14, `GuidedView`). Tab reaches it after the progress dots; with
@@ -396,8 +414,9 @@ a test run does not have.
 **Checks that take the screen.** The XCUITest tests in `Studio/UITests/` launch a copy of the app,
 built as `org.chalkscript.studio.uitest` on a project folder made for the run, bring it to the
 front and use the pointer and the keyboard: they turn the clock's hand with the mouse, mark
-subtraction's trade step, choose from the Learner does menu, read the window's tree and run
-XCTest's accessibility audit. A person's typing during a run goes to the copy, so they need a free,
+subtraction's trade step, choose from the Learner does menu, choose What if? in the Part
+control and drag the comparison tape's bar, read the window's tree and run XCTest's
+accessibility audit. A person's typing during a run goes to the copy, so they need a free,
 unlocked Mac.
 
 ```
@@ -481,7 +500,7 @@ Both edit the open project, so run it against a temporary folder: the app's laun
 without changing the app's saved settings. In a Debug build, the launch argument
 `-StudioPreviewAppearance` with `light` or `dark` starts the preview in that appearance, for a
 session that cannot click the control, and `-StudioPart doWithMe` and `-StudioFading 2` start
-with that part and with fading at that visit. In a Debug build, the distributed notification
+with that part and with fading at that visit; `-StudioPart whatIf` starts in What if?. In a Debug build, the distributed notification
 `org.chalkscript.studio.arrangement` with `automatic`, `captionBelow` or `captionBeside` as its
 object chooses the arrangement, and `org.chalkscript.studio.windowSize` with a width and a height
 in points as its object, such as `660 748`, sets the window's size, or its least size if that is
@@ -513,8 +532,8 @@ front, so the menu items and their shortcuts are tried by hand.
 ## Not built yet
 
 Narration in a voice fit to send to others (the window speaks lines with the system voice, for
-drafts only), in the window or in an exported video; a video of every sample at once; What
-if?, and a way to open try one other than from the end of do it with me; do it with me on
+drafts only), in the window or in an exported video; a video of every sample at once; a way
+to open try one other than from the end of do it with me or of What if?; do it with me on
 another problem of the same kind, as an app plays it; a
 timeline or inspector, editing in the window other than the ticks for the shapes an explainer is made for
 and a document's title, a document's own palette, and

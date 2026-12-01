@@ -377,6 +377,7 @@ struct ShapedExplainer: Explainer {
 /// back into the document's own units before the document reads it.
 struct ShapedGuided: GuidedExplainer {
     typealias State = GuidedDocument.State
+    typealias Tinker = GuidedDocument.Tinker
 
     /// The document as made, before it is laid out for an area.
     let made: GuidedDocument
@@ -492,6 +493,43 @@ struct ShapedGuided: GuidedExplainer {
     func checkHandle(_ step: Int, _ state: State) -> Reaction<State> { framed(shown.checkHandle(step, state)) }
 
     func doneLines(_ step: Int, _ state: State) -> [Line] { shown.doneLines(step, state) }
+
+    // What if? (EXP-15): the document's own, with its pictures framed and a drag moved back into
+    // the document's units, as for a step.
+
+    var whatIf: (start: Tinker, goals: Int)? { shown.whatIf }
+    func goal(_ goal: Int, _ state: Tinker) -> (line: Line, state: Tinker) { shown.goal(goal, state) }
+    func picture(whatIf state: Tinker) -> Scene { framed(shown.picture(whatIf: state)) }
+    func opening(whatIf state: Tinker) -> Motion? { shown.opening(whatIf: state).map(framed) }
+
+    func drag(_ drag: Drag, goal: Int, _ state: Tinker) -> Tinker {
+        let scene = shown.picture(whatIf: state)
+        var back: (CGPoint) -> CGPoint = { $0 }
+        if scene.camera == nil {
+            let wide = framed(scene).size
+            let dx = (wide.width - scene.size.width) / 2, dy = (wide.height - scene.size.height) / 2
+            back = { CGPoint(x: $0.x - dx, y: $0.y - dy) }
+        }
+        let moved: Drag =
+            switch drag {
+            case let .began(p): .began(back(p))
+            case let .moved(p): .moved(back(p))
+            case let .ended(p): .ended(back(p))
+            }
+        return shown.drag(moved, goal: goal, state)
+    }
+
+    private func framed(_ settle: Settle<Tinker>) -> Settle<Tinker> {
+        var s = settle
+        s.motion = settle.motion.map(framed)
+        return s
+    }
+
+    func settle(goal: Int, _ state: Tinker, showMe: Bool) -> Settle<Tinker> { framed(shown.settle(goal: goal, state, showMe: showMe)) }
+    func rest(goal: Int, _ state: Tinker) -> Settle<Tinker> { framed(shown.rest(goal: goal, state)) }
+    func handle(goal: Int, _ state: Tinker) -> GuidedHandle? { shown.handle(goal: goal, state) }
+    func moveHandle(by places: Int, goal: Int, _ state: Tinker) -> Tinker { shown.moveHandle(by: places, goal: goal, state) }
+    func checkHandle(goal: Int, _ state: Tinker) -> Tinker { shown.checkHandle(goal: goal, state) }
 
     var tryOne: (line: Line, scene: Scene) {
         let t = shown.tryOne

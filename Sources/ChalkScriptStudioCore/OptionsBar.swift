@@ -60,7 +60,7 @@ public struct OptionsBar: View {
                     .accessibilityLabel(Text("Language"))
                     .fixedSize()
                 }
-                // Do it with me is the learner's and is always paced; the choice is kept for Watch.
+                // Do it with me and What if? are the learner's and are always paced; the choice is kept for Watch.
                 Picker("Playback", selection: Binding(get: { doingWithMe ? .paced : model.control }, set: { model.setControl($0) })) {
                     Text("Paced").tag(DocumentPlayback.Control.paced)
                     Text("Skippable").tag(DocumentPlayback.Control.skippable)
@@ -70,7 +70,7 @@ public struct OptionsBar: View {
                 .fixedSize()
                 .disabled(doingWithMe)
                 .help(doingWithMe
-                    ? "Do it with me is the learner's part and is always paced. The playback chosen here is used again in Watch."
+                    ? "Do it with me and What if? are the learner's parts and are always paced. The playback chosen here is used again in Watch."
                     : "Paced plays as a learner sees it. Skippable plays the helper's version, where Next finishes a step at once and counts run faster. Click a dot to play its step in either.")
                 // The player is still whenever the Mac's setting is on, so the tick cannot be taken
                 // off then.
@@ -125,35 +125,53 @@ public struct OptionsBar: View {
         .onChange(of: model.playerSerial) { resetDrafts() }
     }
 
-    /// Whether the window is playing the shown document's do it with me.
+    /// Whether the window is playing the shown document in the learner's player: its do it with
+    /// me, or What if? or try one after it.
     private var doingWithMe: Bool { model.guided != nil }
 
     /// The part previewed and, beside it, which steps the learner does in do it with me; or, for
     /// a document that cannot play do it with me, the part's control disabled beside the reason.
-    /// They stay together when the row wraps.
-    private var partControls: some View {
-        HStack(spacing: 10) {
-            Picker("Part", selection: Binding(get: { doingWithMe ? PreviewPart.doWithMe : .watch }, set: { model.setPart($0) })) {
-                Text("Watch").tag(PreviewPart.watch)
-                Text("Do it with me").tag(PreviewPart.doWithMe)
+    /// What if? is a third part of the control for a document that has one to play (EXP-15).
+    /// The two stay together when the row wraps, except with the third part, when together
+    /// they are wider than the pane at the window's least width and so wrap as the rest do.
+    @ViewBuilder private var partControls: some View {
+        if model.hasWhatIf {
+            partPicker
+            besidePart
+        } else {
+            HStack(spacing: 10) {
+                partPicker
+                besidePart
             }
-            .pickerStyle(.segmented)
-            .accessibilityLabel(Text("Part"))
             .fixedSize()
-            .disabled(model.guidedUnavailable != nil || model.player == nil)
-            .help(model.guidedUnavailable?.detail
-                ?? "The part of the learner's version that is played. In Do it with me the mouse is the learner's pencil: a click on the drawing is a tap and a drag is a stroke, and Show me plays the step instead. It is played on the problem shown, always paced, and goes on to Try one as in an app. It changes nothing in the document.")
-            if let unavailable = model.guidedUnavailable {
-                Label(unavailable.reason, systemImage: "info.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .help(unavailable.detail)
-            } else if model.player != nil {
-                // A document that cannot be played says so in the pane, and has no steps to choose.
-                learnerStepsMenu
-            }
         }
+    }
+
+    private var partPicker: some View {
+        Picker("Part", selection: Binding(get: { model.shownPart }, set: { model.setPart($0) })) {
+            Text("Watch").tag(PreviewPart.watch)
+            Text("Do it with me").tag(PreviewPart.doWithMe)
+            if model.hasWhatIf { Text("What if?").tag(PreviewPart.whatIf) }
+        }
+        .pickerStyle(.segmented)
+        .accessibilityLabel(Text("Part"))
         .fixedSize()
+        .disabled(model.guidedUnavailable != nil || model.player == nil)
+        .help(model.guidedUnavailable?.detail ?? Self.partHelp(whatIf: model.hasWhatIf, unavailable: model.whatIfUnavailable))
+    }
+
+    /// What stands beside the Part control: why do it with me cannot be played, or the Learner
+    /// does menu.
+    @ViewBuilder private var besidePart: some View {
+        if let unavailable = model.guidedUnavailable {
+            Label(unavailable.reason, systemImage: "info.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .help(unavailable.detail)
+        } else if model.player != nil {
+            // A document that cannot be played says so in the pane, and has no steps to choose.
+            learnerStepsMenu
+        }
     }
 
     /// Which steps the learner does in do it with me, standing in for the choice an app makes
@@ -173,8 +191,21 @@ public struct OptionsBar: View {
         }
         .accessibilityLabel(Text("Learner does"))
         .fixedSize()
-        .disabled(!doingWithMe)
+        .disabled(model.shownPart != .doWithMe)
         .help("Which steps the learner does is the choice of the app that plays the explainer, from the steps the document allows; this stands in for that choice. Every step is the default. Fading is one policy an app may use: the app counts the times a learner has done the explainer, and on the first visit the learner does only the last step, then one step more on each return, from the last step back. Now the learner does \(Self.list(does))\(rest); the dots of those steps are ringed. Of this problem's steps a learner can do \(Self.list(steps)), so visit \(steps.count) is the last that differs. Changing it starts the part again. It is the window's and is saved to no document.")
+    }
+
+    /// The Part control's help: what each part it offers is, and why a document's What if? is
+    /// not among them when it cannot be played.
+    private static func partHelp(whatIf: Bool, unavailable: PartUnavailable?) -> String {
+        var text = "The part of the learner's version that is played. In Do it with me the mouse is the learner's pencil: a click on the drawing is a tap and a drag is a stroke, and Show me plays the step instead. It is played on the problem shown, always paced, and goes on to "
+        text += whatIf ? "What if? and then Try one as in an app. " : "Try one as in an app. "
+        if whatIf {
+            text += "What if? opens that part at once, on the same problem with its steps done as watched: drag the handle to meet each goal, or click Show me. "
+        } else if let unavailable {
+            text += "What if? is not offered: " + unavailable.detail.prefix(1).lowercased() + unavailable.detail.dropFirst() + " "
+        }
+        return text + "It changes nothing in the document."
     }
 
     /// "count", "takeTens and count", "takeOnes, takeTens and count".

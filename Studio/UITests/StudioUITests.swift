@@ -198,6 +198,59 @@ final class StudioUITests: XCTestCase {
         picture("subtraction-traded")
     }
 
+    // MARK: What if?
+
+    /// What if? chosen in the Part control (EXP-15), on the comparison tape with Maya's 34 shells
+    /// and Leo's 52: the part opens with the steps done, the end of Maya's bar is dragged to the
+    /// end of Leo's, which meets the first goal, and Show me meets the second.
+    func testThePartControlOpensWhatIfAndTheBarIsDragged() throws {
+        launch("tape")
+        let part = app.radioGroups.matching(NSPredicate(format: "label == %@", "Part")).firstMatch
+        XCTAssertTrue(part.waitForExistence(timeout: 20), "no Part control")
+        let whatIf = part.radioButtons["What if?"]
+        XCTAssertTrue(whatIf.waitForExistence(timeout: 20), "the Part control does not offer What if?")
+        measure("parts: \(part.radioButtons.allElementsBoundByIndex.map(\.label)) frame \(part.frame)")
+        picture("what-if-offered")
+        whatIf.click()
+
+        // The handle is offered once the opening has played and the first goal's line has been shown.
+        XCTAssertTrue(handle.waitForExistence(timeout: 30), "What if? did not open a goal")
+        XCTAssertEqual(whatIf.value as? Int, 1, "What if? is not the part shown as chosen")
+        XCTAssertEqual(text(caption), "Drag the end of Maya's bar. Make it just as long as Leo's.")
+        XCTAssertEqual(handle.label, "the end of Maya's bar")
+        measure("handle: label \"\(handle.label)\" value \"\(handle.value ?? "")\" frame \(handle.frame)")
+        measure("dots in What if?: \(app.buttons["explain.dot.0"].exists)")
+        sleep(1)
+        picture("what-if-open")
+
+        // The picture is 1000 units wide and 560 high, centred in the drawing and as wide as the
+        // Square preview there. In What if? a shell is 620 / 99 units, the bars begin at 200 and
+        // Maya's bar is 179 down.
+        let frame = handle.frame
+        let scale = min(frame.width, frame.height * 1.1) / 1000
+        let middle = handle.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        func end(shells: Double) -> XCUICoordinate {
+            middle.withOffset(CGVector(dx: (200 + shells * 620 / 99 - 500) * scale, dy: (179 - 280) * scale))
+        }
+        end(shells: 34).click(forDuration: 0.3, thenDragTo: end(shells: 52), withVelocity: .slow, thenHoldForDuration: 0.3)
+        let met = waitForText(caption, timeout: 10) { $0.hasPrefix("Same length!") }
+        picture("what-if-dragged")
+        measure("after the drag: line: \(text(caption))")
+        XCTAssertTrue(met, "the bar dragged to Leo's 52 did not meet the goal: \(text(caption))")
+
+        // The second goal opens by itself, and Show me meets it.
+        XCTAssertTrue(waitForText(caption, timeout: 15) { $0 == "Now make the dashed part exactly 10." }, "no second goal: \(text(caption))")
+        let showMe = app.buttons["explain.showMe"]
+        XCTAssertTrue(showMe.waitForExistence(timeout: 10), "no Show me in What if?")
+        showMe.click()
+        XCTAssertTrue(waitForText(caption, timeout: 15) { $0.hasPrefix("Maya has 10") }, "Show me did not meet the second goal: \(text(caption))")
+        picture("what-if-shown")
+
+        // Watch returns the window to the studio's own player.
+        part.radioButtons["Watch"].click()
+        XCTAssertTrue(app.buttons["explain.dot.0"].waitForExistence(timeout: 10), "Watch did not return to the watched part")
+    }
+
     // MARK: the Learner does menu
 
     /// Fading, visit 1 has the learner do the last step alone: the trade step is then watched, so

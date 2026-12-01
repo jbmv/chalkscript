@@ -44,7 +44,7 @@ struct ContentView: View {
             // session that cannot click the control.
             if UserDefaults.standard.bool(forKey: "StudioReduceMotion") { model.setReduceMotion(true) }
             // `-StudioFading 2` and `-StudioPart doWithMe` start with fading at that visit and
-            // with that part.
+            // with that part; `-StudioPart whatIf` starts in What if?.
             let visit = UserDefaults.standard.integer(forKey: "StudioFading")
             if visit > 0 { model.setLearnerSteps(.fading(visit: visit)) }
             if let part = UserDefaults.standard.string(forKey: "StudioPart").flatMap(PreviewPart.init(rawValue:)) { model.setPart(part) }
@@ -377,9 +377,10 @@ struct DocumentPane: View {
                             if let area { model.player?.layOut(for: area) }
                         }
                         // After Try one the learner's player starts over at its own watched
-                        // part, which the studio's player plays.
+                        // part, which the studio's player plays. When it goes on from do it
+                        // with me to What if?, the Part control follows it.
                         .onChange(of: guided.part) { _, now in
-                            if now == .watch { model.setPart(.watch) }
+                            if now == .watch { model.setPart(.watch) } else { model.learnerReached(now) }
                         }
                     } else if let player = model.player {
                         ExplainerView(player: player, labels: .studio, forceStill: model.reduceMotion, dotsJump: true, arrangement: arrangement)
