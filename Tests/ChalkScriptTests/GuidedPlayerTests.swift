@@ -317,6 +317,37 @@ struct GuidedPlayerTests {
         #expect(p.part == .watch && p.phase == .ready)
     }
 
+    @Test func aReleaseWhileAGoalsLineIsSaidIsJudgedWhenTheLineEndsAndTheLineIsHeardToItsEnd() {
+        let (p, v) = make()
+        toWhatIf(p, v)
+        #expect(p.listening && v.busy, "the goal's line is being said")
+        let stops = v.stops
+        // Let go at 10, which is the goal, before the line is done.
+        p.touchBegan(at: CGPoint(x: 60, y: 300))
+        p.touchMoved(to: CGPoint(x: 100, y: 300))
+        p.touchEnded(at: CGPoint(x: 100, y: 300))
+        p.advance(by: 1.0 / 60)
+        #expect(p.phase == .whatIf(goal: 0, met: false) && p.haptics == 0 && v.stops == stops && v.said.last?.display == "Make it 10.")
+        v.finish()
+        p.advance(by: 1.0 / 60)
+        #expect(p.phase == .whatIf(goal: 0, met: true) && p.haptics == 1 && !p.listening)
+        #expect(v.said.last?.display == "Yes!")
+        p.settle(v)
+        #expect(p.phase == .whatIf(goal: 1, met: false) && !p.listening)
+    }
+
+    @Test func aTouchHeldWhenTheGoalsLineEndsIsJudgedWhenItIsLetGo() {
+        let (p, v) = make()
+        toWhatIf(p, v)
+        p.touchBegan(at: CGPoint(x: 60, y: 300))
+        p.touchMoved(to: CGPoint(x: 100, y: 300))
+        v.finish()
+        p.advance(by: 1.0 / 60)
+        #expect(!p.listening && p.phase == .whatIf(goal: 0, met: false))
+        p.touchEnded(at: CGPoint(x: 100, y: 300))
+        #expect(p.phase == .whatIf(goal: 0, met: true) && p.haptics == 1)
+    }
+
     @Test func withoutWhatIfDoItWithMeGoesOnToTryOne() {
         let (p, v) = make(learnerSteps: .fading(visit: 1), whatIf: false)
         #expect(p.parts == [.watch, .doWithMe, .tryOne])
