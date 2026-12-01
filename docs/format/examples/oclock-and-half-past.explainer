@@ -1,0 +1,243 @@
+{
+  "format": "chalkscript-explainer",
+  "version": "1.0",
+  "profile": "open",
+  "requires": ["drawing.turn", "drawing.follow", "input.drag"],
+  "id": "oclock-and-half-past",
+  "title": "O'clock and half past",
+  "about": { "licence": "CC-BY-4.0" },
+  "sourceLocale": "en-US",
+  "params": {
+    "hour": { "type": "int", "min": 1, "max": 12 },
+    "minute": { "type": "choice", "values": [0, 30] }
+  },
+  "let": {
+    "hourT": "60 * mod(hour, 12)",
+    "goalT": "60 * mod(hour, 12) + minute",
+    "next": "mod(hour, 12) + 1",
+    "low": "1",
+    "top": "12",
+    "six": "6",
+    "tens": "div(minute, 10)",
+    "ones": "mod(minute, 10)",
+    "shownHour": "mod(round(t / 60) + 11, 12) + 1",
+    "shownNumber": "mod(round(mod(t, 60) / 5) + 11, 12) + 1"
+  },
+  "vars": { "t": "0" },
+  "samples": [
+    { "hour": 3, "minute": 0 },
+    { "hour": 8, "minute": 30 },
+    { "hour": 12, "minute": 0 },
+    { "hour": 12, "minute": 30 }
+  ],
+  "kind": { "same": ["minute"], "differ": ["hour"], "search": { "hour": [2, 10] } },
+  "areas": [{ "layout": "stage", "ratio": [0.9, 1.35] }],
+  "layouts": { "stage": { "size": [880, 800] } },
+  "colours": {
+    "hour": { "light": "#CF6900", "dark": "#FCA200", "cue": "the short, wide hand, and the hour on the left of the colon" },
+    "minute": { "light": "#1B8A8A", "dark": "#5ABDBD", "cue": "the long, thin hand, the minutes on the right of the colon, and the half of the face it goes round for half past" }
+  },
+  "elements": {
+    "face": { "kind": "shape", "ellipse": [140, 100, 600, 600], "ink": "line", "start": { "progress": 0 } },
+    "half": {
+      "kind": "shape", "closed": true, "fill": "minute.soft", "z": -1,
+      "points": [[440, 400], { "arc": [440, 400, 296], "from": 0, "to": 180 }],
+      "start": { "opacity": 0 }
+    },
+    "bigTicks": {
+      "kind": "line", "repeat": 12, "let": { "a": "30 * i + 30" },
+      "from": ["440 + 276 * sin(a)", "400 - 276 * cos(a)"], "to": ["440 + 292 * sin(a)", "400 - 292 * cos(a)"],
+      "ink": "text", "start": { "progress": 0 }
+    },
+    "nums": {
+      "kind": "text", "repeat": 12, "let": { "k": "i + 1" },
+      "at": ["440 + 235 * sin(30 * i + 30)", "414 - 235 * cos(30 * i + 30)"],
+      "anchor": "middle", "size": 40, "style": "body", "ink": "text", "text": "numEntry", "start": { "opacity": 0 }
+    },
+    "hourHand": {
+      "kind": "shape", "closed": true, "fill": "hour", "pivot": [440, 400],
+      "points": [[451, 400], [440, 275], [429, 400], [440, 420]],
+      "turn": "t / 2", "z": 2, "start": { "opacity": 0 }
+    },
+    "minuteHand": {
+      "kind": "shape", "closed": true, "fill": "minute", "pivot": [440, 400],
+      "points": [[446, 400], [440, 205], [434, 400], [440, 428]],
+      "turn": "6 * t", "z": 3, "start": { "opacity": 0 }
+    },
+    "hub": { "kind": "shape", "ellipse": [431, 391, 18, 18], "fill": "text", "z": 4, "start": { "opacity": 0 } },
+    "hourText": {
+      "kind": "text", "at": [428, 772], "anchor": "end", "size": 54, "style": "body", "ink": "hour",
+      "text": "hourEntry", "start": { "opacity": 0 }
+    },
+    "colon": {
+      "kind": "text", "at": [440, 768], "anchor": "middle", "size": 54, "style": "body", "ink": "text",
+      "text": "colonEntry", "start": { "opacity": 0 }
+    },
+    "minText": {
+      "kind": "text", "at": [452, 772], "anchor": "start", "size": 54, "style": "body", "ink": "minute",
+      "text": "minEntry", "start": { "opacity": 0 }
+    },
+    "hourRing": { "kind": "outline", "around": "nums[hour - 1]", "ink": "hour", "style": "ring", "start": { "progress": 0 } },
+    "nextRing": { "kind": "outline", "around": "nums[next - 1]", "ink": "hour", "style": "ring", "start": { "progress": 0 } },
+    "sixRing": { "kind": "outline", "around": "nums[5]", "ink": "minute", "style": "ring", "start": { "progress": 0 } }
+  },
+  "sequence": ["face", "short", "goal", "hour", "hourTop", "long", "oclock", "halfway", "half", "past", "read"],
+  "steps": {
+    "face": {
+      "say": "faceLine",
+      "actions": {
+        "draw": { "do": "draw", "target": "face", "dur": 2 },
+        "ticks": { "do": "draw", "target": "bigTicks", "at": "end(draw)", "dur": 0.3, "each": 0.15 },
+        "nums": { "do": "appear", "target": "nums", "at": "end(draw)", "dur": 0.3, "each": 0.15 }
+      }
+    },
+    "short": {
+      "say": "shortLine",
+      "hold": 0.6,
+      "actions": {
+        "hub": { "do": "appear", "target": "hub", "dur": 0.3 },
+        "out": { "do": "appear", "target": "hourHand", "at": "end(hub)", "dur": 1, "grow": 0 },
+        "pulse": { "do": "pulse", "target": "hourHand", "at": "end(out) + 0.3" }
+      }
+    },
+    "goal": {
+      "say": "goalLine",
+      "actions": { "show": { "do": "appear", "target": "hourText + colon + minText", "dur": 0.5 } }
+    },
+    "hour": {
+      "when": "hour < 12",
+      "say": "hourLine",
+      "actions": {
+        "turn": { "do": "set", "value": "t", "to": "hourT", "dur": 2 },
+        "ring": { "do": "draw", "target": "hourRing", "at": "end(turn)", "dur": 0.5 },
+        "point": { "do": "pulse", "target": "nums[hour - 1]", "at": "end(turn)" }
+      },
+      "act": {
+        "input": "drag", "say": "do.hour",
+        "handle": "hourHand", "value": "t", "range": [0, 720], "wrap": true, "snap": 60, "early": true,
+        "then": "watch",
+        "label": "do.shortHandName", "reads": "do.shortHandReads",
+        "misses": { "place": "do.hourPlace", "short": "do.keepGoing", "tap": "do.holdShort", "nothing": "do.onTheShortHand" }
+      }
+    },
+    "hourTop": {
+      "when": "hour == 12",
+      "say": "hourTopLine",
+      "actions": {
+        "ring": { "do": "draw", "target": "hourRing", "dur": 0.5 },
+        "point": { "do": "pulse", "target": "hourHand", "at": "end(ring)" }
+      }
+    },
+    "long": {
+      "say": "longLine",
+      "hold": 0.6,
+      "actions": {
+        "out": { "do": "appear", "target": "minuteHand", "dur": 1, "grow": 0 },
+        "pulse": { "do": "pulse", "target": "minuteHand", "at": "end(out) + 0.3" }
+      }
+    },
+    "oclock": {
+      "when": "minute == 0",
+      "say": "oclockLine",
+      "actions": {
+        "hands": { "do": "pulse", "target": "hourHand + minuteHand" },
+        "read": { "do": "pulse", "target": "hourText + colon + minText", "at": "end(hands)" }
+      }
+    },
+    "halfway": {
+      "when": "minute == 30",
+      "say": "halfwayLine",
+      "actions": {
+        "shade": { "do": "appear", "target": "half", "dur": 0.8 },
+        "top": { "do": "pulse", "target": "nums[11]", "at": "end(shade)", "wait": "@top" },
+        "six": { "do": "pulse", "target": "nums[5]", "at": "end(top)", "wait": "@six" }
+      }
+    },
+    "half": {
+      "when": "minute == 30",
+      "say": "halfLine",
+      "actions": {
+        "turn": { "do": "set", "value": "t", "to": "goalT", "dur": 3 },
+        "ring": { "do": "draw", "target": "sixRing", "at": "end(turn)", "dur": 0.5 }
+      },
+      "act": {
+        "input": "drag", "say": "do.half",
+        "handle": "minuteHand", "value": "t", "range": ["hourT", "hourT + 60"], "snap": 5, "early": true,
+        "then": "watch",
+        "label": "do.longHandName", "reads": "do.longHandReads",
+        "misses": { "place": "do.halfPlace", "short": "do.keepGoingHalf", "tap": "do.holdLong", "nothing": "do.onTheLongHand" }
+      }
+    },
+    "past": {
+      "when": "minute == 30",
+      "say": "pastLine",
+      "actions": {
+        "unshade": { "do": "fade", "target": "half", "to": 0, "dur": 0.5 },
+        "was": { "do": "pulse", "target": "nums[hour - 1]", "at": "end(unshade)" },
+        "ring": { "do": "draw", "target": "nextRing", "at": "end(was)", "dur": 0.5 },
+        "hand": { "do": "pulse", "target": "hourHand", "at": "end(ring)" }
+      }
+    },
+    "read": {
+      "say": "readLine",
+      "hold": 1.5,
+      "actions": { "pulse": { "do": "pulse", "target": "hourText + colon + minText" } }
+    }
+  },
+  "wording": {
+    "en-US": {
+      "everyday": {
+        "faceLine": "This is a clock. The numbers go round from {low} to {top}.",
+        "shortLine": "This is the short hand. It shows the hour.",
+        "goalLine": {
+          "select": "minute == 0 ? 'zero' : 'half'",
+          "cases": {
+            "zero": "Let's make the clock say {hour} o'clock.",
+            "half": "Let's make the clock say half past {hour}."
+          }
+        },
+        "hourLine": "First the hour. The short hand turns round to the {hour}.",
+        "hourTopLine": "First the hour. The short hand points to the {top} already.",
+        "longLine": "This is the long hand. It shows the minutes. At o'clock it points straight up, to the {top}.",
+        "oclockLine": "The short hand points to the {hour}. The long hand points to the {top}. It is {hour} o'clock.",
+        "halfwayLine": "Half past means half way round. The long hand goes from the {@top}{top}, round the coloured half, down to the {@six}{six}.",
+        "halfLine": "The long hand turns half way round, to the {six}. Watch the short hand. It moves too.",
+        "pastLine": "The short hand moved too. The long hand went half way round, so the short hand went half way from the {hour} to the {next}.",
+        "readLine": {
+          "select": "minute == 0 ? 'zero' : 'half'",
+          "cases": {
+            "zero": "Now the clock says {hour} o'clock.",
+            "half": "Now the clock says half past {hour}."
+          }
+        },
+        "do.hour": "Turn the short hand round to the {hour}.",
+        "do.half": "Turn the long hand round the coloured half, down to the {six}. Watch the short hand move too.",
+        "do.hourPlace": "That points to the {shownHour}. Turn it to the {hour}.",
+        "do.keepGoing": "Keep going, round to the {hour}.",
+        "do.keepGoingHalf": "Keep going, round to the {six}.",
+        "do.halfPlace": {
+          "select": "t < goalT ? 'before' : (t < hourT + 60 ? 'after' : 'round')",
+          "cases": {
+            "before": "That points to the {shownNumber}. Keep going, to the {six}.",
+            "after": "That points to the {shownNumber}. That is past the {six}. Turn it back to the {six}.",
+            "round": "That went all the way round to the {top}, so the short hand moved on to the {next}. Turn the long hand back to the {six}."
+          }
+        },
+        "do.holdShort": "Hold the short hand and slide it round.",
+        "do.holdLong": "Hold the long hand and slide it round.",
+        "do.onTheShortHand": "Put your finger on the short hand, then slide it round.",
+        "do.onTheLongHand": "Put your finger on the long, thin hand, then slide it round.",
+        "do.shortHandName": "the short hand",
+        "do.longHandName": "the long hand",
+        "do.shortHandReads": "pointing to the {shownHour}",
+        "do.longHandReads": "pointing to the {shownNumber}"
+      },
+      "shared": {
+        "numEntry": { "text": "{k}", "visual": true },
+        "hourEntry": { "text": "{hour}", "visual": true },
+        "colonEntry": { "text": ":", "visual": true },
+        "minEntry": { "text": "{tens}{ones}", "visual": true }
+      }
+    }
+  }
+}
