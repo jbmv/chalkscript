@@ -52,9 +52,9 @@ extension ExplainerDocument {
             checker.findings += doc.areaFindings()
             doc = ExplainerDocument(json: json, findings: checker.findings, coverage: checker.coverage, expressions: checker.expressions)
         }
-        // A drag's handle, and the targets of a tap or a stroke, are judged in each sample, which needs the document resolved for it.
+        // A drag's handle, What if?, and the targets of a tap or a stroke, are judged in each sample, which needs the document resolved for it.
         if !checker.findings.hasErrors {
-            let dragged = doc.dragFindings() + doc.markFindings()
+            let dragged = doc.dragFindings() + doc.markFindings() + doc.whatIfFindings()
             if !dragged.isEmpty {
                 checker.findings += dragged
                 doc = ExplainerDocument(json: json, findings: checker.findings, coverage: checker.coverage, expressions: checker.expressions)
@@ -87,6 +87,9 @@ enum PlayerRefusal {
     /// A step that reads a touch (`act`) in a shot seen in space; `why` says how the shot is.
     static func actInSpace(step: String, shot: String, why: String) -> String {
         "step \(step) has an act, and its shot \(shot) \(why); a touch is read on the flat drawing only (EXP-18), so give the step a shot that is on the ground and not tilted, or remove the act"
+    }
+    static func whatIfInSpace(shot: String, why: String) -> String {
+        "What if? is played in the shot \(shot), which \(why); a touch is read on the flat drawing only (EXP-18), so give the last step a shot that is on the ground and not tilted, or remove What if?"
     }
     static func followInSpace(shot: String, why: String) -> String {
         "shot \(shot) follows a value and \(why); a shot that follows a value is framed on the flat drawing only (EXP-18), so remove follow, or the tilt and plane"
@@ -1436,7 +1439,9 @@ final class DocumentChecker {
             for k in ["target", "text"] where o[k] != nil {
                 error(.schema, DocumentPath.join(p, k), "a set with a value has no \(k): it changes the value, not a text")
             }
-            if part != .watch { error(.schema, p, "a set with a value changes a vars value in the watched part, and this action is not in it") }
+            if part != .watch && part != .whatIf {
+                error(.schema, p, "a set with a value changes a vars value in the watched part and in What if?'s actions, and this action is in neither")
+            }
             if case let .string(name)? = o["value"], case let .bool(b)? = root["vars"]?[name] {
                 error(.schema, DocumentPath.join("/vars", name), "\(name) is changed by a set, so it must start as a number, and it is \(b)")
             }
@@ -1609,58 +1614,96 @@ final class DocumentChecker {
             entry(i, "watch", "/intro", part: .watch)
             entry(i, "guided", "/intro", part: .guided)
         }
-        // With the capability `input.drag`, `axis` and `per` may be left out together, and the drag is read from the
-        // drawing as an act's is (section 15.6).
-        let readsDrag = (root["requires"]?.array ?? []).contains(.string("input.drag"))
-        if let w = object(root["whatIf"], "/whatIf", known: ["say", "handle", "bind", "range", "axis", "per", "snap", "goals", "done"],
-                          required: ["say", "handle", "bind", "range", "goals"] + (readsDrag ? [] : ["axis", "per"])) {
-            let scope = SlotScope(values: .all)
-            entry(w, "say", "/whatIf", part: .whatIf)
-            slot(w["handle"], "/whatIf/handle", .selection, scope)
-            nameRef(w, "bind", "/whatIf", in: vars, what: "vars value")
-            if readsDrag, w["axis"] == nil || w["per"] == nil {
-                if w["axis"] != nil || w["per"] != nil {
-                    error(.schema, "/whatIf", "a What if? gives axis and per together, or neither, when it is read from the drawing")
-                } else {
-                    used.append(("drawing.follow", "/whatIf/bind"))
-                    if case let .string(v)? = w["bind"], vars.contains(v), let handle = expressions["/whatIf/handle"] {
-                        var named = Set<String>()
-                        handle.root.walk { if case let .name(n) = $0.kind, elements[n] != nil { named.insert(n) } }
-                        if !named.isEmpty && named.isDisjoint(with: dragFollowing(v)) {
-                            error(.ref, "/whatIf/handle", "\(named.sorted().joined(separator: ", ")) does not follow \(v): none of its keys names \(v), directly or through a let, so a drag would move nothing")
-                        }
-                    }
-                }
-            }
-            if let r = w["range"] {
-                if case let .array(a) = r, a.count == 2 {
-                    slot(a[0], "/whatIf/range/0", .number, scope)
-                    slot(a[1], "/whatIf/range/1", .number, scope)
-                } else {
-                    error(.schema, "/whatIf/range", "range is not [min, max]")
-                }
-            }
-            _ = oneOf(w, "axis", "/whatIf", ["x", "y"])
-            slot(w["per"], "/whatIf/per", .number, scope)
-            slot(w["snap"], "/whatIf/snap", .number, scope)
-            if let goals = w["goals"] {
-                if case let .array(a) = goals, !a.isEmpty {
-                    for (k, g) in a.enumerated() {
-                        let gp = "/whatIf/goals/\(k)"
-                        guard let go = object(g, gp, known: ["when", "say", "show"], required: ["when", "say", "show"]) else { continue }
-                        slot(go["when"], gp + "/when", .truth, scope)
-                        entry(go, "say", gp, part: .whatIf)
-                        slot(go["show"], gp + "/show", .value, scope)
-                    }
-                } else {
-                    error(.schema, "/whatIf/goals", "goals is not a non-empty array")
-                }
-            }
-            entry(w, "done", "/whatIf", part: .whatIf)
+        if let w = object(root["whatIf"], "/whatIf", known: Self.whatIfKeys + ["axis", "per"], required: ["handle", "bind", "range", "label", "reads", "goals"]) {
+            checkWhatIf(w)
         }
         if let plays = object(root["plays"], "/plays", known: ["paced", "skippable"]) {
             nameRef(plays, "paced", "/plays", in: wordingNames, what: "wording")
             nameRef(plays, "skippable", "/plays", in: wordingNames, what: "wording")
+        }
+    }
+
+    /// The keys of What if? (section 15.6).
+    static let whatIfKeys = ["say", "handle", "bind", "range", "wrap", "snap", "pad", "label", "reads", "actions", "goals", "done"]
+    /// The local of a goal's `when`, `show`, `say` and `done`: the bound value as the goal opened (section 15.6).
+    static let whatIfLocals: Set<String> = ["was"]
+
+    /// What if?: the drag it reads from the drawing as an act's is (section 15.9), its opening and its goals (section 15.6).
+    func checkWhatIf(_ w: JSONObject) {
+        let wp = "/whatIf"
+        let scope = SlotScope(values: .all)
+        let goalScope = SlotScope(values: .all, locals: Self.whatIfLocals)
+        used.append(("input.drag", wp))
+        for key in ["axis", "per"] where w[key] != nil {
+            error(.schema, DocumentPath.join(wp, key), "\(key) is not a key of a What if?: the viewer's drag is read from the drawing, as section 15.9 reads it")
+        }
+        // The viewer drags in the shot the last step leaves, or in one the opening frames; a touch is read on the flat drawing.
+        var holding = (root["opening"]?.string).map { [$0] } ?? []
+        for case let .string(name) in root["sequence"]?.array ?? [] {
+            let eff = effectiveStep(name)
+            let framed = (eff["actions"]?.object?.entries ?? []).compactMap { $0.value["do"] == .string("frame") ? $0.value["shot"]?.string : nil }
+            holding = framed.isEmpty ? (eff["shot"]?.string).map { [$0] } ?? holding : framed
+        }
+        let opened = (w["actions"]?.object?.entries ?? []).compactMap { $0.value["do"] == .string("frame") ? $0.value["shot"]?.string : nil }
+        for shot in opened.isEmpty ? holding : opened {
+            if let spec = root["shots"]?[shot]?.object, let why = isSeenInSpace(spec) {
+                error(.capability, wp, PlayerRefusal.whatIfInSpace(shot: shot, why: why))
+                break
+            }
+        }
+        entry(w, "say", wp, part: .whatIf)
+        entry(w, "label", wp, part: .whatIf)
+        entry(w, "reads", wp, part: .whatIf)
+        entry(w, "done", wp, part: .whatIf)
+        slot(w["handle"], wp + "/handle", .selection, scope)
+        slot(w["pad"], wp + "/pad", .number, scope)
+        slot(w["snap"], wp + "/snap", .number, scope)
+        bool(w, "wrap", wp)
+        if let r = w["range"] {
+            if case let .array(a) = r, a.count == 2 {
+                slot(a[0], wp + "/range/0", .number, scope)
+                slot(a[1], wp + "/range/1", .number, scope)
+            } else {
+                error(.schema, wp + "/range", "range is not [min, max]")
+            }
+        }
+        // The value the drag changes: a `vars` value that starts as a number, which the handle follows.
+        if let v = string(w, "bind", wp) {
+            nameRef(w, "bind", wp, in: vars, what: "vars value")
+            used.append(("drawing.follow", wp + "/bind"))
+            if vars.contains(v) {
+                if case let .bool(b)? = root["vars"]?[v] {
+                    error(.ref, wp + "/bind", "\(v) is changed by a drag, so it must start as a number, and it is \(b)")
+                }
+                if let handle = expressions[wp + "/handle"] {
+                    var named = Set<String>()
+                    handle.root.walk { if case let .name(n) = $0.kind, elements[n] != nil { named.insert(n) } }
+                    if !named.isEmpty && named.isDisjoint(with: dragFollowing(v)) {
+                        error(.ref, wp + "/handle", "\(named.sorted().joined(separator: ", ")) does not follow \(v): none of its keys names \(v), directly or through a let, so a drag would move nothing")
+                    }
+                }
+                for name in Self.sets(of: v, in: w["actions"]) {
+                    error(.schema, DocumentPath.join(wp, "actions", name), "\(v) is the value the viewer drags, so What if?'s actions do not set it")
+                }
+            }
+        }
+        if w["actions"] != nil {
+            actions(w["actions"], wp + "/actions", names: Set(w["actions"]?.object?.keys ?? []), part: .whatIf)
+        }
+        if let goals = w["goals"] {
+            if case let .array(a) = goals, !a.isEmpty {
+                for (k, g) in a.enumerated() {
+                    let gp = "/whatIf/goals/\(k)"
+                    guard let go = object(g, gp, known: ["say", "when", "show", "near", "done"], required: ["say", "when", "show"]) else { continue }
+                    slot(go["when"], gp + "/when", .truth, goalScope)
+                    slot(go["show"], gp + "/show", .value, goalScope)
+                    slot(go["near"], gp + "/near", .number, goalScope)
+                    entry(go, "say", gp, part: .whatIf, locals: Self.whatIfLocals)
+                    entry(go, "done", gp, part: .whatIf, locals: Self.whatIfLocals)
+                }
+            } else {
+                error(.schema, "/whatIf/goals", "goals is not a non-empty array")
+            }
         }
     }
 
@@ -1922,7 +1965,7 @@ final class DocumentChecker {
 // MARK: what a problem's values show of a drag (section 21)
 
 /// A drag's handle as a polygon at a value, and what is measured of it. Lengths are in the drawing's units.
-private enum DragShape {
+enum DragShape {
     /// The points of the drawn instance's outline, turned as it is drawn; the corners of its bounds for
     /// what has no outline of its own.
     static func outline(_ d: DrawnInstance) -> [CGPoint] {
@@ -2118,21 +2161,6 @@ extension ExplainerDocument {
             }
             let wraps = act["wrap"] == .bool(true)
 
-            /// The handle, as drawn with the value at `x`.
-            func drawn(_ i: DocumentInstance, at x: Double) -> DrawnInstance? {
-                let kept = (g.varValues, g.state)
-                defer { (g.varValues, g.state) = kept }
-                g.state = [:]
-                g.varValues[v] = .number(x)
-                return try? DocumentFilm.drawn(i, g, roles)
-            }
-            /// The elements' instances that follow the value, which wrap and fold judge.
-            let followers: [DocumentInstance] = FollowAnalysis(root: root, expressions: expressions, only: [v]).following.sorted().flatMap { name -> [DocumentInstance] in
-                guard let n = try? g.instanceCount(name) else { return [] }
-                let repeated = root["elements"]?[name]?["repeat"] != nil
-                return (0..<(repeated ? n : 1)).map { DocumentInstance(name, repeated ? $0 : nil) }
-            }
-
             // The right value is reachable: the `set`'s `to` lies in the range, on a place of the snap.
             let tracks = built.valueTracks[k].filter { $0.name == v }
             for t in tracks {
@@ -2158,123 +2186,9 @@ extension ExplainerDocument {
                 }
             }
 
-            // A reference to what the handle is: the instances it may be, as drawn at the start.
-            let x0 = start ?? lo
-            for h in handles {
-                guard let at = drawn(h, at: x0) else { continue }
-                let name = h.description
-
-                // Wrap: the drawing is the same at both ends.
-                if wraps {
-                    var worst: (Double, DocumentInstance)?
-                    for f in followers {
-                        guard let a = drawn(f, at: lo), let b = drawn(f, at: hi) else { continue }
-                        let d = DragShape.difference(DragShape.outline(a), DragShape.outline(b))
-                        if d > 0.05, d > (worst?.0 ?? 0) { worst = (d, f) }
-                    }
-                    if let (d, f) = worst {
-                        report(.error, .eval, ap + "/wrap", "step \(step): wrap is true, and \(f) is drawn \(d.isFinite ? Canonical.number((d * 10).rounded() / 10) + " units" : "differently") apart at \(v) \(Canonical.number(lo)) and at \(Canonical.number(hi)), so going round would jump")
-                    }
-                }
-
-                // The path of the handle's far end over the range: it must not double back on itself.
-                let pivot = at.pivot
-                let count = min(1440, max(360, Int(((hi - lo) / (snap / 4)).rounded(.up))))
-                var path: [(x: Double, p: CGPoint)] = []
-                for j in 0...count {
-                    let x = lo + (hi - lo) * Double(j) / Double(count)
-                    if let d = drawn(h, at: x) { path.append((x, DragShape.far(DragShape.outline(d), from: d.pivot))) }
-                }
-                var foldedAt: Double?
-                var last: CGVector?
-                for j in 1..<max(path.count, 1) {
-                    let d = CGVector(dx: path[j].p.x - path[j - 1].p.x, dy: path[j].p.y - path[j - 1].p.y)
-                    guard hypot(d.dx, d.dy) > 1e-6 else { continue }
-                    if let l = last, (l.dx * d.dx + l.dy * d.dy) / (hypot(l.dx, l.dy) * hypot(d.dx, d.dy)) < -0.5 {
-                        foldedAt = path[j - 1].x
-                        break
-                    }
-                    last = d
-                }
-                if let x = foldedAt {
-                    report(.warning, .eval, ap + "/range", "step \(step): the far end of \(name) doubles back on its own path near \(v) \(Canonical.number((x * 100).rounded() / 100)), where two values draw it at the same place, so a drag cannot tell them apart")
-                }
-
-                // Size: the handle's capsule, and the places the far end rests at.
-                let width = max(DragShape.width(DragShape.outline(at)), 2)
-                let capsule = (width + 2 * pad) * scale
-                let areaText = "a drawing area \(Canonical.number(Self.dragReferenceSide)) points on its longer side" + (area == nil ? "" : " at the narrowest shape declared")
-                if capsule < Self.touchTarget {
-                    let needed = ((Self.touchTarget / scale - width) / 2).rounded(.up)
-                    report(.warning, .touch, ap + "/pad", "step \(step): the capsule round \(name) is \(points(capsule)) points across in \(areaText), under \(Canonical.number(Self.touchTarget)); give it a pad of \(Canonical.number(needed)) or more")
-                }
-                let places = Int(((hi - lo) / snap).rounded())
-                if places >= 2, places <= 2000 {
-                    let count = wraps ? places : places + 1
-                    var ends: [(x: Double, p: CGPoint, outline: [CGPoint])] = []
-                    for j in 0..<count {
-                        let x = lo + snap * Double(j)
-                        if let d = drawn(h, at: x) {
-                            let o = DragShape.outline(d)
-                            ends.append((x, DragShape.far(o, from: d.pivot), o))
-                        }
-                    }
-                    var nearest: (Double, Double)?
-                    for j in ends.indices where j + 1 < ends.count || wraps {
-                        let a = ends[j]
-                        let b = ends[(j + 1) % ends.count]
-                        let d = hypot(a.p.x - b.p.x, a.p.y - b.p.y) * scale
-                        if d > 1e-9, d < (nearest?.0 ?? .infinity) { nearest = (d, a.x) }
-                    }
-                    if let (d, x) = nearest, d < Self.touchTarget {
-                        report(.warning, .touch, ap + "/snap", "step \(step): the far end of \(name) rests \(points(d)) points from the next place of the snap at \(v) \(Canonical.number(x)), in \(areaText), under \(Canonical.number(Self.touchTarget)) points")
-                    }
-
-                    // The line that reads the value says something different where the handle is drawn differently.
-                    if let reads = act["reads"]?.string {
-                        var first: [String: (x: Double, outline: [CGPoint])] = [:]
-                        search: for e in ends {
-                            let kept = (g.varValues, g.state)
-                            g.state = [:]
-                            g.varValues[v] = .number(e.x)
-                            let text = try? g.fill(reads, at: ap + "/reads").shown
-                            (g.varValues, g.state) = kept
-                            guard let text else { continue }
-                            if let was = first[text] {
-                                if DragShape.difference(was.outline, e.outline) > 0.05 {
-                                    report(.warning, .wording, ap + "/reads", "step \(step): reads says \"\(text)\" for \(name) at \(v) \(Canonical.number(was.x)) and at \(Canonical.number(e.x)), where it is drawn differently, so a person who hears it cannot tell the two places apart")
-                                    break search
-                                }
-                            } else {
-                                first[text] = (e.x, e.outline)
-                            }
-                        }
-                    }
-                }
-
-                // A miss's selection must not select the handle, and what it selects must not lie under the handle's capsule.
-                for (key, _) in act["misses"]?.object?.entries ?? [] where !["tap", "nothing", "short", "place"].contains(key) {
-                    let mp = DocumentPath.join(ap, "misses", key)
-                    guard let others = try? g.selection(mp).instances.map(\.whole) else { continue }
-                    if others.contains(h) {
-                        report(.error, .eval, mp, "step \(step): the miss '\(key)' selects \(name), the handle, so a touch on it would be both a drag and a miss")
-                        continue
-                    }
-                    let handleOutline = DragShape.outline(at)
-                    let hub = Self.dragDeadRadius + pad
-                    for other in others {
-                        guard let o = drawn(other, at: x0) else { continue }
-                        let polygon = DragShape.outline(o)
-                        let overlaps = DragShape.along(handleOutline, spacing: 4).contains {
-                            hypot($0.x - pivot.x, $0.y - pivot.y) > hub && DragShape.distance(from: $0, to: polygon) < 2 * pad
-                        }
-                        if overlaps {
-                            report(.warning, .touch, mp, "step \(step): the capsule round \(other) overlaps \(name)'s as the step begins, away from the hub, so a touch there takes hold of one by the rule that the handle wins, and the viewer may not mean it")
-                            break
-                        }
-                    }
-                }
-            }
+            judgeHandles(
+                HandleJudging(label: "step \(step)", path: ap, value: v, object: act, lo: lo, hi: hi, snap: snap, pad: pad, wraps: wraps, x0: start ?? lo, handles: handles, standing: built.carriedValues[k]),
+                g: g, roles: roles, scale: scale, area: area, values: values, film: built, into: &out)
         }
         return out
     }

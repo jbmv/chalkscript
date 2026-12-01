@@ -141,7 +141,7 @@ extension DocumentChecker {
     func isNumber(_ name: String) -> Bool {
         if let t = params[name]?["type"]?.string { return t == "int" || t == "number" }
         if lets[name] != nil { if case .number = lets[name]! { return true } }
-        return ["n", "i", "index", "left", "taken"].contains(name)
+        return ["n", "i", "index", "left", "taken", "was"].contains(name)
     }
 
     func checkTranslation(_ locale: String, _ secs: JSONObject, _ lp: String, source: String) {

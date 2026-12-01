@@ -278,27 +278,26 @@ struct DragActTests {
 
     private var whatIf: JSONValue {
         j("""
-            {"say": "do.half", "handle": "minuteHand", "bind": "t", "range": [0, 720], "snap": 5,
-             "goals": [{"when": "t == 510", "say": "do.half", "show": "510"}], "done": "do.half"}
+            {"handle": "minuteHand", "bind": "t", "range": [0, 720], "snap": 5, "label": "do.longHandName", "reads": "do.longHandReads",
+             "goals": [{"say": "do.half", "when": "t == 510", "show": "510", "done": "do.half"}], "done": "do.half"}
             """)
     }
 
-    @Test func aWhatIfMayLeaveOutAxisAndPerWithTheCapability() {
+    @Test func aWhatIfReadsItsDragFromTheDrawingAsADragActDoes() {
         let r = read(clock.setting("/whatIf", whatIf))
         #expect(r.conforms, "\(r.findings)")
-        // Both, as before.
-        let both = read(clock.setting("/whatIf", whatIf.setting("/axis", .string("x")).setting("/per", .number(1))))
-        #expect(both.conforms, "\(both.findings)")
-        // One of them is not enough.
-        has(read(clock.setting("/whatIf", whatIf.setting("/axis", .string("x")))), .error, .schema, "/whatIf", "together")
         // The handle must follow the value, as a drag's does.
         has(read(clock.setting("/whatIf", whatIf.setting("/handle", .string("face")))), .error, .ref, "/whatIf/handle", "does not follow t")
+        // The handle is named and read for a person who hears it, as a drag act's is.
+        has(read(clock.setting("/whatIf", whatIf.setting("/label", nil))), .error, .schema, "/whatIf", "'label'")
     }
 
-    @Test func aWhatIfWithoutTheCapabilityNeedsAxisAndPerAsBefore() {
+    @Test func aWhatIfNeedsTheCapabilityAndHasNoAxisAndPer() {
         let plain = read(today.setting("/whatIf", whatIf))
-        has(plain, .error, .schema, "/whatIf", "'axis'")
-        has(plain, .error, .schema, "/whatIf", "'per'")
+        has(plain, .error, .capability, "/whatIf", "input.drag")
+        let old = read(clock.setting("/whatIf", whatIf.setting("/axis", .string("x")).setting("/per", .number(1))))
+        has(old, .error, .schema, "/whatIf/axis")
+        has(old, .error, .schema, "/whatIf/per")
     }
 
     // MARK: what reading did not change

@@ -216,8 +216,10 @@ struct DocumentDragTests {
             if d > 180 { d = 360 - d }
             worst = max(worst, d)
         }
-        // Held at 240 degrees by the finger, not on the 8 by a step: the hand is where the finger is.
-        #expect(worst < 2, "the hand strays \(worst) degrees from the finger")
+        // Held at 240 degrees by the finger, not on the 8 by a step. The finger holds the point of the hand's edge it took, a
+        // few units from where it touched and the same offset in the drawing as it goes round, so the hand strays from the
+        // finger by the angle that offset makes at 110 units out.
+        #expect(worst < 3, "the hand strays \(worst) degrees from the finger")
         p.touchMoved(to: at(233, 110))
         #expect(close(angle(p, "hourHand"), 233, by: 2))
         p.touchEnded(at: at(233, 110))
@@ -481,7 +483,9 @@ struct DocumentDragTests {
         p.touchBegan(at: CGPoint(x: 462, y: 290))
         p.touchMoved(to: at(15, 110))
         p.touchMoved(to: at(30, 110))
-        #expect(close(angle(p, "hourHand"), 30, by: 2), "taken from beside the hand, it follows the finger: \(angle(p, "hourHand"))")
+        // The grabbed point is the hand's edge 20 units from the touch, and it stays that far from the finger as the finger
+        // moves, so the hand turns toward the finger and trails it by the angle that offset makes.
+        #expect(close(angle(p, "hourHand"), 19.4, by: 1), "taken from beside the hand, it follows the finger: \(angle(p, "hourHand"))")
         p.touchEnded(at: at(30, 110))
         settle(p, v)
         // 30 beyond is not.

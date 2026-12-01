@@ -391,6 +391,7 @@
       "additionalProperties": false
     },
     "whatIf": {
+      "description": "What if? (section 15.6): the viewer drags the handle, which is read from the drawing as a drag act's is (section 15.9), and meets goals in turn. It needs the capabilities input.drag and drawing.follow.",
       "type": "object",
       "properties": {
         "say": {
@@ -415,17 +416,29 @@
           "minItems": 2,
           "maxItems": 2
         },
-        "axis": {
-          "enum": [
-            "x",
-            "y"
-          ]
-        },
-        "per": {
-          "$ref": "#/$defs/number"
+        "wrap": {
+          "type": "boolean"
         },
         "snap": {
           "$ref": "#/$defs/number"
+        },
+        "pad": {
+          "$ref": "#/$defs/number"
+        },
+        "label": {
+          "$ref": "#/$defs/entryName"
+        },
+        "reads": {
+          "$ref": "#/$defs/entryName"
+        },
+        "actions": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/name"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/action"
+          }
         },
         "goals": {
           "type": "array",
@@ -433,19 +446,25 @@
           "items": {
             "type": "object",
             "properties": {
-              "when": {
-                "$ref": "#/$defs/truth"
-              },
               "say": {
                 "$ref": "#/$defs/entryName"
               },
+              "when": {
+                "$ref": "#/$defs/truth"
+              },
               "show": {
                 "$ref": "#/$defs/number"
+              },
+              "near": {
+                "$ref": "#/$defs/number"
+              },
+              "done": {
+                "$ref": "#/$defs/entryName"
               }
             },
             "required": [
-              "when",
               "say",
+              "when",
               "show"
             ],
             "additionalProperties": false
@@ -456,21 +475,14 @@
         }
       },
       "required": [
-        "say",
         "handle",
         "bind",
         "range",
+        "label",
+        "reads",
         "goals"
       ],
-      "additionalProperties": false,
-      "dependentRequired": {
-        "axis": [
-          "per"
-        ],
-        "per": [
-          "axis"
-        ]
-      }
+      "additionalProperties": false
     },
     "colours": {
       "description": "Colours the document names for itself: a value for each appearance the document is made for, or a suggested colour of its profile, and a cue. That the values match the appearances is a finding of the reader.",

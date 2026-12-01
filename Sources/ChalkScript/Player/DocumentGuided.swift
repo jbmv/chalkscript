@@ -551,6 +551,9 @@ public struct GuidedDocument: GuidedExplainer {
         var value: Double
         /// Where the handle turns about one fixed point, which a touch near does not turn.
         var pivot: CGPoint?
+        /// From the touch to the grabbed point, kept while the finger moves so that nothing jumps as the handle is taken
+        /// (section 15.9, 1).
+        var offset = CGVector.zero
     }
 
     /// A stroke of the viewer's kept in the drawing, in the drawing's units, with the step it was
@@ -906,6 +909,9 @@ public struct GuidedDocument: GuidedExplainer {
         var hold = Hold(took: .nothing, origin: p, from: spec.now, value: spec.now)
         if let handle = nearest(spec.handles), handle.distance <= act.pad {
             hold.took = .handle(handle.instance, handle.place)
+            if let grabbed = handle.probe.shape(at: spec.now)?.point(at: handle.place) {
+                hold.offset = CGVector(dx: grabbed.x - p.x, dy: grabbed.y - p.y)
+            }
             hold.pivot = DragRule.turnedAbout(handle.place, lo: spec.lo, hi: spec.hi, wrap: spec.wrap, at: spec.now) { handle.probe.shape(at: $0) }
             return hold
         }
@@ -925,7 +931,9 @@ public struct GuidedDocument: GuidedExplainer {
         guard case let .handle(instance, place) = hold.took else { return }
         if let pivot = hold.pivot, hypot(p.x - pivot.x, p.y - pivot.y) < DragRule.deadRadius { return }
         guard let probe = e.probe(instance, step: step, at: at, value: spec.value) else { return }
-        hold.value = DragRule.follow(from: hold.value, to: p, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) { probe.shape(at: $0)?.point(at: place) }
+        hold.value = DragRule.follow(from: hold.value, to: p, holding: hold.offset, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) {
+            probe.shape(at: $0)?.point(at: place)
+        }
     }
 
     /// The viewer lets go (section 15.9): the value is snapped and the handle glides there, then `right` is

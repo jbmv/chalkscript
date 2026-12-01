@@ -234,7 +234,7 @@ the others are optional, and a document without them is complete.
 Names of elements, steps, actions, parts, shots, layouts, parameters, `let` and `vars` match
 `^[a-z][A-Za-z0-9]{0,47}$`; entry names may have dots, as `do.trade`. Parameters, `let`, `vars`
 and elements share one namespace. Reserved: `and`, `or`, `not`, `true`, `false`, function names,
-and `i`, `index`, `n`, `x0`, `y0`, `left`, `taken`, `areaW`, `areaH`. Steps and elements are maps; order comes from
+and `i`, `index`, `n`, `x0`, `y0`, `left`, `taken`, `was`, `areaW`, `areaH`. Steps and elements are maps; order comes from
 `sequence` and from `z`. Colour values are written only under `colours` (topic `colour`); elsewhere name a role (topic `elements`).
 
 The studio plays the watched part of a document, the steps of `sequence`, and, for a document

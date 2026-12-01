@@ -278,11 +278,14 @@ An explainer about a relationship between quantities may add a What if? part. Th
 
 **Acceptance:**
 - Every number shown follows the quantity the learner changes, within the template's range.
-- A goal is checked when the learner lets go, not while dragging. There is no failure message.
+- A goal is checked when the learner lets go, not while dragging. A release that meets no goal says nothing and counts as nothing. There is no failure message.
+- A goal that asks for an exact quantity may take a release within a stated distance of it to the quantity.
+- A goal has a line that asks for it and a line that says it is met.
+- Taking hold of the handle does not move it: the point the learner takes stays where the finger holds it as the finger moves.
 - Show me moves the picture to the goal, and the goal then counts as met.
 - Once a goal is met, the picture holds still while the line about it is said.
 
-*In the package:* the comparison explainers, in which the learner drags the end of a bar.
+*In the package:* the comparison explainers, in which the learner drags the end of a bar, and a document's `whatIf` (section 15.6 of the format's reference). The package reads and checks a document's `whatIf` and does not yet play it. The handle is read from the drawing as a drag in do it with me is (section 15.9): a goal's `say` asks for it and its `done` says it is met, `near` takes a release near it to it, `was` is the value the goal opened with, and a player that does not offer `input.drag` leaves the part out. The reader opens the part for each sample and meets each goal by Show me, and reports a goal that Show me does not meet, a handle that a drag cannot move and a number that cannot be shown between two places of rest (section 15.12).
 
 ## EXP-16. A step may offer an optional Why?
 
@@ -381,7 +384,7 @@ A document is read strictly. An unknown key is listed with its path and ignored.
 
 A refusal of what the player does not draw names every place it finds, not the first. What the document alone shows, such as a role the player has no ink for, is a finding of the reader and is listed with the others; what only a problem's values show is listed together for that problem, and the studio's check lists it for each sample.
 
-The package reads a document, resolves it for a problem's values, applies a patch to it, plays its watched steps, and plays do it with me and try one in the child version's player; it does not yet play a document's `whatIf` or `why`. It also reads two kinds of JSON file that predate documents: the style file, which is also the format's standard style, and a motion file for one explainer. In these two files every value is optional. A missing value takes its default, an unknown key is ignored, and an unreadable value takes its default. Each such case is listed with its path, and none stops the file from being read.
+The package reads a document, resolves it for a problem's values, applies a patch to it, plays its watched steps, and plays do it with me and try one in the child version's player; it reads a document's `whatIf` and does not yet play it or `why`. It also reads two kinds of JSON file that predate documents: the style file, which is also the format's standard style, and a motion file for one explainer. In these two files every value is optional. A missing value takes its default, an unknown key is ignored, and an unreadable value takes its default. Each such case is listed with its path, and none stops the file from being read.
 
 The style file (`style.json`):
 
