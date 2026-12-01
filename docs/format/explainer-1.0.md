@@ -1858,13 +1858,29 @@ line return as they were. It is not a step, and its effects do not last.
 
 ### 15.8 The player in this repository
 
-The package's guided player plays a document's watched part, do it with me with both inputs, and try
-one, on the problems section 5.5 picks. The app that plays it says how many times the viewer has
-done the explainer, and the viewer does that many of the last steps that can be done. It does not
-yet play What if? (section 15.6) or `why` (section 15.7), and it refuses a document whose `tally`
-names a role that is not an operation's. It plays the input `drag` (section 15.9) for one touch or mouse at a time; the handle's `label` and `reads`, for a
-person using a screen reader, are for the app that shows the player to offer. It does not play do it with me in a wording that lacks the
-entries do it with me says (section 14.5), nor with the `skippable` playback, which plays only the
+The package's guided player plays a document's watched part, do it with me with both inputs, What
+if?, and try one, on the problems section 5.5 picks. The app that plays it says how many times the
+viewer has done the explainer, and the viewer does that many of the last steps that can be done. It
+does not yet play `why` (section 15.7), and it refuses a document whose `tally` names a role that is
+not an operation's. It plays the input `drag` (section 15.9) for one touch or mouse at a time; the
+handle's `label` and `reads`, for a person using a screen reader, are offered by the view of the
+player, for a drag act while it waits for the viewer and for What if? while a goal is open.
+
+What if? is played from the do-it-with-me problem, with the steps the viewer does done right. Its
+`actions` play first, on the picture those steps leave, and the first goal's line is said when they
+have played. The viewer may take hold of the handle while a goal's line is said; a release made then
+goes to its place of rest and is judged once the line ends, with `near` and `when` as for any release.
+The handle is offered to a screen reader once the goal's line has been said, and a check judges it as
+a release does. A goal's `show` is reached by a glide that takes 0.3 seconds and 0.02 seconds for each
+place of rest it passes, to at most 1.5 seconds, on the style's `travel` easing; a release caught by
+`near` glides the same way. With motion reduced the opening, the catch and Show me show their end at
+once. A goal that has no `done` says nothing as it is met, and the last goal's `done` is said as one
+line with the part's `done`.
+
+The guided player can be made without offering the input `drag` (section 2.3). It then plays each
+step that asks for a drag as watched, leaves What if? out, and reports the capability it lacks
+(`GuidedDocument.lacks`). It does not play do it with me or What if? in a wording that lacks the
+entries that part says (section 14.5), nor with the `skippable` playback, which plays only the
 watched part (section 17).
 
 ### 15.9 A drag: the capability `input.drag`

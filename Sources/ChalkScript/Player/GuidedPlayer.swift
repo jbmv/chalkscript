@@ -97,7 +97,8 @@ public enum LearnerSteps: Sendable, Hashable {
 ///   a kind line; from the second on a step, it adds that Show me is there.
 /// - What if? sets goals in turn on a picture the learner drags, checked when the learner lets go;
 ///   once one is met the picture holds while its line is said, and after a beat the next goal
-///   opens by itself (EXP-15).
+///   opens by itself (EXP-15). The learner may drag while a goal's line is said, and a release made
+///   then is judged when the line ends, so that the line is heard to its end (EXP-14).
 /// - Try one shows the third problem for the learner to try alone.
 /// - Why?, where a step of watch has one, plays over the paused step; Got it returns to it as it
 ///   was, and Again replays the step itself (EXP-16).
@@ -160,7 +161,8 @@ public final class GuidedPlayer {
     public private(set) var note: Line?
     public private(set) var tally: Tally?
     /// A step the learner does is saying its instruction: marks are ignored (EXP-14), except a drag
-    /// on a step that frees its handle early (`GuidedStep.early`).
+    /// on a step that frees its handle early (`GuidedStep.early`). In What if?, a goal's line is being
+    /// said: the learner may drag, and a release is judged when the line ends (EXP-14, EXP-15).
     public private(set) var listening = false
     /// Show me is offered after two misses on a step, and pulses.
     public private(set) var showMeUrged = false
@@ -212,6 +214,10 @@ public final class GuidedPlayer {
     @ObservationIgnored private var savedCaption: Line?
     @ObservationIgnored private var goalReady = false
     @ObservationIgnored private var locked = false
+    /// What if? is playing the motion it opens with, before its first goal opens.
+    @ObservationIgnored private var opening = false
+    /// The learner let go while a goal's line was said, and where the picture rests is judged when the line ends.
+    @ObservationIgnored private var heldRelease = false
     @ObservationIgnored private var readyToken = 0
     /// The motion a step the learner does opens with (gathering pieces, framing them) is playing:
     /// the learner's marks wait for it, so the camera has landed before the learner acts (EXP-18).
@@ -493,10 +499,11 @@ public final class GuidedPlayer {
         case let .doing(k): replay(k)
         case let .playing(k): learnerDoes(k) ? replay(k) : run(max(0, k - 1))
         case let .whatIf(g, met):
+            guard !opening else { return }
             let line = lesson.goalLine(g)
             runner.silence()
             caption = line
-            guard met, goalReady else { return runner.say(line) }
+            guard met, goalReady else { return sayGoalLine(g, line) }
             // Pressed in the beat after a goal is met: the beat waits for the line again.
             token += 1
             runner.cancelMotion()
@@ -513,6 +520,8 @@ public final class GuidedPlayer {
         case let .whatIf(g, false):
             guard !locked else { return }
             locked = true
+            listening = false
+            heldRelease = false
             runner.silence()
             settle(g, showMe: true)
         default: break
@@ -637,9 +646,14 @@ public final class GuidedPlayer {
     public func dragged(_ drag: Drag) {
         if case let .whatIf(g, false) = phase {
             guard !locked else { return }
+            // The picture follows the finger, not the glide of an earlier release.
+            if runner.running && mainMotion { runner.cancelMotion() }
             lesson.whatIfDrag(drag, goal: g)
             still = lesson.whatIfPicture()
-            if case .ended = drag { settle(g, showMe: false) }
+            if case .ended = drag {
+                // A release made while the goal's line is said rests and waits for the line's end (EXP-14).
+                if listening { rest(g) } else { settle(g, showMe: false) }
+            }
             return
         }
         guard case let .doing(k) = phase, lesson.steps(part)[k].input == .drag else { return }
@@ -700,12 +714,23 @@ public final class GuidedPlayer {
         // at rest is set whenever the handle is left somewhere, so a view that reads the handle
         // is told of both.
         _ = still
+        if case let .whatIf(g, false) = phase {
+            guard !listening, !locked, touch == nil else { return nil }
+            return lesson.whatIfHandle(goal: g)
+        }
         guard part == .doWithMe, case let .doing(k) = phase, !listening, lesson.steps(part)[k].input == .drag else { return nil }
         return lesson.handle(k)
     }
 
     /// Moves the handle `places` places of rest on, or back when negative. Nothing is checked.
     public func moveHandle(by places: Int) {
+        if case let .whatIf(g, false) = phase {
+            guard touch == nil, handle != nil else { return }
+            if runner.running && mainMotion { runner.cancelMotion() }
+            lesson.whatIfMove(by: places, goal: g)
+            still = lesson.whatIfPicture()
+            return
+        }
         guard readsMarks, touch == nil, handle != nil, case let .doing(k) = phase else { return }
         if runner.running && mainMotion { runner.finishNow(sayingRest: true) }
         apply(lesson.moveHandle(by: places, step: k), step: k)
@@ -713,6 +738,14 @@ public final class GuidedPlayer {
 
     /// Checks the handle where it is, which stands in for letting go of it.
     public func checkHandle() {
+        if case let .whatIf(g, false) = phase {
+            guard touch == nil, handle != nil else { return }
+            if runner.running && mainMotion { runner.cancelMotion() }
+            lesson.whatIfCheck(goal: g)
+            still = lesson.whatIfPicture()
+            settle(g, showMe: false)
+            return
+        }
         guard readsMarks, touch == nil, handle != nil, case let .doing(k) = phase else { return }
         lastMarkAt = clock()
         if runner.running && mainMotion { runner.finishNow(sayingRest: true) }
@@ -778,7 +811,7 @@ public final class GuidedPlayer {
             still = lesson.picture(before: 0, marking: nil)
         case .whatIf:
             lesson.whatIfReset()
-            openGoal(0)
+            openWhatIf()
         case .tryOne:
             let t = lesson.tryOne
             phase = .tryOne
@@ -790,6 +823,8 @@ public final class GuidedPlayer {
     }
 
     private func resetStep() {
+        opening = false
+        heldRelease = false
         note = nil
         tally = nil
         listening = false
@@ -954,17 +989,65 @@ public final class GuidedPlayer {
 
     // MARK: What if?
 
+    /// What if? opens: the motion the explainer opens it with plays, and then the first goal opens.
+    private func openWhatIf() {
+        guard let motion = lesson.whatIfOpening() else { return openGoal(0) }
+        let my = token
+        phase = .whatIf(goal: 0, met: false)
+        opening = true
+        locked = true
+        goalReady = false
+        still = lesson.whatIfPicture()
+        runner.play(motion) { [weak self] in
+            guard let self, self.token == my else { return }
+            self.opening = false
+            self.openGoal(0)
+        }
+    }
+
     private func openGoal(_ g: Int) {
         token += 1
         runner.stop()
+        opening = false
         locked = false
         goalReady = false
+        heldRelease = false
         mainMotion = true
         let line = lesson.openGoal(g)
         phase = .whatIf(goal: g, met: false)
         caption = line
         still = lesson.whatIfPicture()
-        runner.say(line)
+        sayGoalLine(g, line)
+    }
+
+    /// Says goal `g`'s line. The learner may drag meanwhile, and a release made then is judged when the line ends, so that
+    /// the line is never cut short by the line that says the goal is met (EXP-14).
+    private func sayGoalLine(_ g: Int, _ line: Line) {
+        listening = true
+        let my = token
+        runner.say(line) { [weak self] in
+            guard let self, self.token == my, self.phase == .whatIf(goal: g, met: false) else { return }
+            self.listening = false
+            self.judgeRested(g)
+        }
+    }
+
+    /// The learner let go while the goal's line was said: the picture goes to its place of rest, and nothing is judged yet.
+    private func rest(_ g: Int) {
+        let r = lesson.whatIfRest(goal: g)
+        heldRelease = r.moved
+        still = lesson.whatIfPicture()
+        if let motion = r.motion {
+            mainMotion = true
+            runner.play(motion)
+        }
+    }
+
+    /// Judges where the picture rests once the line has ended, when the learner has no touch on it; a touch still held is
+    /// judged when it is let go.
+    private func judgeRested(_ g: Int) {
+        guard heldRelease, !listening, touch == nil, !locked, phase == .whatIf(goal: g, met: false) else { return }
+        settle(g, showMe: false)
     }
 
     /// Goal `g` is met and its line said: after a beat the next goal opens by itself.
@@ -979,6 +1062,7 @@ public final class GuidedPlayer {
     }
 
     private func settle(_ g: Int, showMe: Bool) {
+        heldRelease = false
         let s = lesson.settle(goal: g, showMe: showMe)
         let my = token
         let after: @MainActor () -> Void = { [weak self] in
@@ -990,16 +1074,20 @@ public final class GuidedPlayer {
             }
             // Met: the picture holds while its line is said, with one light haptic (EXP-15).
             self.locked = true
+            self.listening = false
             self.haptics += 1
             self.phase = .whatIf(goal: g, met: true)
             self.runner.silence()
-            self.caption = met
-            self.runner.say(met) { [weak self] in
+            // A goal with no line of its own says nothing here.
+            let said = !met.display.isEmpty || met.spoken != nil
+            if said { self.caption = met }
+            let done: @MainActor () -> Void = { [weak self] in
                 guard let self, self.token == my else { return }
                 self.goalReady = true
                 self.armControl()
                 self.openNextGoalAfterBeat(g)
             }
+            if said { self.runner.say(met, then: done) } else { done() }
         }
         if let motion = s.motion {
             locked = true
@@ -1079,6 +1167,11 @@ protocol LessonEngine: AnyObject {
     func whatIfPicture() -> Scene
     func whatIfDrag(_ drag: Drag, goal: Int)
     func settle(goal: Int, showMe: Bool) -> (motion: Motion?, met: Line?)
+    func whatIfOpening() -> Motion?
+    func whatIfRest(goal: Int) -> (motion: Motion?, moved: Bool)
+    func whatIfHandle(goal: Int) -> GuidedHandle?
+    func whatIfMove(by places: Int, goal: Int)
+    func whatIfCheck(goal: Int)
     /// The lines `part` says from step `step` on, as a learner who does the steps in `doing`
     /// right hears them, without changing what is playing.
     func planned(_ part: GuidedPart, from step: Int, doing: Set<Int>) -> [Line]
@@ -1277,6 +1370,27 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
         return (s.motion, s.met)
     }
 
+    func whatIfOpening() -> Motion? { tinker.flatMap { lesson.doWithMe.opening(whatIf: $0) } }
+
+    func whatIfRest(goal: Int) -> (motion: Motion?, moved: Bool) {
+        guard let t = tinker else { return (nil, false) }
+        let s = lesson.doWithMe.rest(goal: goal, t)
+        tinker = s.state
+        return (s.motion, s.moved)
+    }
+
+    func whatIfHandle(goal: Int) -> GuidedHandle? { tinker.flatMap { lesson.doWithMe.handle(goal: goal, $0) } }
+
+    func whatIfMove(by places: Int, goal: Int) {
+        guard let t = tinker else { return }
+        tinker = lesson.doWithMe.moveHandle(by: places, goal: goal, t)
+    }
+
+    func whatIfCheck(goal: Int) {
+        guard let t = tinker else { return }
+        tinker = lesson.doWithMe.checkHandle(goal: goal, t)
+    }
+
     func planned(_ part: GuidedPart, from step: Int, doing: Set<Int>) -> [Line] {
         let e = explainer(part)
         switch part {
@@ -1306,7 +1420,7 @@ final class Lesson<E: GuidedExplainer>: LessonEngine {
         case .whatIf:
             guard let w = lesson.doWithMe.whatIf else { return [] }
             var t = w.start
-            var out: [Line] = []
+            var out: [Line] = step == 0 ? lesson.doWithMe.opening(whatIf: t)?.said ?? [] : []
             for g in 0..<w.goals {
                 let (line, s) = lesson.doWithMe.goal(g, t)
                 let settled = lesson.doWithMe.settle(goal: g, s, showMe: true)

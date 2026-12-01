@@ -34,6 +34,9 @@
 // 5. Optional: `why(_:_:)` returns a motion played over the drawing (EXP-16); `whatIf` and its
 //    functions run What if? goals on a dragged picture (EXP-15), each settled when the learner
 //    lets go, snapping and Show me included; `tryOne` is the problem and line the learner tries.
+//    A release made while a goal's line is said goes to `rest(goal:_:)` and is judged when the line ends; an
+//    explainer may open What if? with a motion (`opening(whatIf:)`) and give the handle to a screen reader
+//    (`handle(goal:_:)`, `moveHandle(by:goal:_:)`, `checkHandle(goal:_:)`).
 // 6. The problems: the player is given three of the explainer's values, one each for watch, do
 //    it with me and try one (`GuidedLesson`), which the explainer makes from the learner's problem
 //    as isomorphs (EXP-3). What if? starts from the do-it-with-me problem.
@@ -219,11 +222,15 @@ public struct Settle<Tinker: Sendable>: Sendable {
     /// The goal is met: the line said about it. Nil leaves the goal open, with no failure
     /// message.
     public var met: Line?
+    /// For a release made while a goal's line is said (`rest`): the picture rests away from where the goal opened it,
+    /// so that it is judged when the line ends.
+    public var moved: Bool
 
-    public init(_ state: Tinker, motion: Motion? = nil, met: Line? = nil) {
+    public init(_ state: Tinker, motion: Motion? = nil, met: Line? = nil, moved: Bool = true) {
         self.state = state
         self.motion = motion
         self.met = met
+        self.moved = moved
     }
 }
 
@@ -296,6 +303,18 @@ public protocol GuidedExplainer: Sendable {
     /// The learner lets go (`showMe` false), or taps Show me (true): where the picture settles and
     /// whether the goal is met. Show me always meets it.
     func settle(goal: Int, _ state: Tinker, showMe: Bool) -> Settle<Tinker>
+    /// What plays as What if? opens, on the picture do it with me ends on, before the first goal opens; nil when the
+    /// part opens on its first picture at once.
+    func opening(whatIf state: Tinker) -> Motion?
+    /// The learner lets go while goal `goal`'s line is said: where the picture rests, with nothing judged until the
+    /// line ends, when `settle` is called as a release does.
+    func rest(goal: Int, _ state: Tinker) -> Settle<Tinker>
+    /// What the picture's handle is, for a person who does not drag; nil where it has none.
+    func handle(goal: Int, _ state: Tinker) -> GuidedHandle?
+    /// Moves the handle `places` places of rest on, or back when negative, without judging it.
+    func moveHandle(by places: Int, goal: Int, _ state: Tinker) -> Tinker
+    /// Lets go of the handle where it is, which `settle` then judges as it does a release.
+    func checkHandle(goal: Int, _ state: Tinker) -> Tinker
 
     // MARK: try one
 
@@ -325,6 +344,11 @@ extension GuidedExplainer {
     public func moveHandle(by places: Int, step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func checkHandle(_ step: Int, _ state: State) -> Reaction<State> { .ignored(state) }
     public func why(_ step: Int, _ state: State) -> Motion? { nil }
+    public func opening(whatIf state: Tinker) -> Motion? { nil }
+    public func rest(goal: Int, _ state: Tinker) -> Settle<Tinker> { Settle(state) }
+    public func handle(goal: Int, _ state: Tinker) -> GuidedHandle? { nil }
+    public func moveHandle(by places: Int, goal: Int, _ state: Tinker) -> Tinker { state }
+    public func checkHandle(goal: Int, _ state: Tinker) -> Tinker { state }
     public func doneLines(_ step: Int, _ state: State) -> [Line] { watch(step, from: state).motion.said }
     public var question: Line? { nil }
     public func laidOut(for area: CGSize) -> Self { self }

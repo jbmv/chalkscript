@@ -28,10 +28,10 @@ import UIKit
 /// large control is not, takes the large control's place.
 ///
 /// On iOS the drawing follows one touch by identity and ignores a hand at rest (`TouchFollower`);
-/// elsewhere it reads one pointer through a gesture. While a step waits for a drag, a screen
-/// reader is given the handle in place of the picture: an adjustable element named and valued by
-/// the step (`GuidedPlayer.handle`), moved one place of rest at a time and checked when it is
-/// activated.
+/// elsewhere it reads one pointer through a gesture. While a step waits for a drag, or a What if?
+/// goal is open and its line has been said, a screen reader is given the handle in place of the
+/// picture: an adjustable element named and valued by the step or the picture (`GuidedPlayer.handle`),
+/// moved one place of rest at a time and checked when it is activated.
 ///
 /// The learner's dots only show where the learner is (EXP-8). With `dotsJump`, which only an app
 /// for authoring or for trying an explainer sets, each dot is a control that plays its step.
@@ -211,7 +211,7 @@ public struct GuidedView: View {
         .overlay { if let handle { handleElement(handle) } }
     }
 
-    /// The handle of a step that waits for a drag, for a screen reader: an element over the drawing
+    /// The handle of a step that waits for a drag, or of an open What if? goal, for a screen reader: an element over the drawing
     /// that is adjusted a place of rest at a time and checked when it is activated, so that the
     /// handle is set without a drag. It takes no touch.
     private func handleElement(_ handle: GuidedHandle) -> some View {

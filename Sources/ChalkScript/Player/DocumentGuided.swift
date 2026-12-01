@@ -508,15 +508,17 @@ extension ExplainerDocument {
 
 // MARK: the guided explainer
 
-/// A document's child version (EXP-8, EXP-14): its watched part, and do it with me played from the
-/// steps that have `act` (section 15), for `GuidedPlayer`. What if? and Why? are not played, and try
-/// one shows the document's `try` (section 15.5).
+/// A document's child version (EXP-8, EXP-14, EXP-15): its watched part, do it with me played from the
+/// steps that have `act` (section 15), and What if? played from `whatIf` (section 15.6), for `GuidedPlayer`.
+/// Why? is not played, and try one shows the document's `try` (section 15.5).
 ///
 /// Each mark is read against the bounds of the step's targets as the step opens (section 15.3).
 /// The document is resolved again for each new record of right marks, so that the instances the
 /// viewer took are those later steps select and draw; the resolutions are kept, so a picture is
 /// drawn without resolving again.
 public struct GuidedDocument: GuidedExplainer {
+    public typealias Tinker = Tinkering
+
     /// Where the child version is: the viewer's record, and the step it is before or in.
     public struct State: Equatable, Sendable {
         var record = GuidedRecord()
@@ -572,15 +574,20 @@ public struct GuidedDocument: GuidedExplainer {
     let playback: DocumentPlayback
     let area: CGSize?
     let resolutions: Resolutions
+    let tinkering: TinkeringPlays
+    /// The input capabilities this player offers (section 2.3).
+    public let offered: Set<String>
 
     /// - Parameters:
     ///   - wording: nil takes the wording the document suggests for paced playback, or else its first.
     ///   - area: the drawing area, in points; nil is the stage.
+    ///   - offering: the capabilities of `ExplainerDocument.inputCapabilities` the player offers. Without
+    ///     `input.drag`, a step that asks for a drag is played as watched and What if? is left out (`lacks`).
     /// - Throws: `DocumentRefusal` as `DocumentExplainer` does, and when the playback is skippable,
     ///   which plays only the watched part, or the wording lacks entries that do it with me says.
     public init(
         document: ExplainerDocument, problem: [String: DocumentValue], wording: String? = nil, locale: String? = nil,
-        playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil
+        playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil, offering: Set<String> = ExplainerDocument.inputCapabilities
     ) throws(DocumentRefusal) {
         if playback.control == .skippable {
             throw DocumentRefusal(findings: [.error(.capability, "", "the skippable playback plays only the watched part (section 17)")])
@@ -600,6 +607,8 @@ public struct GuidedDocument: GuidedExplainer {
         self.playback = playback
         self.area = area
         self.resolutions = Resolutions(base)
+        self.tinkering = TinkeringPlays()
+        self.offered = offering
         self.tryOne = try Self.tryOne(base)
         try checkRightPath()
     }
@@ -632,16 +641,23 @@ public struct GuidedDocument: GuidedExplainer {
     /// tried alone.
     public static func lesson(
         document: ExplainerDocument, watching problem: [String: DocumentValue], wording: String? = nil, locale: String? = nil,
-        playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil
+        playback: DocumentPlayback = DocumentPlayback(), area: CGSize? = nil, offering: Set<String> = ExplainerDocument.inputCapabilities
     ) throws(DocumentRefusal) -> GuidedLesson<GuidedDocument> {
         let others = document.problemsOfKind(problem)
         func make(_ p: [String: DocumentValue]) throws(DocumentRefusal) -> GuidedDocument {
-            try GuidedDocument(document: document, problem: p, wording: wording, locale: locale, playback: playback, area: area)
+            try GuidedDocument(document: document, problem: p, wording: wording, locale: locale, playback: playback, area: area, offering: offering)
         }
         return GuidedLesson(watch: try make(problem), doWithMe: try make(others.doWithMe), tryOne: try make(others.tryOne))
     }
 
     public var problem: [String: DocumentValue] { explainer.problem }
+
+    /// The capabilities the document requires that this player reads and does not offer, in the document's order
+    /// (section 2.3): what a viewer is told is left out, which is What if? and the drags of do it with me.
+    public var lacks: [String] { document.requiredInputs.filter { !offered.contains($0) } }
+
+    /// Whether a step that asks for a drag is one the viewer does: the player offers the input.
+    private var offersDrag: Bool { offered.contains("input.drag") }
 
     /// The document resolved with `record`, made once for each record.
     func played(_ record: GuidedRecord) -> DocumentExplainer { resolutions.explainer(for: record, document: document, playback: playback, area: area) }
@@ -653,7 +669,9 @@ public struct GuidedDocument: GuidedExplainer {
     public var guidedSteps: [GuidedStep] {
         // A step marked `counts` holds for its line by itself (section 17), so the player need not.
         explainer.resolved.steps.map {
-            GuidedStep($0.name, doable: $0.act != nil, input: $0.act?.input == .drag ? .drag : .marks, early: $0.act?.drag?.early ?? false)
+            GuidedStep(
+                $0.name, doable: $0.act != nil && ($0.act?.input != .drag || offersDrag), input: $0.act?.input == .drag ? .drag : .marks,
+                early: $0.act?.drag?.early ?? false)
         }
     }
 
@@ -896,6 +914,13 @@ public struct GuidedDocument: GuidedExplainer {
     /// drawn, or else an instance of a selection a `misses` key names, and the handle wins where both are
     /// within `pad`.
     func take(_ p: CGPoint, step: Int, _ act: ResolvedAct, _ spec: ResolvedAct.Dragging, _ e: DocumentExplainer, at: Double) -> Hold {
+        take(p, step: step, pad: act.pad, misses: act.misses, spec, e, at: at)
+    }
+
+    /// `take` for a drag that is not an act's: What if?'s has `pad` and no `misses`.
+    func take(
+        _ p: CGPoint, step: Int, pad: Double, misses: [ResolvedAct.Miss], _ spec: ResolvedAct.Dragging, _ e: DocumentExplainer, at: Double
+    ) -> Hold {
         func nearest(_ instances: [DocumentInstance]) -> (instance: DocumentInstance, distance: Double, place: DrawnHandle.Place, probe: HandleProbe)? {
             var best: (DocumentInstance, Double, DrawnHandle.Place, HandleProbe)?
             for i in instances {
@@ -907,7 +932,7 @@ public struct GuidedDocument: GuidedExplainer {
             return best
         }
         var hold = Hold(took: .nothing, origin: p, from: spec.now, value: spec.now)
-        if let handle = nearest(spec.handles), handle.distance <= act.pad {
+        if let handle = nearest(spec.handles), handle.distance <= pad {
             hold.took = .handle(handle.instance, handle.place)
             hold.pivot = DragRule.turnedAbout(handle.place, lo: spec.lo, hi: spec.hi, wrap: spec.wrap, at: spec.now) { handle.probe.shape(at: $0) }
             if let grabbed = handle.probe.shape(at: spec.now)?.point(at: handle.place) {
@@ -916,8 +941,8 @@ public struct GuidedDocument: GuidedExplainer {
             return hold
         }
         var closest: (key: String, distance: Double)?
-        for miss in act.misses {
-            guard let instances = miss.instances, let hit = nearest(instances), hit.distance <= act.pad else { continue }
+        for miss in misses {
+            guard let instances = miss.instances, let hit = nearest(instances), hit.distance <= pad else { continue }
             if hit.distance < (closest?.distance ?? .infinity) { closest = (miss.key, hit.distance) }
         }
         if let closest { hold.took = .selection(closest.key) }
@@ -1034,7 +1059,7 @@ public struct GuidedDocument: GuidedExplainer {
     public func laidOut(for area: CGSize) -> GuidedDocument {
         (try? GuidedDocument(
             document: document, problem: explainer.problem, wording: explainer.resolved.wording, locale: explainer.resolved.locale,
-            playback: playback, area: area)) ?? self
+            playback: playback, area: area, offering: offered)) ?? self
     }
 
     // MARK: reading a mark
@@ -1355,5 +1380,346 @@ final class Resolutions: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         kept[record] = e
+    }
+}
+
+// MARK: What if? (EXP-15, section 15.6)
+
+/// What if? of one guided document, made once when it is first asked for.
+final class TinkeringPlays: @unchecked Sendable {
+    private let lock = NSLock()
+    private var tried = false
+    private var made: WhatIfPlay?
+
+    func play(_ make: () -> WhatIfPlay?) -> WhatIfPlay? {
+        lock.lock()
+        defer { lock.unlock() }
+        if !tried {
+            tried = true
+            made = make()
+        }
+        return made
+    }
+}
+
+/// What the player needs to play a document's What if?: the document with What if?'s opening appended as a step,
+/// resolved with the steps the viewer does done right, so that the picture What if? opens on is a still of its film,
+/// and the drag the part reads from the drawing as section 15.9 does.
+struct WhatIfPlay: Sendable {
+    let document: ExplainerDocument
+    let problem: [String: DocumentValue]
+    let playback: DocumentPlayback
+    let e: DocumentExplainer
+    /// The opening's step, and when it ends on its own clock.
+    let step: Int
+    let end: Double
+    let record: GuidedRecord
+    /// The `vars` values as the opening leaves them.
+    let standing: [String: Double]
+    let bind: String
+    let lo: Double
+    let hi: Double
+    let snap: Double
+    let pad: Double
+    let wrap: Bool
+    let handles: [DocumentInstance]
+    let goals: Int
+
+    var start: Double { standing[bind] ?? lo }
+    var object: JSONObject { document.root["whatIf"]?.object ?? JSONObject() }
+
+    /// Nil where the document has no What if?, or cannot be read with its opening or played with the steps done right.
+    static func make(
+        document base: ExplainerDocument, problem: [String: DocumentValue], wording: String, locale: String, playback: DocumentPlayback, area: CGSize?
+    ) -> WhatIfPlay? {
+        guard let w = base.root["whatIf"]?.object, case let .string(bind)? = w["bind"], !base.findings.hasErrors, let opening = base.openingDocument()
+        else { return nil }
+        func resolution(_ record: GuidedRecord) -> DocumentExplainer? {
+            try? DocumentExplainer(document: opening, problem: problem, wording: wording, locale: locale, playback: playback, area: area, guided: record)
+        }
+        var record = GuidedRecord()
+        guard let first = resolution(record) else { return nil }
+        for (k, step) in first.resolved.steps.enumerated() where step.act != nil {
+            record.steps[step.name] = StepRecord()
+            guard let opened = resolution(record), let act = opened.resolved.steps[k].act else { return nil }
+            record.steps[step.name] = GuidedDocument.rightMarks(act)
+        }
+        guard let e = resolution(record), let k = e.resolved.steps.indices.last else { return nil }
+        let standing = e.film.stillValues[k]
+        guard standing[bind] != nil else { return nil }
+        let g = Self.resolver(opening, problem, e, playback, record, standing)
+        func number(_ key: String, default d: Double? = nil) -> Double? { try? g.number("/whatIf/" + key, default: d, what: key) }
+        guard let lo = number("range/0"), let hi = number("range/1"), hi > lo, let snap = number("snap", default: 1), snap > 0,
+            let pad = number("pad", default: ExplainerDocument.dragDefaultPad), let handles = try? g.selection("/whatIf/handle").instances.map(\.whole),
+            !handles.isEmpty
+        else { return nil }
+        return WhatIfPlay(
+            document: opening, problem: problem, playback: playback, e: e, step: k, end: e.resolved.steps[k].duration, record: record,
+            standing: standing, bind: bind, lo: lo, hi: hi, snap: snap, pad: pad, wrap: w["wrap"] == .bool(true), handles: handles,
+            goals: w["goals"]?.array?.count ?? 0)
+    }
+
+    private static func resolver(
+        _ document: ExplainerDocument, _ problem: [String: DocumentValue], _ e: DocumentExplainer, _ playback: DocumentPlayback,
+        _ record: GuidedRecord, _ standing: [String: Double]
+    ) -> Resolver {
+        let g = Resolver(
+            document, problem: problem, layout: e.resolved.layout, area: e.area, wording: e.resolved.wording, locale: e.resolved.locale, playback: playback)
+        g.guided = record
+        for (name, x) in standing { g.varValues[name] = .number(x) }
+        return g
+    }
+
+    /// The document's values with the bound value at `value`.
+    func resolver(at value: Double) -> Resolver {
+        let g = Self.resolver(document, problem, e, playback, record, standing)
+        g.varValues[bind] = .number(value)
+        return g
+    }
+
+    /// The drag as a drag act's is read, with the bound value at `now`.
+    func dragging(now: Double) -> ResolvedAct.Dragging {
+        ResolvedAct.Dragging(
+            value: bind, lo: lo, hi: hi, wrap: wrap, snap: snap, handles: handles, to: nil, began: start, now: now, right: false, label: nil, reads: nil,
+            early: false)
+    }
+
+    func goal(_ j: Int) -> JSONObject { object["goals"]?.array?[j].object ?? JSONObject() }
+
+    /// The entry named at `key` of `object` (or of goal `j`), filled with the bound value at `value` and `was` as the goal opened.
+    func line(_ key: String, goal j: Int? = nil, at value: Double, was: Double? = nil) -> Line? {
+        let source = j.map { goal($0) } ?? object
+        guard let entry = source[key]?.string else { return nil }
+        let g = resolver(at: value)
+        if let was { g.locals.append(["was": .number(was)]) }
+        let path = j.map { "/whatIf/goals/\($0)/" + key } ?? "/whatIf/" + key
+        return (try? g.fill(entry, at: path))?.line
+    }
+
+    /// The value as the viewer's finger or a catch leaves it, taken into the range and to a place of rest.
+    func rested(_ x: Double) -> Double { DragRule.snapped(x, lo: lo, hi: hi, snap: snap, wrap: wrap) }
+
+    /// How long a catch or Show me takes to glide `distance` units of the value: more for a longer way, to a limit.
+    func glideTime(_ distance: Double) -> Double { min(1.5, 0.3 + 0.02 * abs(distance) / snap) }
+
+    /// The curve of a `set` of a value in this document's style.
+    var travel: Easing {
+        let style = DocumentStyle(document)
+        return style.easing(style.kindEasing("travel"))
+    }
+}
+
+extension GuidedDocument {
+    /// Where What if? is: the value as it is drawn, the touch that holds the handle, the value as the open goal began
+    /// it, and what the last release left to be judged.
+    public struct Tinkering: Equatable, Sendable {
+        /// What the viewer let go of at a place of rest, and whether it is judged: not where the touch took hold.
+        struct Release: Equatable, Sendable {
+            var value: Double
+            var judges: Bool
+        }
+
+        var value: Double
+        var hold: Hold?
+        /// The bound value as the open goal opened (`was`).
+        var was: Double
+        var released: Release?
+        /// A release made while the goal's line was said has rested at a value other than `was`, and is judged when the line ends.
+        var pending = false
+    }
+
+    /// What if? as the document gives it, or nil where the player does not offer `input.drag`, or the wording lacks an entry
+    /// What if? says (section 14.5).
+    var whatIfPlay: WhatIfPlay? {
+        guard offersDrag else { return nil }
+        let wording = explainer.resolved.wording
+        if let coverage = document.coverage.first(where: { $0.locale == document.sourceLocale && $0.wording == wording }),
+            coverage.missing[.whatIf] != nil
+        {
+            return nil
+        }
+        return tinkering.play {
+            WhatIfPlay.make(
+                document: document, problem: explainer.problem, wording: explainer.resolved.wording, locale: explainer.resolved.locale,
+                playback: playback, area: area)
+        }
+    }
+
+    public var whatIf: (start: Tinkering, goals: Int)? {
+        guard let w = whatIfPlay, w.goals > 0 else { return nil }
+        return (Tinkering(value: w.start, was: w.start), w.goals)
+    }
+
+    public func goal(_ goal: Int, _ state: Tinkering) -> (line: Line, state: Tinkering) {
+        var s = state
+        s.was = state.value
+        s.hold = nil
+        s.released = nil
+        s.pending = false
+        let line = whatIfPlay?.line("say", goal: goal, at: s.value, was: s.was) ?? Line(key: "", display: "", spoken: nil)
+        return (line, s)
+    }
+
+    public func picture(whatIf state: Tinkering) -> Scene {
+        guard let w = whatIfPlay else { return Scene(size: explainer.resolved.size) }
+        var at = state.value
+        // A handle the viewer's finger has hold of is drawn where the finger has taken it.
+        if let hold = state.hold, case .handle = hold.took { at = DragRule.reduce(hold.value, lo: w.lo, hi: w.hi, wrap: w.wrap) }
+        return w.e.scene(step: w.step, at: w.end, setting: [w.bind: at])
+    }
+
+    public func opening(whatIf state: Tinkering) -> Motion? {
+        guard let w = whatIfPlay else { return nil }
+        let e = w.e
+        let k = w.step
+        var events = e.script(for: k).events
+        // The step the opening is made as must have a line, and What if? does not say it.
+        if let key = e.resolved.steps[k].lines.first?.entry.line.key,
+            let i = events.firstIndex(where: { if case let .say(l, _) = $0.action { l.key == key } else { false } })
+        {
+            events.remove(at: i)
+        }
+        if let say = w.line("say", at: state.value) { events.insert(StepEvent(0, .say(say, caption: true)), at: 0) }
+        let duration = e.resolved.steps[k].duration
+        guard duration > 1e-9 || !events.isEmpty else { return nil }
+        return Motion(script: StepScript(duration: duration, events: events)) { t in e.scene(step: k, at: t) }
+    }
+
+    public func drag(_ drag: Drag, goal: Int, _ state: Tinkering) -> Tinkering {
+        guard let w = whatIfPlay else { return state }
+        var s = state
+        switch drag {
+        case let .began(p):
+            s.hold = take(p, step: w.step, pad: w.pad, misses: [], w.dragging(now: s.value), w.e, at: w.end)
+            s.released = nil
+        case let .moved(p):
+            guard var hold = s.hold else { return state }
+            follow(&hold, to: p, step: w.step, w.dragging(now: s.value), w.e, at: w.end)
+            s.hold = hold
+        case let .ended(p):
+            guard var hold = s.hold else { return state }
+            follow(&hold, to: p, step: w.step, w.dragging(now: s.value), w.e, at: w.end)
+            s.hold = nil
+            // A tap, or a touch that took nothing, leaves the picture as it was.
+            guard case .handle = hold.took, hold.travelled >= DragRule.tapExtent else { return s }
+            s.value = DragRule.reduce(hold.value, lo: w.lo, hi: w.hi, wrap: w.wrap)
+            let value = w.rested(hold.value)
+            // A touch let go where it took hold, with no change of value, judges nothing.
+            s.released = Tinkering.Release(value: value, judges: !DragRule.same(value, hold.from, lo: w.lo, hi: w.hi, wrap: w.wrap))
+        }
+        return s
+    }
+
+    public func rest(goal: Int, _ state: Tinkering) -> Settle<Tinkering> {
+        guard let w = whatIfPlay else { return Settle(state) }
+        var s = state
+        guard let r = state.released else { return Settle(s, moved: state.pending) }
+        let glide = tinkerGlide(w, from: state.value, to: r.value, span: 0.15)
+        s.value = r.value
+        s.released = nil
+        s.pending = !DragRule.same(r.value, s.was, lo: w.lo, hi: w.hi, wrap: w.wrap)
+        return Settle(s, motion: glide, moved: s.pending)
+    }
+
+    public func settle(goal j: Int, _ state: Tinkering, showMe: Bool) -> Settle<Tinkering> {
+        guard let w = whatIfPlay else { return Settle(state) }
+        var s = state
+        s.hold = nil
+        let released = s.released
+        let pending = s.pending
+        s.released = nil
+        s.pending = false
+
+        if showMe {
+            let g = w.resolver(at: state.value)
+            guard let shown = try? g.number("/whatIf/goals/\(j)/show", locals: ["was": .number(state.was)], what: "show") else { return Settle(s) }
+            let to = w.rested(shown)
+            s.value = to
+            let glide = tinkerGlide(w, from: state.value, to: to, span: w.glideTime(to - state.value), easing: w.travel)
+            return Settle(s, motion: glide, met: metLine(w, j, at: to, was: state.was))
+        }
+
+        // The place the viewer lets go at: a release is snapped there, and one that rested while the line was said is already there.
+        var glide: Motion?
+        let value: Double
+        if let released {
+            value = released.value
+            glide = tinkerGlide(w, from: state.value, to: value, span: 0.15)
+            guard released.judges else {
+                s.value = value
+                return Settle(s, motion: glide)
+            }
+        } else if pending {
+            value = state.value
+        } else {
+            return Settle(s)
+        }
+        s.value = value
+        let g = w.resolver(at: value)
+        let locals: [String: DocumentValue] = ["was": .number(state.was)]
+        var at = value
+        var met = (try? g.truth("/whatIf/goals/\(j)/when", locals: locals)) == true
+        // A release near the goal's `show` is taken there (`near`).
+        if !met, w.goal(j)["near"] != nil, let near = try? g.number("/whatIf/goals/\(j)/near", locals: locals, what: "near"),
+            let shown = try? g.number("/whatIf/goals/\(j)/show", locals: locals, what: "show"), near > 0, abs(w.rested(shown) - value) <= near + 1e-9
+        {
+            let to = w.rested(shown)
+            g.varValues[w.bind] = .number(to)
+            if (try? g.truth("/whatIf/goals/\(j)/when", locals: locals)) == true {
+                met = true
+                at = to
+                let catching = tinkerGlide(w, from: value, to: to, span: w.glideTime(to - value))
+                if let catching { glide = glide.map { Self.joined($0, catching) } ?? catching }
+            }
+        }
+        s.value = at
+        return Settle(s, motion: glide, met: met ? metLine(w, j, at: at, was: state.was) : nil)
+    }
+
+    /// The line said when goal `j` is met with the value at `x`: its `done`, and, for the last goal, the part's `done` after it.
+    /// An empty line where there is none, which the player does not say.
+    private func metLine(_ w: WhatIfPlay, _ j: Int, at x: Double, was: Double) -> Line {
+        let lines = [w.line("done", goal: j, at: x, was: was), j == w.goals - 1 ? w.line("done", at: x, was: was) : nil].compactMap { $0 }
+        guard var out = lines.first else { return Line(key: "", display: "", spoken: nil) }
+        for l in lines.dropFirst() {
+            out.display += " " + l.display
+            out.spoken = [out.spoken, l.spoken].compactMap { $0 }.joined(separator: " ")
+            out.marks = []
+        }
+        return out
+    }
+
+    /// The bound value gliding from `from` to `to` in the picture What if? shows; nil where it does not move.
+    private func tinkerGlide(_ w: WhatIfPlay, from: Double, to: Double, span: Double, easing: Easing = .linear) -> Motion? {
+        guard from != to else { return nil }
+        let e = w.e
+        let step = w.step
+        let end = w.end
+        let name = w.bind
+        return Motion(script: StepScript(duration: span, events: [])) { t in
+            e.scene(step: step, at: end, setting: [name: mix(from, to, easing(min(1, max(0, t / span))))])
+        }
+    }
+
+    public func handle(goal: Int, _ state: Tinkering) -> GuidedHandle? {
+        guard let w = whatIfPlay, let label = w.line("label", at: state.value), let reads = w.line("reads", at: state.value) else { return nil }
+        return GuidedHandle(label: label.spoken ?? label.display, value: reads.spoken ?? reads.display)
+    }
+
+    public func moveHandle(by places: Int, goal: Int, _ state: Tinkering) -> Tinkering {
+        guard let w = whatIfPlay else { return state }
+        var s = state
+        s.value = DragRule.snapped(state.value + Double(places) * w.snap, lo: w.lo, hi: w.hi, snap: w.snap, wrap: w.wrap)
+        s.hold = nil
+        s.released = nil
+        return s
+    }
+
+    public func checkHandle(goal: Int, _ state: Tinkering) -> Tinkering {
+        guard let w = whatIfPlay else { return state }
+        var s = state
+        s.value = w.rested(state.value)
+        s.released = Tinkering.Release(value: s.value, judges: true)
+        return s
     }
 }
