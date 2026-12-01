@@ -579,7 +579,8 @@ extension GuidedTrial {
         if r.finished { finished = true }
         if saying {
             // Let go while the instruction is said: the handle rests where it was snapped to, and nothing is judged.
-            let moved = hold.travelled >= DragRule.tapExtent
+            let moved = !DragRule.isTap(
+                travelled: hold.travelled, value: snapped, from: hold.from, lo: c.spec.lo, hi: c.spec.hi, snap: c.spec.snap, wrap: c.spec.wrap)
             return DragAttempt.Letting(
                 raw: raw, snapped: snapped, outcome: moved ? .unjudged : .ignoredWhileSaid, line: nil, said: [],
                 plays: r.motion?.script.duration ?? 0, changed: [])
@@ -632,7 +633,14 @@ extension GuidedTrial {
                 switch hold.took {
                 case let .selection(k): kind = k
                 case .nothing: kind = "nothing"
-                case .handle: kind = hold.travelled < DragRule.tapExtent ? "tap" : "place"
+                case .handle:
+                    if let c = context(), let snapped,
+                        DragRule.isTap(
+                            travelled: hold.travelled, value: snapped, from: hold.from, lo: c.spec.lo, hi: c.spec.hi, snap: c.spec.snap,
+                            wrap: c.spec.wrap)
+                    {
+                        kind = "tap"
+                    }
                 }
             }
             outcome = .miss(kind: kind)

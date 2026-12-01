@@ -1959,14 +1959,19 @@ a mark or sound of failure. The kinds, in the order they are tried:
 | Key | The drag |
 |---|---|
 | a selection | It took hold of an instance of that selection instead of the handle; the handle does not move. |
-| `tap` | A tap on the handle, where a drag is asked for. |
+| `tap` | A tap on the handle, where a drag is asked for: a touch that took hold of it, moved less than 14 units and was let go at the place of rest it began at. |
 | `nothing` | A touch that took hold of nothing, moved like a drag (beyond 14 units) and was made by one finger on the drawing. |
 | `short` | Let go between where it began and the right value, in the direction of increasing value, and at least two places of `snap` short of it. It is said as a hint: it does not count as a miss, and Show me is not offered for it. A value one place short of the right one is a `place`, which says where the handle points. |
 | `place` | Any other value. |
 
 A line is filled with the values as the viewer let go, so that `place` can say where the handle points.
-The handle stays where it was let go, so that the viewer goes on from there. A touch that is let go where
-it took hold, with no change of value, is ignored. A `misses` key selects a selection, as in section
+The handle stays where it was let go, so that the viewer goes on from there. A touch that has taken hold of
+the handle and is let go at a place of rest other than the one it began at moves the handle there, however
+short its travel, so that a handle whose places of rest are nearer together than 14 units can be moved by
+one place; only a touch that took hold of nothing must travel 14 units to count as a drag. A touch that is let
+go where it took hold, with no change of value, is a `tap` if it moved less than 14 units, and is otherwise
+ignored. The value is rounded by `snap` as for any release, so a finger moves the handle only by carrying it
+at least half a place from where it took hold. A `misses` key selects a selection, as in section
 15.4, except `tap`, `nothing`, `short` and `place`, which are kinds of a drag; `stroke`, `tooMany`,
 `order` and `slip` are not kinds of a drag and are a `schema` error in one. A selection must not select the
 handle (an `eval` error). After a second miss, a player offers to show the step, as section 15.4 says.

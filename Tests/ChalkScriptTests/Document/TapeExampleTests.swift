@@ -208,6 +208,37 @@ struct TapeExampleTests {
     }
 
     @Test(arguments: [TapeSample.first, TapeSample.last])
+    func aTouchThatTakesHoldOfTheGripMovesTheBarByOnePlaceHoweverShortItsTravel(_ sample: Problem) throws {
+        let (p, v, b) = try make(sample)
+        let start = Int(shells(p).rounded())
+        // One shell is under half of the 14 units a touch must travel to be more than a tap on nothing.
+        #expect(Self.unit < 14 / 2)
+        // Away from Leo's bar, so that a goal's catch does not take the bar elsewhere.
+        let away = start > b ? 1 : -1
+        for step in 1...3 {
+            let g = grip(p)
+            let to = Double(away) * Self.unit
+            p.touchBegan(at: CGPoint(x: g.midX, y: g.midY))
+            p.touchMoved(to: CGPoint(x: g.midX + to / 2, y: g.midY))
+            p.touchEnded(at: CGPoint(x: g.midX + to, y: g.midY))
+            quiet(p, v)
+            #expect(close(shells(p), start + away * step), "after \(step) places: \(shells(p))")
+        }
+        // Back one place, and then a tap on the grip, and a touch that moves under half a place and comes to rest where it began.
+        drag(p, to: start + away * 2)
+        quiet(p, v)
+        let was = shells(p)
+        let g = grip(p)
+        p.touchBegan(at: CGPoint(x: g.midX, y: g.midY))
+        p.touchEnded(at: CGPoint(x: g.midX, y: g.midY))
+        p.touchBegan(at: CGPoint(x: g.midX, y: g.midY))
+        p.touchMoved(to: CGPoint(x: g.midX + 0.4 * Self.unit, y: g.midY))
+        p.touchEnded(at: CGPoint(x: g.midX + 0.4 * Self.unit, y: g.midY))
+        quiet(p, v)
+        #expect(close(shells(p), Int(was.rounded())) && p.haptics == 0)
+    }
+
+    @Test(arguments: [TapeSample.first, TapeSample.last])
     func eachGoalIsCaughtNearItOrMetByShowMe(_ sample: Problem) throws {
         let (p, v, b) = try make(sample)
         // Three past Leo's is not near; two past is, and the bar glides to Leo's.

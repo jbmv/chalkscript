@@ -898,9 +898,12 @@ public struct GuidedDocument: GuidedExplainer {
     func restAtEnd(
         _ hold: Hold, state s: State, step: Int, _ e: DocumentExplainer, _ spec: ResolvedAct.Dragging, at: Double
     ) -> Reaction<State> {
-        guard case .handle = hold.took, hold.travelled >= DragRule.tapExtent else { return Reaction(s) }
+        guard case .handle = hold.took else { return Reaction(s) }
         let raw = DragRule.reduce(hold.value, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
         let value = DragRule.snapped(hold.value, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap)
+        if DragRule.isTap(travelled: hold.travelled, value: value, from: hold.from, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap) {
+            return Reaction(s)
+        }
         let glide = glide(e, step, at: at, spec.value, from: raw, to: value)
         guard !DragRule.same(value, hold.from, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) else { return Reaction(s, motion: glide) }
         var r = s
@@ -973,9 +976,13 @@ public struct GuidedDocument: GuidedExplainer {
         case .nothing: return hold.travelled > DragRule.tapExtent ? Reaction(s, note: .miss(line("nothing"))) : .ignored(s)
         case .handle: break
         }
-        if hold.travelled < DragRule.tapExtent { return Reaction(s, note: .miss(line("tap"))) }
         let raw = DragRule.reduce(hold.value, lo: spec.lo, hi: spec.hi, wrap: spec.wrap)
         let value = DragRule.snapped(hold.value, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap)
+        // A touch that is let go where it began, having moved under 14 units, is a tap; one let go at another place of
+        // rest moved the handle, however short its travel.
+        if DragRule.isTap(travelled: hold.travelled, value: value, from: hold.from, lo: spec.lo, hi: spec.hi, snap: spec.snap, wrap: spec.wrap) {
+            return Reaction(s, note: .miss(line("tap")))
+        }
         // The handle goes to the place it is let go at, where it was before if that is where it was taken.
         let glide = glide(e, step, at: at, spec.value, from: raw, to: value)
         if DragRule.same(value, hold.from, lo: spec.lo, hi: spec.hi, wrap: spec.wrap) { return Reaction(s, motion: glide) }
@@ -1509,6 +1516,15 @@ struct WhatIfPlay: Sendable {
     }
 }
 
+extension DragRule {
+    /// Whether a touch that took hold of a handle was a tap: it travelled less than `tapExtent` and was let go at the place of
+    /// rest it began at (section 15.9). A touch let go at another place of rest moved the handle, however short its travel.
+    /// `value` is the place of rest it was let go at, and `from` the value when it began.
+    static func isTap(travelled: Double, value: Double, from: Double, lo: Double, hi: Double, snap: Double, wrap: Bool) -> Bool {
+        travelled < tapExtent && same(value, snapped(from, lo: lo, hi: hi, snap: snap, wrap: wrap), lo: lo, hi: hi, wrap: wrap)
+    }
+}
+
 extension GuidedDocument {
     /// Where What if? is: the value as it is drawn, the touch that holds the handle, the value as the open goal began
     /// it, and what the last release left to be judged.
@@ -1601,9 +1617,10 @@ extension GuidedDocument {
             follow(&hold, to: p, step: w.step, w.dragging(now: s.value), w.e, at: w.end)
             s.hold = nil
             // A tap, or a touch that took nothing, leaves the picture as it was.
-            guard case .handle = hold.took, hold.travelled >= DragRule.tapExtent else { return s }
-            s.value = DragRule.reduce(hold.value, lo: w.lo, hi: w.hi, wrap: w.wrap)
+            guard case .handle = hold.took else { return s }
             let value = w.rested(hold.value)
+            guard !DragRule.isTap(travelled: hold.travelled, value: value, from: hold.from, lo: w.lo, hi: w.hi, snap: w.snap, wrap: w.wrap) else { return s }
+            s.value = DragRule.reduce(hold.value, lo: w.lo, hi: w.hi, wrap: w.wrap)
             // A touch let go where it took hold, with no change of value, judges nothing.
             s.released = Tinkering.Release(value: value, judges: !DragRule.same(value, hold.from, lo: w.lo, hi: w.hi, wrap: w.wrap))
         }
