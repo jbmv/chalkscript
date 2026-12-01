@@ -5,15 +5,15 @@
 # manifest.json at its root and the server under server/.
 #
 # Usage: Studio/Extension/build-extension.sh [APP] [OUTPUT]
-#   APP     default: Studio/build/DerivedData/Build/Products/Debug/ChalkScript Studio.app
-#   OUTPUT  default: Studio/build/ChalkScript Studio.mcpb
+#   APP     default: Studio/build.noindex/DerivedData/Build/Products/Debug/ChalkScript Studio.app
+#   OUTPUT  default: Studio/build.noindex/ChalkScript Studio.mcpb
 # When the mcpb command (npm package @anthropic-ai/mcpb) is installed, it validates the manifest
 # and packs the bundle; otherwise zip packs it.
 set -eu
 here="$(cd "$(dirname "$0")" && pwd)"
 studio="$(dirname "$here")"
-app="${1:-$studio/build/DerivedData/Build/Products/Debug/ChalkScript Studio.app}"
-output="${2:-$studio/build/ChalkScript Studio.mcpb}"
+app="${1:-$studio/build.noindex/DerivedData/Build/Products/Debug/ChalkScript Studio.app}"
+output="${2:-$studio/build.noindex/ChalkScript Studio.mcpb}"
 helper="$app/Contents/Helpers/chalkscript-mcp"
 [ -x "$helper" ] || { echo "build-extension.sh: no helper at $helper; build the app first (Studio/build.sh)" >&2; exit 66; }
 

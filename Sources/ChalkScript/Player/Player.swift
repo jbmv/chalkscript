@@ -18,6 +18,9 @@ public protocol ExplainerVoice: AnyObject {
     /// and an action that waits for a mark waits for the line's end.
     func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void)
     func stop()
+    /// Whether the lines it is given are heard. A screen reader's user is told a line that is
+    /// shown and not heard (EXP-14).
+    var isAudible: Bool { get }
     /// The lines the player expects to say from now on, in the order it will say them (the
     /// main path: what a learner who does each step right hears). Replaces any earlier list.
     func expect(_ lines: [Line])
@@ -31,6 +34,7 @@ public protocol ExplainerVoice: AnyObject {
 }
 
 extension ExplainerVoice {
+    public var isAudible: Bool { true }
     public func say(_ line: Line, onMark: @escaping @MainActor (String) -> Void, onFinish: @escaping @MainActor () -> Void) {
         say(line) {
             for mark in line.marks { onMark(mark.name) }
@@ -47,6 +51,7 @@ extension ExplainerVoice {
 @MainActor
 public final class SilentVoice: ExplainerVoice {
     public init() {}
+    public var isAudible: Bool { false }
     public func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) { onFinish() }
     public func stop() {}
 }
@@ -66,6 +71,8 @@ public final class EstimatedVoice: ExplainerVoice {
     private var reach: (@MainActor (String) -> Void)?
 
     public init() {}
+
+    public var isAudible: Bool { false }
 
     public func say(_ line: Line, onFinish: @escaping @MainActor () -> Void) {
         say(line, onMark: { _ in }, onFinish: onFinish)

@@ -188,4 +188,33 @@ final class TryAppUITests: XCTestCase {
         print("TRY-MEASURE contacts readout: \(contacts.staticTexts.allElementsBoundByIndex.map { $0.label })")
         picture("05-short-hand-turned")
     }
+
+    /// The hand turned one hour past the hour asked and lifted is a miss: its line is under the caption
+    /// as an element a screen reader reaches, and says where the hand points. The announcement that a
+    /// screen reader gives it is not read here, for a test cannot turn VoiceOver on; the player's tests
+    /// show it is posted (`AnnouncementTests`).
+    func testAHandLiftedAtAWrongHourGivesAMissLineAsAnElement() throws {
+        reachTheShortHand()
+        let line = caption.label
+        let hour = try XCTUnwrap(Int(line.split(whereSeparator: { !$0.isNumber }).last ?? ""), "no hour in: \(line)")
+        try XCTSkipIf(hour > 10, "no place past the hour asked can be reached from the twelve for the \(hour)")
+        // One hour past the hour asked, in pieces of at most 60 degrees, none lifted at the hour asked,
+        // where the step would end.
+        var from = 0.0
+        let to = Double(hour + 1) * 30
+        while from < to {
+            var next = min(to, from + 60)
+            if next == Double(hour) * 30 { next -= 15 }
+            onFace(from, 110).press(forDuration: 0.3, thenDragTo: onFace(next, 110), withVelocity: .slow, thenHoldForDuration: 0.3)
+            from = next
+            if from < to {
+                XCTAssertTrue(wait(handle, timeout: 10) { $0.hasPrefix("pointing to") })
+                sleep(3)
+            }
+        }
+        let note = app.staticTexts["explain.note"]
+        XCTAssertTrue(note.waitForExistence(timeout: 20), "no line was shown for the hand let go at the \(hour + 1)")
+        XCTAssertTrue(note.label.hasPrefix("That points to the"), "the line was: \(note.label)")
+        picture("07-miss-line")
+    }
 }

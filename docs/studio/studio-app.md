@@ -15,9 +15,10 @@ Studio/build.sh
 ```
 
 It generates `Studio/ChalkScriptStudio.xcodeproj` from `Studio/project.yml`, builds the app into
-`Studio/build/`, builds the desktop extension from the app's helper, and prints the paths of both.
-The generated project and `Studio/build/` are not committed. Run `xcodegen generate` in `Studio/`
-to open the project in Xcode instead.
+`Studio/build.noindex/`, builds the desktop extension from the app's helper, and prints the paths
+of both. The folder's name ends in `.noindex` so that Spotlight does not offer a built copy beside
+the installed app. The generated project and `Studio/build.noindex/` are not committed. Run
+`xcodegen generate` in `Studio/` to open the project in Xcode instead.
 
 The script builds the Debug configuration by default. The Release configuration does not build
 with Swift 6.4.2, whose optimiser crashes on the engine (`swift build -c release` fails the same
@@ -151,8 +152,9 @@ The app carries the helper at `Contents/Helpers/chalkscript-mcp`, and the exampl
   and VO-Left move it, VO-Shift-Up stops interacting, and VO-Space checks it. Under VoiceOver's
   default settings the pointer resting on the handle says nothing (VoiceOver Utility,
   Navigation, Mouse pointer); a click on it is spoken because the click gives it the focus. A
-  miss's line is shown under the caption, and VoiceOver reads it only when its cursor is moved
-  there.
+  miss's line, or a hint, is shown under the caption and takes no focus, so with VoiceOver on
+  and the window's voice not saying lines, the player has VoiceOver announce it as it appears
+  (EXP-14, `GuidedPlayer.announce`). When the voice says the line, VoiceOver does not repeat it.
 - **Learner does.** Which steps the learner does is the choice of the app that plays the
   explainer, from the steps the document allows (EXP-14). The menu labelled "Learner does",
   beside Part, stands in for that choice. "Every step", the default, has the learner do each
@@ -451,7 +453,9 @@ VoiceOver be controlled by AppleScript (a user default and a file in
 `/private/var/db/Accessibility`, written with the guest account's password-free `sudo`), answers
 the system's question whether a script may control VoiceOver, and sets the clock's short hand
 to the hour in do it with me twice: once with VoiceOver's cursor and its own keys, and once with
-Tab and the arrow keys. It presses keys as a person does, through a small helper,
+Tab and the arrow keys, and then sets it to an hour past the one asked and to one short of it,
+with the window's voice not saying lines, and reads what VoiceOver says of the miss and of the
+hint. It presses keys as a person does, through a small helper,
 `voiceover-hands.swift`, and reads what VoiceOver says at each stop from VoiceOver's AppleScript
 dictionary, writing it to `voiceover.txt` beside `measure.txt`. It takes about four minutes.
 

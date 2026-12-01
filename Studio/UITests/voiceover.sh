@@ -9,7 +9,10 @@
 # The first walk moves VoiceOver's cursor to the hand (VO-Right), interacts with it
 # (VO-Shift-Down), moves it with VO-Right and VO-Left and checks it with VO-Space. The second
 # reaches the hand with Tab and moves and checks it with the arrow keys and Return. Each ends when
-# the step after the hand's has begun. What VoiceOver said is written to RUN/out/voiceover.txt.
+# the step after the hand's has begun. Three more check the hand at a wrong hour, past the hour
+# asked and short of it, and read the line the miss or the hint puts under the caption, and at the
+# right hour, whose answer is written down and not judged. The Studio's lines are not spoken, so
+# that only VoiceOver can say them (EXP-14). What VoiceOver said is written to RUN/out/voiceover.txt.
 #
 # VoiceOver is first allowed to be controlled by AppleScript, as VoiceOver Utility's General pane
 # allows it: a user default and a file in /private/var/db/Accessibility, which needs sudo without
@@ -22,7 +25,7 @@ if [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" != 1 ]; then
     exit 75
 fi
 cd "$(dirname "$0")/.."
-app="build/UITestData/Build/Products/Debug/ChalkScript Studio.app"
+app="build.noindex/UITestData/Build/Products/Debug/ChalkScript Studio.app"
 [ -d "$app" ] || { echo "voiceover.sh: $app is not built; run.sh builds it" >&2; exit 65; }
 mkdir -p "$run/out"
 log="$run/out/voiceover.txt"
@@ -150,6 +153,51 @@ if open_the_hour_step; then
     else
         fail "Tab did not reach the hand"
     fi
+fi
+
+# Sets the hand with VO-Right or VO-Left to the number of places from the twelve that $1 gives
+# (VO-Left goes the other way), checks it with VO-Space and reads what VoiceOver says then, for
+# the hand a wrong hour: past the hour asked, where the line says where the hand points, or short
+# of it, where the line is a hint. Fails unless the phrase holds $2.
+check_the_hand_at() {
+    local label=$1 places=$2 expected=$3 i
+    say "== $label"
+    open_the_hour_step && to "the short hand" || return
+    vo_in; stop "VO-Shift-Down"
+    if (( places >= 0 )); then
+        for i in $(seq 1 "$places"); do vo_right; stop "VO-Right"; done
+    else
+        for i in $(seq 1 $(( -places ))); do vo_left; stop "VO-Left"; done
+    fi
+    vo_space
+    sleep 2
+    stop "VO-Space"
+    [[ "$(phrase)" == *"$expected"* ]] || fail "$label: VoiceOver did not say \"$expected\""
+}
+
+# The hour asked is read from the line, and the hand is then set to a wrong one. Past the hour the
+# line says where the hand points; short of it the line is a hint.
+say "== The hour asked"
+hour=""
+if open_the_hour_step && to "the short hand"; then hour=$(hour_asked); fi
+if [ -n "$hour" ]; then
+    if (( hour <= 9 )); then
+        check_the_hand_at "A miss, past the hour asked" $((hour + 2)) "Turn it to the"
+    elif (( hour == 10 )); then
+        check_the_hand_at "A miss, past the hour asked" -1 "Turn it to the"
+    else
+        say "A miss, past the hour asked: skipped, for the hour asked is the $hour"
+    fi
+    # A hand let go two places or more short of the hour is a hint, not a miss.
+    if (( hour >= 3 )); then
+        check_the_hand_at "A hint, short of the hour asked" $((hour - 2)) "Keep going"
+    else
+        say "A hint, short of the hour asked: skipped, for the hour asked is the $hour"
+    fi
+    # What the right hour is answered with is written to the log, and not judged.
+    check_the_hand_at "The right hour" "$hour" ""
+else
+    fail "the hour asked was not read"
 fi
 
 vo 'quit' > /dev/null

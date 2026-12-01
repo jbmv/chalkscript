@@ -96,6 +96,7 @@ public struct GuidedView: View {
         .onAppear {
             player.reduceMotion = still
             player.screenReaderOn = Self.screenReaderRunning
+            player.announce = Self.announce
         }
         .onChange(of: still) { player.reduceMotion = still }
         .onDisappear { player.stop() }
@@ -111,6 +112,23 @@ public struct GuidedView: View {
         UIAccessibility.isVoiceOverRunning
         #else
         false
+        #endif
+    }
+
+    /// Has the screen reader say a miss's line or a hint, which is shown under the caption and
+    /// takes no focus. The announcement is high priority, so that it is not dropped for
+    /// whatever the screen reader is reading. On the Mac it is posted for the window, which is
+    /// where VoiceOver takes it from.
+    private static let announce: @MainActor (Line) -> Void = { line in
+        let spoken = line.spoken ?? line.display
+        #if os(macOS)
+        NSAccessibility.post(
+            element: NSApp.mainWindow ?? NSApp as Any, notification: .announcementRequested,
+            userInfo: [.announcement: spoken, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        #else
+        var text = AttributedString(spoken)
+        text.accessibilitySpeechAnnouncementPriority = .high
+        AccessibilityNotification.Announcement(text).post()
         #endif
     }
 

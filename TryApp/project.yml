@@ -30,7 +30,7 @@ targets:
       - path: ../Tests/ChalkScriptStudioCoreTests/Fixtures/clock-oclock-half-past.explainer
         buildPhase: resources
     info:
-      path: build/Info.plist
+      path: build.noindex/Info.plist
       properties:
         # The `.explainer` document type, so that the Files app offers this app for such a file.
         # The type is the studio's; this app imports it.

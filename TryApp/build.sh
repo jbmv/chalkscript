@@ -1,7 +1,7 @@
 #!/bin/sh
 # Generates the Xcode project of ChalkScript Try with XcodeGen, from a clean checkout, and then:
 #
-#   TryApp/build.sh            builds the app for the iPad simulator into TryApp/build and prints
+#   TryApp/build.sh            builds the app for the iPad simulator into TryApp/build.noindex and prints
 #                              its path; nothing is signed.
 #   TryApp/build.sh open       opens the project in Xcode, from which the app is run on an iPad.
 set -eu
@@ -13,6 +13,6 @@ if [ "${1:-}" = "open" ]; then
     exit 0
 fi
 xcodebuild -project ChalkScriptTry.xcodeproj -scheme ChalkScriptTry -configuration Debug \
-    -destination 'generic/platform=iOS Simulator' -derivedDataPath build/DerivedData \
+    -destination 'generic/platform=iOS Simulator' -derivedDataPath build.noindex/DerivedData \
     CODE_SIGNING_ALLOWED=NO -quiet build
-echo "$PWD/build/DerivedData/Build/Products/Debug-iphonesimulator/ChalkScript Try.app"
+echo "$PWD/build.noindex/DerivedData/Build/Products/Debug-iphonesimulator/ChalkScript Try.app"
