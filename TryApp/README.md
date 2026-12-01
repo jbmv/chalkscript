@@ -29,7 +29,7 @@ own views in a second host. It is not a product and keeps no record of a learner
     TryApp/build.sh
 
 The script generates `ChalkScriptTry.xcodeproj`, builds the app for the iPad simulator into
-`TryApp/build`, and prints the app's path. Nothing is signed.
+`TryApp/build.noindex`, and prints the app's path. Nothing is signed.
 
 ## Run on an iPad
 

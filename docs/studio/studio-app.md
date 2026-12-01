@@ -15,9 +15,10 @@ Studio/build.sh
 ```
 
 It generates `Studio/ChalkScriptStudio.xcodeproj` from `Studio/project.yml`, builds the app into
-`Studio/build/`, builds the desktop extension from the app's helper, and prints the paths of both.
-The generated project and `Studio/build/` are not committed. Run `xcodegen generate` in `Studio/`
-to open the project in Xcode instead.
+`Studio/build.noindex/`, builds the desktop extension from the app's helper, and prints the paths
+of both. The folder's name ends in `.noindex` so that Spotlight does not offer a built copy beside
+the installed app. The generated project and `Studio/build.noindex/` are not committed. Run
+`xcodegen generate` in `Studio/` to open the project in Xcode instead.
 
 The script builds the Debug configuration by default. The Release configuration does not build
 with Swift 6.4.2, whose optimiser crashes on the engine (`swift build -c release` fails the same

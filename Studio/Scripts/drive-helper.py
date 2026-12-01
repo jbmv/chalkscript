@@ -4,7 +4,7 @@
 Usage: Studio/Scripts/drive-helper.py HELPER [look|edit|create|all]
 
 HELPER is the chalkscript-mcp binary, such as the one inside the built app:
-  "Studio/build/DerivedData/Build/Products/Release/ChalkScript Studio.app/Contents/Helpers/chalkscript-mcp"
+  "Studio/build.noindex/DerivedData/Build/Products/Release/ChalkScript Studio.app/Contents/Helpers/chalkscript-mcp"
 
 ChalkScript Studio must be running with a project that holds the example equal-groups. The phases
 change the project, so open a temporary folder, as the app's launch arguments do:

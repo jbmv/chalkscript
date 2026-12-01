@@ -64,7 +64,7 @@ fi
 xcodegen generate --quiet
 xcode() {
     xcodebuild -project ChalkScriptStudio.xcodeproj -scheme ChalkScriptStudioUITests -configuration Debug \
-        -destination 'platform=macOS' -derivedDataPath build/UITestData \
+        -destination 'platform=macOS' -derivedDataPath build.noindex/UITestData \
         STUDIO_BUNDLE_IDENTIFIER="$identifier" "$@"
 }
 # The build takes nothing from the screen; only the tests do.

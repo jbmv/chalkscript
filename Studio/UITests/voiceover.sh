@@ -22,7 +22,7 @@ if [ "$(sysctl -n kern.hv_vmm_present 2>/dev/null)" != 1 ]; then
     exit 75
 fi
 cd "$(dirname "$0")/.."
-app="build/UITestData/Build/Products/Debug/ChalkScript Studio.app"
+app="build.noindex/UITestData/Build/Products/Debug/ChalkScript Studio.app"
 [ -d "$app" ] || { echo "voiceover.sh: $app is not built; run.sh builds it" >&2; exit 65; }
 mkdir -p "$run/out"
 log="$run/out/voiceover.txt"
