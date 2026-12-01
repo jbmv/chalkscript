@@ -71,6 +71,14 @@ final class CannedStudio: StudioHandler, @unchecked Sendable {
                                     "warnings": .int(findings.filter { $0.severity == "warning" }.count),
                                     "findings": .array(findings.map(\.json))]))
         case Studio.Method.show:
+            if params["part"]?.string == "whatIf" {
+                return .result(.object([
+                    "part": .string("whatIf"), "step": .string("What if?"), "name": .string("m"), "value": params["value"] ?? .number("50"),
+                    "range": .array([.number("1"), .number("99")]), "snap": .number("1"),
+                    "texts": .array([.object(["id": .string("topValue"), "text": .string("30")]), .object(["id": .string("story"), "text": .string("Maya found \"30\" shells.")])]),
+                    "values": .object(["m": .number("30")]), "layout": .string("stage"),
+                ]))
+            }
             var result: JSONObject = ["step": .string(params["step"]?.string ?? "start"), "index": .int(3), "count": .int(7)]
             if params["image"]?.bool == true {
                 result["image"] = .object(["data": .string("iVBORw0KGgo="), "mimeType": .string("image/png")])
@@ -82,6 +90,15 @@ final class CannedStudio: StudioHandler, @unchecked Sendable {
             }
             return .result(.object(result))
         case Studio.Method.mark:
+            // What if? has two opening lines too, which are a function of the document and the goal.
+            if params["part"]?.string == "whatIf" {
+                let goal = params["goal"]?.int ?? 0
+                let name = doc ?? ""
+                return .result(.object([
+                    "text": .string("What if? of \(name), at goal \(goal)\nthe handle is grip\nmark 1: Show me\n  the goal is met"),
+                    "done": .bool(true), "headerLines": .int(2), "headerKey": .string("\(name)|whatIf|\(goal)"),
+                ]))
+            }
             // A step named opening* has two opening lines, as the studio's account does, and says what they are a function of.
             if let step = params["step"]?.string, step.hasPrefix("opening") {
                 let hash = doc == "many" ? "9ab1c2d3e4f5" : Self.hash

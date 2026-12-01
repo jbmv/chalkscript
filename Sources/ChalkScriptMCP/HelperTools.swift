@@ -46,21 +46,21 @@ public enum HelperTools {
     // the detail and is read on demand.
     static let definitionsText = #"""
     [
-    {"name":"list","description":"List the documents in the project open in ChalkScript Studio, with each one's hash and counts of errors and warnings.",
+    {"name":"list","description":"List the open project's documents, with each one's hash and counts of errors and warnings.",
      "inputSchema":{"type":"object","additionalProperties":false}},
-    {"name":"read","description":"Read the part of a document to change, at a JSON Pointer such as /steps/trade, not the whole document. The first line is its hash, which edit takes as its base.",
+    {"name":"read","description":"Read the part to change, at a JSON Pointer such as /steps/trade, not the whole document. The first line is its hash, which edit takes as its base.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"edit","description":"Change a document by JSON Patch (RFC 6902) against its current hash; all operations apply or none. Returns the new hash and counts, or why it was refused. Says when the result does not play.",
+    {"name":"edit","description":"Change a document by JSON Patch against its current hash; all operations apply or none. Returns the new hash and counts, or the refusal; says when the result does not play.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"base":{"type":"string"},"ops":{"type":"array","items":{"type":"object"}}},"required":["doc","base","ops"],"additionalProperties":false}},
     {"name":"check","description":"List a document's errors and warnings, one per line, or only those under a JSON Pointer.",
      "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"pointer":{"type":"string"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: a second, or up to nine in one picture; bounds: boxes. reduceMotion: as it shows.",
-     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"}},"required":["doc"],"additionalProperties":false}},
-    {"name":"mark","description":"Make taps, strokes and drags in a do it with me step. Marks: {tap|stroke|drag: [x,y], a path, or ten[0]}, {adjust|activate|map}. fading: a visit. early: during the instruction. header: reprint opening.",
-     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"fading":{"type":"integer","minimum":1},"early":{"type":"boolean"},"header":{"type":"boolean"}},"required":["doc","step","marks"],"additionalProperties":false}},
-    {"name":"create","description":"Make a new explainer from a title and show it in the window. name names it, from copies one. Returns the document to patch; read guide topic new first.",
+    {"name":"show","description":"Play a step in the window: its timeline and what lies at the picture's edge. image: a picture, values, camera; at: seconds; bounds: boxes. reduceMotion. part whatIf, value: What if?'s picture and texts.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"problem":{"type":"object"},"ratio":{"type":"number","exclusiveMinimum":0},"appearance":{"enum":["light","dark"]},"at":{"type":["number","array"],"minimum":0,"maxItems":9},"image":{"type":"boolean"},"bounds":{"type":["boolean","array"]},"reduceMotion":{"type":"boolean"},"part":{"const":"whatIf"},"value":{"type":"number"}},"required":["doc"],"additionalProperties":false}},
+    {"name":"mark","description":"Make marks in a do it with me step, or in What if? (part: whatIf, goal). {tap|stroke|drag: [x,y], path or ten[0]}, {adjust|activate|map|showMe}. fading: a visit. early: during the line. header: reprint opening.",
+     "inputSchema":{"type":"object","properties":{"doc":{"type":"string"},"step":{"type":"string"},"marks":{"type":"array","items":{"type":"object"},"minItems":1,"maxItems":24},"problem":{"type":"object"},"fading":{"type":"integer","minimum":1},"early":{"type":"boolean"},"header":{"type":"boolean"},"part":{"const":"whatIf"},"goal":{"type":"integer","minimum":0}},"required":["doc","marks"],"additionalProperties":false}},
+    {"name":"create","description":"Make a new explainer from a title and show it. name names it, from copies one. Returns the document to patch; read guide topic new first.",
      "inputSchema":{"type":"object","properties":{"title":{"type":"string"},"name":{"type":"string"},"from":{"type":"string"}},"required":["title"],"additionalProperties":false}},
-    {"name":"guide","description":"Read the authoring guide to the explainer format and how to edit it. Without a topic, its list of topics.",
+    {"name":"guide","description":"Read the authoring guide, or its list of topics without one.",
      "inputSchema":{"type":"object","properties":{"topic":{"type":"string"}},"additionalProperties":false}}
     ]
     """#
@@ -117,9 +117,9 @@ public enum HelperTools {
             guard unchanged, !asked else { return result }
             var lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             guard lines.count >= count else { return result }
-            let step = arguments["step"]?.string ?? "the step"
             let doc = arguments["doc"]?.string ?? "the document"
-            lines.replaceSubrange(0..<count, with: ["step \(step) of \(doc): the opening lines are unchanged from the previous mark call; header: true prints them"])
+            let what = arguments["part"] != nil ? "What if? goal \(arguments["goal"]?.int ?? 0)" : "step \(arguments["step"]?.string ?? "the step")"
+            lines.replaceSubrange(0..<count, with: ["\(what) of \(doc): the opening lines are unchanged from the previous mark call; header: true prints them"])
             object["text"] = .string(lines.joined(separator: "\n"))
             return .object(object)
         }
@@ -172,7 +172,18 @@ public enum HelperTools {
                 return .success((Studio.Method.check, params))
             case "mark":
                 params["doc"] = try string("doc", required: true)
-                params["step"] = try string("step", required: true)
+                if let part = arguments["part"] {
+                    guard part.string == "whatIf" else { throw ArgumentProblem(message: "The argument part must be \"whatIf\".") }
+                    guard arguments["step"] == nil else { throw ArgumentProblem(message: "The argument step is left out when part is whatIf: What if? is not a step.") }
+                    params["part"] = part
+                    if let goal = arguments["goal"] {
+                        guard let n = goal.int, n >= 0 else { throw ArgumentProblem(message: "The argument goal must be the goal to open, a whole number from 0.") }
+                        params["goal"] = goal
+                    }
+                } else {
+                    params["step"] = try string("step", required: true)
+                    guard arguments["goal"] == nil else { throw ArgumentProblem(message: "The argument goal goes with part whatIf.") }
+                }
                 guard let marks = arguments["marks"]?.array, (1...24).contains(marks.count) else {
                     throw ArgumentProblem(message: "The argument marks is required and must list from one to 24 marks, each a tap, stroke, drag, adjust, activate, release or map.")
                 }
@@ -205,6 +216,15 @@ public enum HelperTools {
             case "show":
                 params["doc"] = try string("doc", required: true)
                 params["step"] = try string("step", required: false)
+                if let part = arguments["part"] {
+                    guard part.string == "whatIf" else { throw ArgumentProblem(message: "The argument part must be \"whatIf\".") }
+                    params["part"] = part
+                }
+                if let value = arguments["value"] {
+                    guard arguments["part"] != nil else { throw ArgumentProblem(message: "The argument value goes with part whatIf.") }
+                    guard value.double?.isFinite == true else { throw ArgumentProblem(message: "The argument value must be a number: the bound value to show.") }
+                    params["value"] = value
+                }
                 if let problem = arguments["problem"] {
                     guard problem.object != nil else { throw ArgumentProblem(message: "The argument problem must be an object.") }
                     params["problem"] = problem
@@ -270,7 +290,7 @@ public enum HelperTools {
             if let list = member.value.array { return list.count >= 2 && list.allSatisfy(point) }
             return member.value.object.map { !$0.members.isEmpty } ?? false
         case "adjust": return (member.value.int ?? 0) != 0
-        case "activate", "release", "lineEnds": return member.value.bool == true
+        case "activate", "release", "lineEnds", "showMe": return member.value.bool == true
         case "map":
             if member.value.bool == true || member.value.object != nil { return true }
             return member.value.array.map { !$0.isEmpty && $0.allSatisfy { $0.double?.isFinite == true } } ?? false
@@ -327,6 +347,11 @@ public enum HelperTools {
             guard let step = result["step"]?.string else { return nil }
             var text = "showing \(step)"
             if let index = result["index"]?.int, let count = result["count"]?.int { text += " (\(index) of \(count))" }
+            if result["part"]?.string == "whatIf", let name = result["name"]?.string, case .number(let value)? = result["value"] {
+                text += " with \(name) at \(value)"
+                let range = numbers(result["range"]?.array)
+                if range.count == 2, case .number(let snap)? = result["snap"] { text += " (range \(range[0]) to \(range[1]), snapping to \(snap))" }
+            }
             let still = result["reduceMotion"]?.bool == true
             if still { text += result["image"] != nil ? "; timeline and picture as Reduce Motion shows the step" : "; timeline as Reduce Motion shows the step" }
             if result["image"] != nil, case .number(let ratio)? = result["ratio"] {
@@ -370,6 +395,13 @@ public enum HelperTools {
                     text += "\nnot seen: \(hidden["behind"]?.int ?? count - outOfShot) hidden behind a plane or the camera, \(outOfShot) out of shot"
                     if count > 0 { text += "; " + each.joined(separator: "; ") + (count > named ? "; and \(count - named) more" : "") }
                 }
+            }
+            if result["part"]?.string == "whatIf" {
+                let each = (result["texts"]?.array ?? []).compactMap { t -> String? in
+                    guard let id = t["id"]?.string, let shown = t["text"]?.string else { return nil }
+                    return "\(id) \(JSONValue.string(shown).serialized)"
+                }
+                text += "\ntexts shown: " + (each.isEmpty ? "none" : each.joined(separator: "; "))
             }
             if let edges = result["edges"]?.array { text += "\n" + edgesText(edges) }
             if let bounds = result["bounds"]?.array { text += "\n" + boundsText(bounds) }

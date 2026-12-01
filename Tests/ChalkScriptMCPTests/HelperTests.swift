@@ -257,6 +257,60 @@ struct ToolCallTests {
         #expect(header.isError && header.text == "The argument header must be true or false.")
     }
 
+    @Test func markForwardsAPartAndAGoalWithoutAStepAndShortensItsOpeningLikeAStepsOpening() throws {
+        let schema = try #require(HelperTools.definitions.first { $0["name"]?.string == "mark" }?["inputSchema"])
+        #expect(schema["properties"]?["part"] != nil && schema["properties"]?["goal"] != nil && schema["required"] == .array([.string("doc"), .string("marks")]))
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let marks: JSONValue = .array([.object(["drag": .object(["to": .int(39)])]), .object(["showMe": .bool(true)]), .object(["lineEnds": .bool(true)])])
+        let arguments: JSONObject = ["doc": .string("subtraction"), "part": .string("whatIf"), "goal": .int(1), "marks": marks, "early": .bool(true)]
+        let first = helper.tool("mark", arguments)
+        #expect(!first.isError && first.text == "What if? of subtraction, at goal 1\nthe handle is grip\nmark 1: Show me\n  the goal is met", "\(first.text)")
+        let sent = try #require(studio.studio.requests.last)
+        #expect(sent.method == "step.mark" && sent.params["part"] == .string("whatIf") && sent.params["goal"] == .int(1) && sent.params["step"] == nil)
+        #expect(sent.params["marks"] == marks)
+        // The same goal repeats its opening in one line, which names the goal; another goal prints it in full.
+        #expect(helper.tool("mark", arguments).text == "What if? goal 1 of subtraction: the opening lines are unchanged from the previous mark call; header: true prints them\nmark 1: Show me\n  the goal is met")
+        var next = arguments
+        next["goal"] = .int(2)
+        #expect(helper.tool("mark", next).text.hasPrefix("What if? of subtraction, at goal 2"))
+    }
+
+    @Test func aPartTakesNoStepAndAGoalTakesAPart() throws {
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let marks: JSONValue = .array([.object(["showMe": .bool(true)])])
+        let both = helper.tool("mark", ["doc": .string("subtraction"), "part": .string("whatIf"), "step": .string("trade"), "marks": marks])
+        #expect(both.isError && both.text == "The argument step is left out when part is whatIf: What if? is not a step.")
+        let other = helper.tool("mark", ["doc": .string("subtraction"), "part": .string("tryOne"), "marks": marks])
+        #expect(other.isError && other.text == "The argument part must be \"whatIf\".")
+        let goal = helper.tool("mark", ["doc": .string("subtraction"), "step": .string("trade"), "goal": .int(1), "marks": marks])
+        #expect(goal.isError && goal.text == "The argument goal goes with part whatIf.")
+        let negative = helper.tool("mark", ["doc": .string("subtraction"), "part": .string("whatIf"), "goal": .int(-1), "marks": marks])
+        #expect(negative.isError && negative.text == "The argument goal must be the goal to open, a whole number from 0.")
+        let bad = helper.tool("mark", ["doc": .string("subtraction"), "part": .string("whatIf"), "marks": .array([.object(["showMe": .bool(false)])])])
+        #expect(bad.isError && bad.text == Self.markForms)
+        #expect(studio.studio.requests.isEmpty)
+    }
+
+    @Test func showForwardsAPartAndAValueAndSaysWhatTheWhatIfShowsThere() throws {
+        let schema = try #require(HelperTools.definitions.first { $0["name"]?.string == "show" }?["inputSchema"]?["properties"])
+        #expect(schema["part"] != nil && schema["value"] != nil)
+        let studio = try RunningStudio()
+        let helper = try HelperProcess(socket: studio.path)
+        let call = helper.tool("show", ["doc": .string("subtraction"), "part": .string("whatIf"), "value": .number("30"), "image": .bool(false)])
+        #expect(!call.isError)
+        let sent = try #require(studio.studio.requests.last)
+        #expect(sent.method == "step.show" && sent.params["part"] == .string("whatIf") && sent.params["value"] == .number("30") && sent.params["image"] == .bool(false))
+        #expect(call.text == "showing What if? with m at 30 (range 1 to 99, snapping to 1)\ntexts shown: topValue \"30\"; story \"Maya found \\\"30\\\" shells.\"", "\(call.text)")
+        let value = helper.tool("show", ["doc": .string("subtraction"), "value": .number("30")])
+        #expect(value.isError && value.text == "The argument value goes with part whatIf.")
+        let part = helper.tool("show", ["doc": .string("subtraction"), "part": .string("watch")])
+        #expect(part.isError && part.text == "The argument part must be \"whatIf\".")
+        let text = helper.tool("show", ["doc": .string("subtraction"), "part": .string("whatIf"), "value": .string("30")])
+        #expect(text.isError && text.text == "The argument value must be a number: the bound value to show.")
+    }
+
     static let shortHeader = "step opening of subtraction: the opening lines are unchanged from the previous mark call; header: true prints them"
 
     @Test func aSecondMarkCallOnTheSameOpeningRepliesWithOneLineAndAChangeOrHeaderTrueRepliesInFull() throws {

@@ -172,6 +172,18 @@ enum StepPicture {
         } ?? laid.still(after: step)
         let drawn = Shapes.ratio(used)
         let appearance = Appearance.use(asked: asked, madeFor: explainer.appearances)
+        guard let data = render(scene, area: area, appearance: appearance) else { return nil }
+        let differs = drawn.map { abs($0 - ratio) >= 0.005 } ?? false
+        // With Reduce Motion the camera is on the step's end at every moment.
+        let clock = reduceMotion ? .infinity : moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
+        let camera = laid.shown.cameraReport(step: step, at: clock, areaRatio: ratio)
+        return Picture(
+            png: data, ratio: ratio, drawn: differs ? drawn : nil, layout: laid.shown.resolved.layout, appearance: appearance, camera: camera)
+    }
+
+    /// `scene` drawn in an area of `area` points, as a PNG at one pixel per point.
+    @MainActor
+    private static func render(_ scene: Scene, area: CGSize, appearance: AppearanceUse) -> Data? {
         let palette = ExplainerStyle.standard.palette(dark: appearance.used.isDark)
         let size = CGSize(width: area.width.rounded(), height: area.height.rounded())
         let view = ExplainerStage(scene: scene)
@@ -185,12 +197,41 @@ enum StepPicture {
         guard let out = CGImageDestinationCreateWithData(data as CFMutableData, UTType.png.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(out, image, nil)
         guard CGImageDestinationFinalize(out) else { return nil }
+        return data as Data
+    }
+
+    /// What What if? shows with the bound value held at `value`, laid out for the area of shape `ratio` as the window lays out a
+    /// document's parts.
+    struct WhatIfView {
+        /// The picture as drawn, framed for the shape asked for, and the scene before framing.
+        var scene: Scene
+        var texts: [WhatIfTrial.Shown]
+        var layout: String
+        /// The ratio of the shape drawn in the area when it is not the shape asked for.
+        var drawn: Double?
+        var appearances: Set<Appearance>
+        var area: CGSize
+    }
+
+    @MainActor
+    static func whatIf(_ guided: GuidedDocument, value: Double, ratio: Double) -> WhatIfView? {
+        let area = Shapes.area(ratio: ratio, longerSide: longerSide)
+        let laid = ShapedGuided(guided, ratio: ratio).laidOut(for: area)
+        guard let state = laid.shown.whatIfState(at: value) else { return nil }
+        let bare = laid.shown.picture(whatIf: state)
+        let drawn = laid.frame?.use.flatMap { Shapes.ratio($0.used) }
         let differs = drawn.map { abs($0 - ratio) >= 0.005 } ?? false
-        // With Reduce Motion the camera is on the step's end at every moment.
-        let clock = reduceMotion ? .infinity : moment.map { StepTimeline.clock(laid.shown, step: step, atPlayed: $0) } ?? .infinity
-        let camera = laid.shown.cameraReport(step: step, at: clock, areaRatio: ratio)
-        return Picture(
-            png: data as Data, ratio: ratio, drawn: differs ? drawn : nil, layout: laid.shown.resolved.layout, appearance: appearance, camera: camera)
+        return WhatIfView(
+            scene: laid.frame?.framed(bare) ?? bare, texts: WhatIfTrial.texts(in: bare), layout: laid.shown.explainer.resolved.layout,
+            drawn: differs ? drawn : nil, appearances: laid.shown.explainer.appearances, area: area)
+    }
+
+    /// The picture of What if?'s view, in the appearance asked for where the document is made for it.
+    @MainActor
+    static func png(_ view: WhatIfView, ratio: Double, appearance asked: Appearance) -> Picture? {
+        let appearance = Appearance.use(asked: asked, madeFor: view.appearances)
+        guard let data = render(view.scene, area: view.area, appearance: appearance) else { return nil }
+        return Picture(png: data, ratio: ratio, drawn: view.drawn, layout: view.layout, appearance: appearance, camera: nil)
     }
 }
 #endif

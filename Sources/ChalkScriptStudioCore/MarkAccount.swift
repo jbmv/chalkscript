@@ -175,7 +175,7 @@ enum MarkAccount {
                 let path = t.along.map { "\(number($0.value))" }.joined(separator: ", ")
                 out.append("  \(t.moves) moves from \(at(t.from)); \(name) along the way: " + (path.isEmpty ? "unchanged" : path)
                     + (t.along.count < t.moves ? " (\(t.along.count) of the \(t.moves))" : ""))
-                if let gap = t.largestGap { out.append("  the grabbed point was never more than \(number(gap)) units from the finger") }
+                if let gap = t.largestGap { out.append("  the grabbed point was never more than \(number(gap)) units from where the finger holds the handle") }
                 if !t.held.isEmpty {
                     out.append("  the finger was within 40 units of the pivot at \(t.held.count) move\(t.held.count == 1 ? "" : "s") (\(t.held.prefix(4).map(String.init).joined(separator: ", "))\(t.held.count > 4 ? ", ..." : "")), which holds the value")
                 }
@@ -289,6 +289,211 @@ enum MarkAccount {
         }
         out.append(e.finished ? "  the step is done" : "  the step is not done")
         return out
+    }
+
+    // MARK: What if?
+
+    static func whatIfOpening(_ o: WhatIfTrial.Opening, in document: String) -> [String] {
+        let g = o.goal
+        var out = ["What if? of \(document), on \(problem(o.problem)), at goal \(g.index) of \(o.goals) (goals count from 0)"
+            + (o.earlier.isEmpty ? "" : "; the \(o.earlier.count) goal\(o.earlier.count == 1 ? "" : "s") before it met by Show me")]
+        var opens = "the part opens by playing \(number(o.duration)) s"
+        if !o.said.isEmpty { opens += ", saying " + o.said.map(line).joined(separator: ", ") }
+        if o.changed.isEmpty {
+            opens += "; its actions draw nothing differently"
+        } else {
+            opens += "; its actions draw \(o.changed.count) element\(o.changed.count == 1 ? "" : "s") differently: " + o.changed.prefix(changedNamed).joined(separator: ", ")
+                + (o.changed.count > changedNamed ? ", and \(o.changed.count - changedNamed) more" : "")
+        }
+        out.append(opens)
+        let handles = o.handles.prefix(6).joined(separator: ", ") + (o.handles.count > 6 ? ", and \(o.handles.count - 6) more" : "")
+        out.append("the handle is \(handles), which a drag moves by changing \(o.value) \(number(o.lo)) to \(number(o.hi))" + (o.wrap ? ", a range that wraps round" : "")
+            + ", snapping to \(number(o.snap)) (\(o.places) places of rest); a touch takes hold within a pad of \(number(o.pad)) of the drawn handle; "
+            + "\(o.value) is \(number(o.began)) as the part opens")
+        if let label = g.label { out.append("the handle is named \(line(label))" + (g.reads.map { ", and reads \(line($0)) as the goal opens" } ?? "")) }
+        if let grab = g.grab { out.append("a drag on the handle takes hold of it at its farthest point from its pivot, \(at(grab)) as the goal opens (a map lists the handle's places of rest)") }
+        for e in o.earlier {
+            if e.reached {
+                out.append("goal \(e.goal) asked \(line(e.asks)) and was met by Show me, which went to \(o.value) \(number(e.shown))"
+                    + (WhatIfTrial.saidLines(e.met).isEmpty ? "" : ", saying " + WhatIfTrial.saidLines(e.met).map(line).joined(separator: ", ")))
+            } else {
+                out.append("goal \(e.goal) asked \(line(e.asks)), and Show me could not meet it because its `show` does not evaluate, so \(o.value) stays at \(number(e.shown))")
+            }
+        }
+        var goal = "goal \(g.index) opens saying \(line(g.asks)); \(o.value) was \(number(g.was)) as it opens"
+        if let near = g.near { goal += "; near \(number(near)): a release within \(number(near)) of `show` goes on to it when that meets the goal" }
+        if let show = g.show {
+            goal += "; Show me goes to \(o.value) \(number(show)), where its `when` " + (g.showMeets == true ? "holds" : "does not hold, so a viewer who got there by hand would not meet it")
+        }
+        out.append(goal)
+        if g.metAsOpened {
+            out.append("the goal is met as it opens: its `when` holds at \(o.value) \(number(g.was)). Nothing is said at that moment, and letting go where a touch took hold judges nothing, "
+                + "so the viewer meets it by letting go at \(number(g.was)) after taking hold elsewhere")
+        }
+        return out
+    }
+
+    static func whatIfSaying(_ o: WhatIfTrial.Opening) -> String {
+        "the marks below are made while the goal's line \(line(o.goal.asks)) is being said: a drag moves the handle, a release is held unjudged until the line ends, "
+            + "and an adjust or an activate is ignored; the line ends after the last mark (or at a {\"lineEnds\": true} mark)"
+    }
+
+    static func whatIfNext(_ next: WhatIfTrial.Next?) -> [String] {
+        switch next {
+        case let .opens(goal, asks, was, after)?:
+            ["  after a beat of \(number(after)) s goal \(goal) opens, saying \(line(asks)), with its value at \(number(was))"]
+        case .last?:
+            ["  this was the last goal: once its line is said, Try one is offered"]
+        case nil:
+            []
+        }
+    }
+
+    static func whatIfRelease(_ r: WhatIfTrial.Release, _ o: WhatIfTrial.Opening) -> [String] {
+        let name = o.value
+        var said = ""
+        if let raw = r.raw, let snapped = r.snapped {
+            said = abs(raw - snapped) < 0.05 ? "let go at \(name) \(number(snapped))" : "let go at \(name) \(number(raw)), which snaps to \(number(snapped))"
+        }
+        var out: [String] = []
+        switch r.outcome {
+        case .met:
+            if let caught = r.caught {
+                out.append("  \(said); within near of `show`, so it glides on to \(name) \(number(caught)), which meets the goal")
+            } else {
+                out.append("  \(said): the goal is met")
+            }
+        case .open:
+            var text = "  \(said): the goal stays open; nothing is said and no miss is counted"
+            if let near = o.goal.near, let show = o.goal.show, let snapped = r.snapped {
+                let away = abs(snapped - show)
+                text += "; \(number(away)) from `show` \(number(show)), and near is \(number(near))"
+            }
+            out.append(text)
+        case .unchanged:
+            out.append("  \(said): where the touch took hold, so nothing is judged")
+        case .ignored:
+            out.append("  the touch took nothing or barely moved, so it is ignored and the picture is as it was")
+        case let .rested(judged):
+            out.append("  \(said): the handle rests there, held unjudged while the goal's line is said; "
+                + (judged ? "it is judged once when the line ends" : "it is where the goal opened, so nothing will be judged"))
+        }
+        if case .met = r.outcome {
+            let said = r.said.map(line).joined(separator: ", ")
+            if r.plays > 0 { out.append("  plays \(number(r.plays)) s" + (said.isEmpty ? "" : ", saying " + said)) } else if !said.isEmpty { out.append("  says " + said) }
+        }
+        if !r.changed.isEmpty {
+            out.append("  the picture then differs in \(r.changed.count) element\(r.changed.count == 1 ? "" : "s"): " + r.changed.prefix(changedNamed).joined(separator: ", ")
+                + (r.changed.count > changedNamed ? ", and \(r.changed.count - changedNamed) more" : ""))
+        }
+        return out + whatIfNext(r.next)
+    }
+
+    static func whatIf(_ n: Int, _ a: WhatIfTrial.Attempt, _ o: WhatIfTrial.Opening) -> [String] {
+        var out = ["mark \(n): " + a.what]
+        let name = o.value
+        if a.closed {
+            out.append("  not read: the goal is met already"
+                + (o.goal.index + 1 < o.goals ? "; the next goal is goal \(o.goal.index + 1), which a call with goal: \(o.goal.index + 1) opens" : " and it was the last"))
+            return out
+        }
+        switch a.kind {
+        case .map:
+            if let m = a.map { return out + whatIfMap(m, o) }
+        case .showMe:
+            guard let s = a.showMe else { break }
+            if s.silenced { out.append("  the goal's line was being said, and Show me silences it") }
+            if let to = s.to {
+                out.append("  \(name) glides from \(number(s.from)) to \(number(to)) in \(number(s.plays)) s"
+                    + (s.said.isEmpty ? "" : ", and the line said is " + s.said.map(line).joined(separator: ", ")))
+                out.append(s.meets ? "  the goal's `when` holds there, so a viewer who got there by hand would meet it too"
+                    : "  the goal's `when` does not hold there: Show me meets the goal, but no release at \(number(to)) would; change `show` or `when`")
+                out += whatIfNext(s.next)
+            } else {
+                out.append("  `show` does not evaluate for this goal, so Show me did nothing; check names the failure")
+            }
+        case .adjust, .activate:
+            if a.ignoredWhileSaid {
+                out.append("  ignored: the handle is offered to a screen reader once the goal's line has been said, so it is not adjusted or activated now")
+                return out
+            }
+            if let h = a.handle { out.append("  the handle is \"\(h.label)\" and reads \"\(h.reads)\"") }
+            if let v = a.value { out.append("  \(name) is \(number(v))") }
+            if let r = a.release { out += whatIfRelease(r, o) } else { out.append("  nothing is checked until the handle is activated") }
+        case .drag, .release:
+            let each = a.touches.count > 1
+            for (k, t) in a.touches.enumerated() {
+                let lead = each ? "  touch \(k + 1): " : "  "
+                switch t.took {
+                case let .handle(id, grabbed, away):
+                    out.append(lead + "took \(id), the grabbed point at \(at(grabbed))" + (away > 0 ? "; the touch was \(number(away)) units from its drawn shape" : "; the touch was on its drawn shape"))
+                case let .selection(key):
+                    out.append(lead + "took an instance of the selection '\(key)', which does not move")
+                case let .nothing(nearest, away, outside):
+                    if let nearest, let away, let outside {
+                        out.append(lead + "took nothing; nearest handle \(nearest) is \(number(away)) units from the touch, "
+                            + (outside > 0 ? "\(number(outside)) outside its pad" : "inside its pad but not on a drawn part of it"))
+                    } else {
+                        out.append(lead + "took nothing; no handle is drawn at this moment to take hold of")
+                    }
+                case .continued:
+                    out.append(lead + "went on from where the finger was held, at \(at(t.from))")
+                }
+                if t.moves > 0 {
+                    let path = t.along.map { "\(number($0.value))" }.joined(separator: ", ")
+                    out.append("  \(t.moves) moves from \(at(t.from)); \(name) along the way: " + (path.isEmpty ? "unchanged" : path)
+                        + (t.along.count < t.moves ? " (\(t.along.count) of the \(t.moves))" : ""))
+                    if let gap = t.largestGap { out.append("  the grabbed point was never more than \(number(gap)) units from where the finger holds the handle") }
+                    if !t.held.isEmpty {
+                        out.append("  the finger was within 40 units of the pivot at \(t.held.count) move\(t.held.count == 1 ? "" : "s") (\(t.held.prefix(4).map(String.init).joined(separator: ", "))\(t.held.count > 4 ? ", ..." : "")), which holds the value")
+                    }
+                }
+                if let r = t.release {
+                    out += whatIfRelease(r, o)
+                } else {
+                    out.append("  the finger stays down at \(at(t.to)), the handle at \(name) \(t.value.map { (v: Double) in number(v) } ?? "?"); nothing is judged until it lets go")
+                }
+            }
+        }
+        out.append(a.met ? "  the goal is met" : "  the goal is not met")
+        return out
+    }
+
+    static func whatIfMap(_ m: GuidedTrial.DragAttempt.Map, _ o: WhatIfTrial.Opening) -> [String] {
+        var out = ["  \(m.handle) follows \(m.value) from \(number(m.lo)) to \(number(m.hi))" + (m.wrap ? ", wrapping" : "") + ", snapping to \(number(m.snap)) (\(m.of) places of rest); "
+            + "its grabbed point is its farthest point from the pivot at \(at(m.pivot)); \(m.value) is \(number(m.now))"
+            + (m.to.map { ", and Show me goes to \(number($0))" } ?? "")]
+        if m.places.count < m.of { out.append("  \(m.places.count) of the \(m.of) places are listed; ask for values to see others") }
+        for p in m.places {
+            out.append("  \(m.value) \(number(p.value)): the grabbed point at \(at(p.point))" + (p.reads.map { "; reads \"\($0)\"" } ?? ""))
+        }
+        return out
+    }
+
+    static func whatIfLineEnd(_ e: WhatIfTrial.LineEnd, _ o: WhatIfTrial.Opening) -> [String] {
+        var out = ["the goal's line ends"]
+        if e.held {
+            out.append("  a touch still holds the handle, so nothing is judged now; it is judged when it is let go (make {\"release\": true})")
+        } else if let r = e.release {
+            out.append("  the release held while the line was said is judged once now, as letting go there would be:")
+            out += whatIfRelease(r, o).map { "  " + $0 }
+        } else {
+            out.append("  nothing was let go away from where the goal opened (\(o.value) \(number(o.goal.was))) while the line was said, so nothing is judged and the goal waits for the viewer")
+        }
+        out.append(e.met ? "  the goal is met" : "  the goal is not met")
+        return out
+    }
+
+    /// A tap or a stroke, which What if? has nothing to read.
+    static func whatIfIgnored(_ n: Int, _ aim: GuidedTrial.Aim) -> [String] {
+        let what: String
+        switch aim {
+        case let .tap(p): what = "tap at \(number(p.x)), \(number(p.y))"
+        case let .tapOn(name): what = "tap on \(name)"
+        case let .stroke(points): what = "stroke through \(points.count) points"
+        case let .strokeOn(names): what = "stroke on " + names.joined(separator: ", ")
+        }
+        return ["mark \(n): \(what)", "  ignored: What if? has nothing to tap or stroke; a touch that takes the handle is a drag"]
     }
 }
 #endif
