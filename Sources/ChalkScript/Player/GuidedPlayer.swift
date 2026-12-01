@@ -191,6 +191,10 @@ public final class GuidedPlayer {
     /// its handle early (`GuidedStep.early`) waits for its instruction as any other does, so that the
     /// handle's announcements do not talk over it (EXP-14).
     @ObservationIgnored public var screenReaderOn: @MainActor () -> Bool = { false }
+    /// Called with a miss's line or a hint, as it appears, when a screen reader is on and the voice does not
+    /// say it, so that the screen reader does (EXP-14). The view posts the announcement.
+    @ObservationIgnored public var announce: @MainActor (Line) -> Void = { _ in }
+    @ObservationIgnored private let voiceIsAudible: Bool
 
     private let lesson: any LessonEngine
     private let runner: MotionRunner
@@ -231,6 +235,7 @@ public final class GuidedPlayer {
         self.labels = labels
         self.learnerSteps = learnerSteps
         self.runner = MotionRunner(voice: voice, drivesItself: drivesItself)
+        self.voiceIsAudible = voice.isAudible
         let started = ContinuousClock.now
         self.clock = {
             let d = started.duration(to: .now)
@@ -870,7 +875,10 @@ public final class GuidedPlayer {
         switch r.note {
         case nil: break
         case .clear: note = nil
-        case let .hint(line): note = line
+        case let .hint(line):
+            note = line
+            // A hint with a motion is said by the motion's events, where the voice is heard.
+            if screenReaderOn(), !voiceIsAudible || r.motion == nil { announce(line) }
         case let .miss(line):
             misses += 1
             var said = line
@@ -883,6 +891,7 @@ public final class GuidedPlayer {
             note = said
             runner.silence()
             runner.say(said)
+            if screenReaderOn(), !voiceIsAudible { announce(said) }
         }
         if let t = r.tally { tally = t }
         if r.haptic { haptics += 1 }
